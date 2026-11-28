@@ -1851,7 +1851,7 @@ export function buildHall(scene, colliders, tier) {
     const prev = s.memorial;
     // Al llegar una huellita nueva (o al cambiar de piso) las puertitas se abren de a una.
     if (!prev || prev.id !== m.id) { s.open = 0; s.drawn = false; s.openDelay = Math.random() * 0.9; }
-    if (!(prev && prev.id === m.id && prev.photo === m.photo && prev.name === m.name)) {
+    if (!(prev && prev.id === m.id && prev.photo === m.photo && prev.name === m.name && prev.birthYear === m.birthYear && prev.passedYear === m.passedYear)) {
       clearSlot(s);
       const tex = m.photo ? photoTexture(m.photo) : portraitTexture(m);
       s.textures.push(tex);
@@ -1861,8 +1861,11 @@ export function buildHall(scene, colliders, tier) {
       s.textures.push(lt);
       s.name.material.map = lt;
       s.name.material.needsUpdate = true;
-      if (s.innerName) {
-        const ilt = labelTexture(m.name, { w: 460, h: 96, font: '400 54px "Young Serif", Georgia, serif', bg: 'rgba(245,235,214,0.98)', fg: '#2b1b10' });
+      // La plaquita de adentro lleva sus años (el nombre ya está en la placa dorada de abajo).
+      const years = [m.birthYear, m.passedYear].filter(Boolean);
+      s.yearsText = years.length === 2 ? `${years[0]} – ${years[1]}` : years.length ? `🌈 ${years[0]}` : '';
+      if (s.innerName && s.yearsText) {
+        const ilt = labelTexture(s.yearsText, { w: 460, h: 96, font: '400 54px "Young Serif", Georgia, serif', bg: 'rgba(245,235,214,0.98)', fg: '#2b1b10' });
         s.textures.push(ilt);
         s.innerName.material.map = ilt;
         s.innerName.material.needsUpdate = true;
@@ -1870,7 +1873,7 @@ export function buildHall(scene, colliders, tier) {
     }
     s.memorial = m;
     s.name.visible = true;
-    if (s.innerName) s.innerName.visible = true;
+    if (s.innerName) s.innerName.visible = !!s.yearsText;
     s.border.material = (m.candles >= 12 || m.eternal || m.bg === 'estrellas')
       ? goldMat
       : (m.bg === 'talavera' || m.bg === 'cielo')
