@@ -4314,9 +4314,12 @@ addEventListener('keydown', (e) => { if (e.key === 'Escape' && !sheetEl.hidden &
 
 (async () => {
   const label = $('#enter-label');
+  const loading = $('#garden-loading');
+  const loadingLabel = $('#loading-label');
   try {
-    api = await connect({ onProgress: () => { label.textContent = 'Guardando tus recuerdos…'; } });
+    api = await connect({ onProgress: () => { loadingLabel.textContent = 'Guardando tus recuerdos…'; } });
   } catch (err) {
+    loading.hidden = true;
     $('#splash').classList.add('connection-issue');
     $('#connection-error').hidden = false;
     $('#connection-error').textContent = err.message;
@@ -4324,6 +4327,7 @@ addEventListener('keydown', (e) => { if (e.key === 'Escape' && !sheetEl.hidden &
     $('#backup-demo').onclick = downloadDemoBackup;
     label.textContent = 'Volver a intentar';
     $('#enter').disabled = false;
+    $('#enter').hidden = false;
     $('#enter').onclick = () => location.reload();
     return;
   }
@@ -4341,6 +4345,7 @@ addEventListener('keydown', (e) => { if (e.key === 'Escape' && !sheetEl.hidden &
     $('#mode').textContent = 'Modo demo · lo que sumes queda en este navegador';
   }
   if (renderer) {
+    loadingLabel.textContent = 'Preparando el jardín…';
     try {
       await buildScene();
     } catch (err) {
@@ -4353,6 +4358,7 @@ addEventListener('keydown', (e) => { if (e.key === 'Escape' && !sheetEl.hidden &
     $('#nogl').hidden = false;
     document.body.classList.add('no-gl');
   }
+  loadingLabel.textContent = 'Cargando las huellitas…';
   await refresh().catch((err) => toast(err.message));
   label.textContent = 'Entrar al jardín 🕯️';
   personalizeSplash();
@@ -4369,6 +4375,8 @@ addEventListener('keydown', (e) => { if (e.key === 'Escape' && !sheetEl.hidden &
     }
   }).catch(() => {});
   $('#enter').disabled = false;
+  loading.hidden = true;
+  $('#enter').hidden = false;
   checkReach();
   heartbeat();
   const away = game.whileAway(myMemorials());

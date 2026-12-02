@@ -112,6 +112,19 @@ button.featured-chip:hover { background: rgba(201, 112, 78, .95); }
 .splash-quote { font-family: var(--serif); font-size: clamp(17px, 3.6vw, 22px); line-height: 1.45; margin: 0; opacity: .92; }
 .splash-quote span { font-family: var(--hand); font-size: 1.35em; opacity: .85; display: inline-block; margin-top: 4px; }
 .splash-sub { font-size: 13px; opacity: .6; margin: 0; font-weight: 700; }
+.splash-loading { display: grid; justify-items: center; gap: 12px; width: min(100%, 340px); padding: 19px 20px 17px; border: 1px solid rgba(255, 210, 150, .24); border-radius: 22px; background: rgba(34, 14, 44, .76); }
+.loading-heading { display: flex; align-items: center; justify-content: center; gap: 10px; color: #ffe1ad; }
+.loading-heading strong { font-size: 16px; line-height: 1.35; }
+.loading-hourglass { flex-shrink: 0; animation: hourglassTurn 3s ease-in-out infinite; }
+.splash-loading p { margin: 0; color: var(--cream); font-size: 13px; line-height: 1.6; }
+.loading-track { width: 100%; height: 4px; border-radius: 999px; overflow: hidden; background: rgba(255, 225, 173, .14); }
+.loading-track i { display: block; width: 36%; height: 100%; border-radius: inherit; background: linear-gradient(90deg, #f7951f, #ffd99b); animation: loadingTravel 2.2s ease-in-out infinite; }
+@keyframes hourglassTurn { 0%, 65% { transform: rotate(0); } 85%, 100% { transform: rotate(180deg); } }
+@keyframes loadingTravel { from { transform: translateX(-110%); } to { transform: translateX(390%); } }
+@media (prefers-reduced-motion: reduce) {
+  .loading-hourglass, .loading-track i { animation: none; }
+  .loading-track i { width: 100%; opacity: .6; }
+}
 .splash.connection-issue { overflow-y: auto; place-content: start center; gap: 16px; padding-top: calc(var(--safe-t) + 76px); }
 #connection-error { max-width: 34ch; opacity: .95; }
 .candle-css { width: 26px; height: 56px; position: relative; margin-bottom: 6px; }
@@ -593,6 +606,7 @@ body.photo-mode::after { content: ''; position: fixed; inset: 0; pointer-events:
 .splash.has-pet h1 { font-size: clamp(18px, 4.4vw, 22px); opacity: .8; order: 3; }
 .splash.has-pet .splash-quote, .splash.has-pet .splash-night { display: none; }
 .splash.has-pet #enter { order: 4; }
+.splash.has-pet .splash-loading { order: 4; }
 .splash.has-pet .splash-sub { order: 5; }
 .walk-btn .paw { display: inline-block; animation: pawHop 1.8s var(--ease) infinite; }
 @keyframes pawHop { 0%, 70%, 100% { transform: none; } 80% { transform: translateY(-4px) rotate(-12deg); } 90% { transform: translateY(0) rotate(8deg); } }
