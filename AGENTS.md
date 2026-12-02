@@ -168,9 +168,11 @@ Node 22. Sin dependencias de servidor (sólo `three` y `vite`).
     `src/quality.js` (calidad + resolución adaptativa), `src/audio.js` (todo sintetizado).
     **Calidad: Alta por defecto.** Lo que elige la persona en Opciones queda en `huellita.quality.v3`.
     Si el 3D se pierde (`webglcontextlost`) con el jardín a la vista y en uso, baja un escalón **por un
-    día** (`huellita.quality.auto`); si se perdió con la página de fondo (el iPhone le saca la memoria
-    gráfica a las pestañas de fondo), sólo se recarga al volver. Antes bajaba para siempre y muchos
-    quedaban trabados en "Ahorro".
+    día** (`huellita.quality.auto`) para la próxima visita. La escena se recupera con
+    `webglcontextrestored` en la misma página, conservando al personaje y sin reiniciar la entrada.
+    Mientras se recupera, no se dibuja ni se permite entrar. Si tarda más de 12 s, se ofrece un
+    reintento manual: **no volver a recargar automáticamente** (provocaba cargas repetidas al aparecer
+    el botón de entrada). Si estaba de fondo, no se cambia la calidad.
 - **Backend**: `server/core.js` (rutas, independiente del runtime) + `server/store.js` (lógica sobre
   comandos Redis) + `server/kv/` (cliente REST de Upstash y emulador de Redis en memoria/archivo).
   - Local: `server/index.js`. Vercel: `api/handler.js` (todas las `/api/*` llegan por el rewrite de `vercel.json`).
