@@ -169,6 +169,8 @@ const camera = new THREE.PerspectiveCamera(60, innerWidth / innerHeight, 0.05, 9
 const INTRO_FROM = new THREE.Vector3(24, 26, 80);
 const INTRO_LOOK = new THREE.Vector3(HALL_CENTER.x, 1, HALL_CENTER.z);
 const ENTRY_LOOK = new THREE.Vector3(EASEL_POS.x, 2.6, EASEL_POS.z);
+// El personaje empieza en el camino de pétalos, frente a la ofrenda.
+const ENTRY_POS = new THREE.Vector3(EASEL_POS.x, 0, EASEL_POS.z + 4.8);
 camera.position.copy(INTRO_FROM);
 
 let world;
@@ -360,7 +362,7 @@ async function buildScene() {
   }
   spirits.setHand((v) => me.leashHand(v));
   wireSpirits();
-  controls.placePlayer(SPAWN, ENTRY_LOOK);
+  controls.placePlayer(ENTRY_POS, ENTRY_LOOK);
   controls.teleportCamera(INTRO_FROM, INTRO_LOOK);
   controls.onLeaveFocus(() => { if (!sheetEl.hidden) closeSheet(); });
 
@@ -4274,8 +4276,9 @@ $('#enter').onclick = () => {
     return;
   }
   // La intro, como el comienzo de una película: el cielo con la Vía Láctea y los cometas, la cámara
-  // baja sobre el salón con sus farolitos, sigue el camino hasta el río y se da vuelta sobre el
-  // puente, a través del arcoíris, hasta quedar detrás tuyo. Tocando la pantalla se saltea.
+  // baja sobre el salón con sus farolitos y sigue el camino hasta el río. Desde afuera vuelve
+  // por el puente, bajo el arcoíris y el arco de flores, hasta encontrarte frente a la ofrenda.
+  // Tocando la pantalla se saltea y llegás al mismo lugar.
   const V3 = (x, y, z) => new THREE.Vector3(x, y, z);
   controls.cinematic([
     { pos: V3(10, 26, -30), look: V3(-70, 130, -220) },
@@ -4284,7 +4287,13 @@ $('#enter').onclick = () => {
     { pos: V3(7, 9, 22), look: V3(0, 2.5, 38) },
     { pos: V3(9, 5.5, 46), look: V3(0, 2.6, 40) },
     { pos: V3(3, 4.2, 56), look: V3(0, 2.2, 38) },
-  ], 13, () => controls.follow({ duration: 1.6, done: finishIntro }));
+    { pos: V3(0, 3.2, 49), look: V3(0, 2.2, 34) },
+    { pos: V3(0, 2.8, 40), look: V3(0, 2.2, 28) },
+    { pos: V3(0, 2.8, 32), look: V3(0, 2.4, 17) },
+    { pos: V3(0, 3.2, 20), look: ENTRY_LOOK.clone() },
+    { pos: V3(0, 3.5, 9), look: ENTRY_LOOK.clone() },
+    { pos: V3(ENTRY_POS.x, 3.5, ENTRY_POS.z + 6.5), look: V3(ENTRY_POS.x, 1.5, ENTRY_POS.z) },
+  ], 22, () => controls.follow({ duration: 1.6, done: finishIntro }));
   introCaption('Hay un jardín donde siguen brillando', 1200, 4200);
   introCaption('Cruzá el puente y encendé una luz', 7600, 4200);
 };

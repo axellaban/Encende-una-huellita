@@ -87,8 +87,9 @@ ofrenda, encendé una vela, dejá flores y firmá su libro de visitas.
   su ficha, la repisa con cada regalito y cuántos le dejaron.
 - **Farolitos de papel calado** en guirnaldas sobre el camino y colgando de la pérgola del salón,
   canteros, un estanque y pétalos que se levantan al caminar.
-- **Intro de película**: la cámara baja desde la Vía Láctea, pasa sobre el salón y cruza el río hasta
-  quedar detrás tuyo, con dos leyendas. La música cambia con el lugar (vals en el jardín, campanitas en
+- **Intro de película**: la cámara baja desde la Vía Láctea, pasa sobre el salón, llega al río y vuelve
+  por el puente bajo el arcoíris hasta quedar detrás tuyo, frente a la ofrenda, con dos leyendas.
+  Si salteás la intro, empezás en ese mismo lugar. La música cambia con el lugar (vals en el jardín, campanitas en
   el salón, mayor y luminosa en el cielo) y los pasos suenan distinto en piedra, pasto, madera o nube.
 - **Recuerdo**: una estampita con la foto bajo un arco dorado, el nombre, las fechas y las palabras de
   la familia, para guardar, imprimir o compartir.
