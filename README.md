@@ -160,8 +160,11 @@ tarjeta para historias, farolillo que se va volando y palabras de consuelo.
   la arrastrás para abrirla entera o hacia abajo para cerrarla.
 - Formularios a pantalla completa con el botón siempre visible, campos de 16 px (sin zoom en iPhone),
   áreas seguras del notch respetadas, vibración al encender una vela y modo horizontal.
-- **Calidad automática**: detecta el dispositivo (alta / media / ahorro) y ajusta la resolución en
-  vivo según los cuadros por segundo. Se puede cambiar a mano en *Más → Calidad gráfica*.
+- **Calidad automática**: empieza en Alta en todos los equipos. Primero ajusta la resolución y sólo
+  pasa a Media si el jardín sigue lento de forma sostenida, sin recargar la página. La carga y los
+  fallos gráficos puntuales no bajan la calidad; cada nueva visita vuelve a empezar en Alta. Ahorro se
+  ofrece como último recurso y requiere elegirlo. La selección manual en *Opciones → Calidad gráfica*
+  se conserva y se respeta.
 - Se puede agregar a la pantalla de inicio como app.
 
 ## Publicarlo en Vercel

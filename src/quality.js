@@ -1,11 +1,7 @@
-// Calidad gráfica según el dispositivo, con ajuste dinámico de resolución según los FPS reales.
-// La calidad que eligió la persona en Opciones (v3: con la v2 muchos celulares quedaron trabados en
-// "Ahorro" para siempre, ver abajo; al cambiar la clave todos vuelven a Alta).
+// Alta de entrada; sólo el rendimiento sostenido dentro del jardín permite ajustar esta visita.
+// La calidad elegida explícitamente en Opciones se sigue respetando.
 const KEY = 'huellita.quality.v3';
-// Una bajada automática (cuando el celular se quedó sin memoria gráfica con el jardín en uso): dura un
-// día y después se vuelve a probar en Alta.
-const AUTO = 'huellita.quality.auto';
-const AUTO_MS = 24 * 3600_000;
+const LEGACY_AUTO = 'huellita.quality.auto';
 
 export const TIERS = {
   high: { label: 'Alta', maxPixelRatio: 2.25, bloom: true, grass: 18000, flowers: 800, lights: 6, bulbsPerStrand: 18, fireflies: 320 },
@@ -25,35 +21,57 @@ const isTier = (t) => typeof t === 'string' && Object.hasOwn(TIERS, t);
 const read = (k) => { try { return localStorage.getItem(k); } catch { return null; } };
 const write = (k, v) => { try { if (v === null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch { /* sin storage */ } };
 
-// La calidad con la que arranca: la elegida, si no una bajada automática vigente, si no Alta.
+// Una pérdida gráfica aislada ya no deja al teléfono en Media/Ahorro al volver a entrar.
 export function pickTier() {
-  const chosen = read(KEY);
-  if (isTier(chosen)) return chosen;
-  try {
-    const a = JSON.parse(read(AUTO) || 'null');
-    if (a && isTier(a.t) && a.until > Date.now()) return a.t;
-  } catch { /* nada */ }
-  return 'high';
+  write(LEGACY_AUTO, null);
+  const chosen = savedQuality();
+  return isTier(chosen) ? chosen : 'high';
 }
-export const savedQuality = pickTier;
+export function savedQuality() {
+  const chosen = read(KEY);
+  return isTier(chosen) ? chosen : 'auto';
+}
 
 // La que elige la persona en Opciones: queda guardada y borra cualquier bajada automática.
 export function saveQuality(v) {
-  write(KEY, v);
-  write(AUTO, null);
+  write(KEY, isTier(v) ? v : null);
+  write(LEGACY_AUTO, null);
 }
 
-// Un escalón más abajo por un día (no toca la que eligió la persona).
-export function stepDownQuality(current) {
-  if (isTier(read(KEY))) return current;
-  const next = current === 'high' ? 'mid' : 'low';
-  write(AUTO, JSON.stringify({ t: next, until: Date.now() + AUTO_MS }));
-  return next;
-}
-
-export function autoTier() {
-  // Por defecto siempre calidad Alta.
-  return 'high';
+// Ocho segundos de estabilización y tres ventanas consecutivas por debajo de 24 FPS.
+// Sólo después de agotar el ajuste de resolución. Ahorro siempre necesita una elección de la persona.
+export function createQualityMonitor({ automatic = true, tier = 'high', onMedium, onLowOffer } = {}) {
+  let activeTier = tier;
+  let warmup = 0;
+  let elapsed = 0;
+  let frames = 0;
+  let slow = 0;
+  let offered = false;
+  const reset = () => { warmup = elapsed = frames = slow = 0; };
+  return {
+    reset,
+    tick(dt, { active = true, atMinimum = false } = {}) {
+      if (!automatic) return;
+      // Una pausa, pestaña de fondo, menú o bloqueo puntual no mide la capacidad del teléfono.
+      if (!active || !Number.isFinite(dt) || dt <= 0) { reset(); return; }
+      if (warmup < 8) { warmup += dt; return; }
+      elapsed += dt;
+      frames++;
+      if (elapsed < 2) return;
+      const fps = frames / elapsed;
+      elapsed = frames = 0;
+      slow = atMinimum && fps < 24 ? slow + 1 : 0;
+      if (slow < 3) return;
+      reset();
+      if (activeTier === 'high') {
+        activeTier = 'mid';
+        onMedium?.();
+      } else if (activeTier === 'mid' && !offered) {
+        offered = true;
+        onLowOffer?.();
+      }
+    },
+  };
 }
 
 // Baja la resolución sólo si la escena va muy lenta de forma sostenida y la sube si sobra rendimiento.
@@ -72,7 +90,16 @@ export function createAdaptiveResolution(renderer, onChange, { max, min = 1.25 }
   const want = (r) => { pending = Math.round(r * 100) / 100; };
   return {
     get ratio() { return pending ?? ratio; },
-    tick(dt) {
+    get atMinimum() { return ratio <= min + 0.01; },
+    setLimits(limits) {
+      max = limits.max;
+      min = Math.min(limits.min, window.devicePixelRatio || 1, max);
+      ceiling = Math.min(ceiling, max);
+      want(Math.max(min, Math.min(pending ?? ratio, max)));
+      frames = acc = calm = slow = 0;
+    },
+    tick(dt, { active = true } = {}) {
+      if (!active || !Number.isFinite(dt) || dt <= 0) { frames = acc = calm = slow = 0; return; }
       frames++;
       acc += dt;
       clock += dt;
@@ -80,7 +107,6 @@ export function createAdaptiveResolution(renderer, onChange, { max, min = 1.25 }
       const fps = frames / acc;
       frames = 0;
       acc = 0;
-      if (document.hidden) return;
       if (fps < 28 && ratio > min) {
         slow++;
         if (slow >= 2) {

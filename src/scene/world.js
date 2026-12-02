@@ -212,6 +212,8 @@ export function onPath(x, z, pad = 0) {
 }
 
 export function buildWorld(scene, tier) {
+  const qualityMeshes = [];
+  const qualityLights = [];
   const colliders = { segments: [], circles: [], up: false };
   // Lo que está en el suelo del jardín: en los pisos de arriba se esconde (el salón queda sobre las nubes).
   const groundRoot = new THREE.Group();
@@ -632,6 +634,7 @@ export function buildWorld(scene, tier) {
       placed++;
     }
     grass.count = placed;
+    qualityMeshes.push({ mesh: grass, key: 'grass', count: placed });
     grass.frustumCulled = false;
     groundRoot.add(grass);
   }
@@ -665,6 +668,7 @@ export function buildWorld(scene, tier) {
       placed++;
     }
     flowers.count = placed;
+    qualityMeshes.push({ mesh: flowers, key: 'flowers', count: placed });
     groundRoot.add(flowers);
   }
 
@@ -815,6 +819,7 @@ export function buildWorld(scene, tier) {
     if (rank >= 0 && rank < tier.lights) {
       const l = new THREE.PointLight('#ffb36b', 5, 11, 1.7);
       l.position.set(x, 3.0, z);
+      qualityLights.push({ light: l, rank });
       into.add(l);
     }
   });
@@ -1616,5 +1621,12 @@ export function buildWorld(scene, tier) {
     }
   }
 
-  return { colliders, animated, walkable, ground: groundRoot, deck, sky, stars: sky.userData.stars, moon, hemi, moonLight, warmFill, fog, flies: sky.userData.flies, updateOpen, setSkyMood };
+  // Reducir el costo de dibujar sin reconstruir el jardín ni reiniciar la visita.
+  function setQuality(quality) {
+    for (const { mesh, key, count } of qualityMeshes) mesh.count = Math.min(count, Math.round(count * quality[key] / tier[key]));
+    for (const { light, rank } of qualityLights) light.visible = rank < quality.lights;
+    sky.userData.flies.geometry.setDrawRange(0, Math.min(tier.fireflies, quality.fireflies));
+  }
+
+  return { colliders, animated, walkable, ground: groundRoot, deck, sky, stars: sky.userData.stars, moon, hemi, moonLight, warmFill, fog, flies: sky.userData.flies, updateOpen, setSkyMood, setQuality };
 }

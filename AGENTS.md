@@ -167,12 +167,18 @@ Node 22. Sin dependencias de servidor (sólo `three` y `vite`).
   - `src/game.js` (gestos del día, racha, Glow guardado), `src/guide.js` (la sexta etapa),
     `src/quality.js` (calidad + resolución adaptativa), `src/audio.js` (todo sintetizado).
     **Calidad: Alta por defecto.** Lo que elige la persona en Opciones queda en `huellita.quality.v3`.
-    Si el 3D se pierde (`webglcontextlost`) con el jardín a la vista y en uso, baja un escalón **por un
-    día** (`huellita.quality.auto`) para la próxima visita. La escena se recupera con
+    Auto arranca siempre en Alta; se elimina la antigua penalización `huellita.quality.auto`.
+    La carga, intro, menús, viajes y pérdidas de contexto no miden el rendimiento. Primero se ajusta
+    la resolución. Después de estabilizar 8 s, sólo tres ventanas seguidas de 2 s a menos de 24 FPS,
+    con la resolución ya al mínimo, pasan a Media **en la misma sesión y sin recargar**: menos pasto,
+    flores, luciérnagas, luces y espíritus, y sin sombras de día; se conserva el bloom. La próxima
+    visita vuelve a Alta. Si Media tampoco alcanza, se ofrece Ahorro, nunca se activa solo. Una
+    calidad elegida a mano no se cambia automáticamente. Pruebas en `src/quality.test.js`.
+    Si el 3D se pierde (`webglcontextlost`), la escena se recupera con
     `webglcontextrestored` en la misma página, conservando al personaje y sin reiniciar la entrada.
     Mientras se recupera, no se dibuja ni se permite entrar. Si tarda más de 12 s, se ofrece un
     reintento manual: **no volver a recargar automáticamente** (provocaba cargas repetidas al aparecer
-    el botón de entrada). Si estaba de fondo, no se cambia la calidad.
+    el botón de entrada). Recuperar el contexto no cambia ni guarda otra calidad.
 - **Backend**: `server/core.js` (rutas, independiente del runtime) + `server/store.js` (lógica sobre
   comandos Redis) + `server/kv/` (cliente REST de Upstash y emulador de Redis en memoria/archivo).
   - Local: `server/index.js`. Vercel: `api/handler.js` (todas las `/api/*` llegan por el rewrite de `vercel.json`).
