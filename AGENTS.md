@@ -166,6 +166,9 @@ Node 22. Sin dependencias de servidor (sólo `three` y `vite`).
     `captureNext` en el ciclo).
   - `src/game.js` (gestos del día, racha, Glow guardado), `src/guide.js` (la sexta etapa),
     `src/quality.js` (calidad + resolución adaptativa), `src/audio.js` (todo sintetizado).
+    **Bordes suaves**: con bloom el lienzo va sin antialias; en la compu en Alta hay MSAA 4x en el composer y en
+    el resto (celulares, Media) un pase SMAA (Alta) o FXAA (Media) después de `OutputPass`. Nada de MSAA en el
+    celular (se come la memoria gráfica y iOS recarga la pestaña).
     **Calidad: Alta por defecto.** Lo que elige la persona en Opciones queda en `huellita.quality.v3`.
     Si el 3D se pierde (`webglcontextlost`) con el jardín a la vista y en uso, baja un escalón **por un
     día** (`huellita.quality.auto`); si se perdió con la página de fondo (el iPhone le saca la memoria

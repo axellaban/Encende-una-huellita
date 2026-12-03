@@ -5,6 +5,8 @@ import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPa
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { createWatercolorPass } from './scene/watercolor.js';
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
+import { SMAAPass } from 'three/examples/jsm/postprocessing/SMAAPass.js';
+import { FXAAPass } from 'three/examples/jsm/postprocessing/FXAAPass.js';
 import { floorName } from './floors.js';
 import './styles.css';
 import { connect, myTokens } from './api.js';
@@ -243,6 +245,9 @@ function setupRenderer() {
     bloomPass = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.52, 0.48, 0.89);
     composer.addPass(bloomPass);
     composer.addPass(new OutputPass());
+    // Bordes suaves: en la compu en Alta ya hay MSAA 4x; en el celular (y en Media) no había nada y los
+    // bordes se veían serruchados. SMAA en Alta (más fino), FXAA en Media (más barato). Sin memoria extra grande.
+    if (!(rt.samples > 0)) composer.addPass(tierName === 'high' ? new SMAAPass() : new FXAAPass());
     // Acuarela: el último pase, en el color final de la pantalla.
     watercolor = createWatercolorPass(watercolorOn() ? 1 : 0);
     composer.addPass(watercolor.pass);
