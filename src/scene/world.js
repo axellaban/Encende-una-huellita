@@ -1624,7 +1624,12 @@ export function buildWorld(scene, tier) {
   // Reducir el costo de dibujar sin reconstruir el jardín ni reiniciar la visita.
   function setQuality(quality) {
     for (const { mesh, key, count } of qualityMeshes) mesh.count = Math.min(count, Math.round(count * quality[key] / tier[key]));
-    for (const { light, rank } of qualityLights) light.visible = rank < quality.lights;
+    // Intensidad a cero en vez de esconderlas: cambiar cuántas luces hay obliga a recompilar todos los
+    // materiales de golpe (en el iPhone congelaba la pantalla segundos o le hacía perder el 3D).
+    for (const q of qualityLights) {
+      q.base ??= q.light.intensity;
+      q.light.intensity = q.rank < quality.lights ? q.base : 0;
+    }
     sky.userData.flies.geometry.setDrawRange(0, Math.min(tier.fireflies, quality.fireflies));
   }
 

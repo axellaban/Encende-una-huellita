@@ -272,15 +272,20 @@ function setupRenderer() {
       $('#loading-label').textContent = 'Reencendiendo el jardín…';
       $('#garden-loading').hidden = false;
     }
-    graphicsTimer = setTimeout(() => {
+    const reload = (msg) => {
+      bootOk();
+      try { sessionStorage.setItem('huellita.gl.reloadAt', String(Date.now())); } catch { /* nada */ }
+      if ($('#splash') && !$('#splash').classList.contains('out')) $('#loading-label').textContent = msg;
+      else toast(msg);
+      setTimeout(() => location.reload(), 700);
+    };
+    // ¿Recargamos solos hace muy poco? Entonces no otra vez (que no quede recargando en bucle).
+    const reloadedRecently = () => {
+      try { return Date.now() - Number(sessionStorage.getItem('huellita.gl.reloadAt') || 0) < 30_000; } catch { return false; }
+    };
+    const giveUp = () => {
       if (!graphicsLost) return;
-      if (lowered) {
-        bootOk();
-        if ($('#splash') && !$('#splash').classList.contains('out')) $('#loading-label').textContent = 'Ajustando el jardín a tu equipo…';
-        else toast('✨ Ajustamos la calidad para que ande mejor en tu equipo…');
-        setTimeout(() => location.reload(), 700);
-        return;
-      }
+      if (lowered) return reload('✨ Ajustando el jardín a tu equipo…');
       if ($('#splash') && !$('#splash').classList.contains('out')) {
         graphicsRetry = true;
         $('#garden-loading').hidden = true;
@@ -291,7 +296,25 @@ function setupRenderer() {
         $('#enter').disabled = false;
         $('#enter').hidden = false;
       } else toast('El jardín en 3D necesita un nuevo intento.', { label: 'Volver a intentar', fn: () => location.reload() });
-    }, lowered ? 4_000 : 12_000);
+    };
+    if (!document.hidden) {
+      graphicsTimer = setTimeout(giveUp, lowered ? 4_000 : 12_000);
+      return;
+    }
+    // Se perdió de fondo (el iPhone le saca la memoria gráfica a la pestaña cuando vas a otra app): al volver
+    // le damos 3 s para que vuelva solo; si no, recargamos en la misma calidad (Safari a veces no lo devuelve
+    // nunca y el jardín quedaba congelado).
+    const back = () => {
+      if (document.hidden) return;
+      document.removeEventListener('visibilitychange', back);
+      if (!graphicsLost) return;
+      graphicsTimer = setTimeout(() => {
+        if (!graphicsLost) return;
+        if (reloadedRecently()) giveUp();
+        else reload('✨ Volviendo a encender el jardín…');
+      }, 3_000);
+    };
+    document.addEventListener('visibilitychange', back);
   });
   renderer.domElement.addEventListener('webglcontextrestored', () => {
     graphicsLost = false;
@@ -635,8 +658,11 @@ async function buildScene() {
     }
     // Medir sólo el jardín en uso: la preparación, la intro, menús y viajes no califican al equipo.
     const measuring = !skipPerformanceFrame && introDone && !document.hidden && !controls.flying && !document.body.classList.contains('riding') && sheetEl.hidden && !document.querySelector('dialog[open]');
+    // La resolución, en cambio, se ajusta siempre (es barata y reversible): si no, la intro de 22 s, los
+    // vuelos de cámara y el obituario iban a resolución completa aunque el celular no diera abasto.
+    // Sólo se ignoran los cuadros sueltos muy largos (una pausa, compilar algo) para no bajar por un tirón.
+    adaptive.tick(frameDt, { active: !skipPerformanceFrame && !document.hidden && frameDt < 0.5 });
     skipPerformanceFrame = false;
-    adaptive.tick(frameDt, { active: measuring });
     qualityMonitor.tick(frameDt, { active: measuring, atMinimum: adaptive.atMinimum });
   });
   // Compilar los shaders antes de entrar evita tirones en el primer movimiento.

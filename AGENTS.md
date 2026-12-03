@@ -175,10 +175,14 @@ Node 22. Sin dependencias de servidor (sólo `three` y `vite`).
     lo que brilla (velas, faroles: si no, se apaga el bloom). Si la calidad baja a Media, se apaga (`aoPass.enabled`).
     **Calidad: Alta por defecto.** Lo que elige la persona en Opciones queda en `huellita.quality.v3`.
     Auto arranca siempre en Alta; se elimina la antigua penalización `huellita.quality.auto`.
-    La carga, intro, menús, viajes y pérdidas de contexto no miden el rendimiento. Primero se ajusta
-    la resolución. Después de estabilizar 8 s, sólo tres ventanas seguidas de 2 s a menos de 24 FPS,
+    La carga, intro, menús, viajes y pérdidas de contexto no cuentan para cambiar de calidad, **pero la
+    resolución se ajusta siempre** (intro, vuelos, obituario, menús; sólo se ignoran cuadros sueltos de
+    más de 0,5 s): con la resolución congelada la intro de 22 s iba a resolución completa en el celular.
+    Primero se ajusta la resolución. Después de estabilizar 8 s, sólo tres ventanas seguidas de 2 s a menos de 24 FPS,
     con la resolución ya al mínimo, pasan a Media **en la misma sesión y sin recargar**: menos pasto,
-    flores, luciérnagas, luces y espíritus, y sin sombras de día; se conserva el bloom. La próxima
+    flores, luciérnagas, luces y espíritus, y sin sombras de día; se conserva el bloom. **Nada que obligue a
+    recompilar**: las luces sobrantes van a intensidad 0 (esconderlas cambiaba la cantidad de luces y
+    recompilaba todos los materiales de golpe: 1,5 s de pantalla congelada en el emulador, peor en iPhone). La próxima
     visita vuelve a Alta. Si Media tampoco alcanza, se ofrece Ahorro, nunca se activa solo. Una
     calidad elegida a mano no se cambia automáticamente. Pruebas en `src/quality.test.js`.
     Si el 3D se pierde (`webglcontextlost`), la escena se recupera con
@@ -192,6 +196,9 @@ Node 22. Sin dependencias de servidor (sólo `three` y `vite`).
     pestaña entera mientras carga (no avisa), `pickTier` lo nota con `huellita.quality.booting` (se borra
     con `bootOk()` al cerrar/ocultar normal o a los 15 s en el jardín) y la próxima carga baja un escalón.
     La próxima visita (otra pestaña) vuelve a Alta. La calidad elegida a mano nunca se toca.
+    **Perdido de fondo** (volvés de otra app): al volver se esperan 3 s a que Safari lo devuelva; si no, se
+    recarga en la misma calidad (Safari a veces no lo devuelve y el jardín quedaba congelado). Si ya se
+    recargó solo hace menos de 30 s (`huellita.gl.reloadAt`), no recarga otra vez: ofrece reintentar.
 - **Backend**: `server/core.js` (rutas, independiente del runtime) + `server/store.js` (lógica sobre
   comandos Redis) + `server/kv/` (cliente REST de Upstash y emulador de Redis en memoria/archivo).
   - Local: `server/index.js`. Vercel: `api/handler.js` (todas las `/api/*` llegan por el rewrite de `vercel.json`).
