@@ -8,6 +8,7 @@ import { createWatercolorPass } from './scene/watercolor.js';
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { FXAAPass } from 'three/examples/jsm/postprocessing/FXAAPass.js';
 import { createAO } from './scene/ao.js';
+import { releaseCanvases, canvasesReleased } from './scene/release.js';
 import { floorName } from './floors.js';
 import './styles.css';
 
@@ -39,7 +40,7 @@ const ARRIVAL = arrival();
 import { createGame } from './game.js';
 import { GIFTS, SAYINGS, EMOTES, STAGES, stageOf } from '../server/glow.js';
 import { BACKGROUNDS } from '../server/plans.js';
-import { papelPicadoTexture, backgroundTexture, PICADO_COLORS } from './scene/muertos.js';
+import { papelPicadoTexture, backgroundThumb, PICADO_COLORS } from './scene/muertos.js';
 import { GUIDE_STEPS, ART, renderGuide } from './guide.js';
 
 // Tira de papel picado para paneles y entrada: banderitas pastel con caritas de calavera.
@@ -97,7 +98,7 @@ import { GUIDE_STEPS, ART, renderGuide } from './guide.js';
 }
 import { portraitCanvas } from './scene/textures.js';
 import { setMusic, setSounds, isMusicOn, isSoundsOn, sparkle, tick, pauseAll, ding, setRiver, setMood, step, boop, clink, liftDoors, liftHum, petVoice } from './audio.js';
-import { TIERS, pickTier, savedQuality, saveQuality, stepDownForSession, bootOk, createQualityMonitor, createAdaptiveResolution, reducedMotion } from './quality.js';
+import { TIERS, pickTier, savedQuality, saveQuality, stepDownForSession, bootOk, bootAlive, createQualityMonitor, createAdaptiveResolution, reducedMotion } from './quality.js';
 import { FEATURED } from '../server/seed.js';
 
 const $ = (s) => document.querySelector(s);
@@ -114,6 +115,8 @@ const mqLand = matchMedia('(pointer: coarse) and (max-height: 540px) and (orient
 const bottomSheet = () => mqMobile.matches && !mqLand.matches;
 const coarse = matchMedia('(pointer: coarse)').matches;
 const reduced = reducedMotion();
+// En el celular, los lienzos de las texturas fijas se sueltan apenas se suben (scene/release.js).
+releaseCanvases(coarse);
 
 // ---------- quién visita ----------
 const ADJ = ['Suave', 'Serena', 'Tibia', 'Estrellada', 'Tranquila', 'Dorada', 'Clara', 'Calma', 'Lunar', 'Dulce'];
@@ -161,13 +164,16 @@ const tierName = pickTier();
 const tier = TIERS[tierName];
 // Una carga que se cierra normal (recargar, irse, pasar a otra app) o que ya anduvo 15 s en el jardín
 // no cuenta como caída (ver pickTier: si el iPhone cierra la pestaña cargando, la próxima baja un escalón).
+// Marca de "pestaña viva" (quality.js): si el iPhone la cierra sin avisar, la próxima carga lo nota.
 addEventListener('pagehide', bootOk);
-document.addEventListener('visibilitychange', () => { if (document.hidden) bootOk(); });
+addEventListener('pageshow', () => { if (!document.hidden) bootAlive(); });
+document.addEventListener('visibilitychange', () => { if (document.hidden) bootOk(); else bootAlive(); });
 let activeTierName = tierName;
 const canvas = $('#scene');
 let renderer = null;
 try {
-  renderer = new THREE.WebGLRenderer({ canvas, antialias: !tier.bloom, powerPreference: 'high-performance', stencil: false });
+  // Con bloom todo se dibuja en los buffers del composer: el lienzo no necesita su propio buffer de profundidad.
+  renderer = new THREE.WebGLRenderer({ canvas, antialias: !tier.bloom, depth: !tier.bloom, powerPreference: 'high-performance', stencil: false });
 } catch {
   renderer = null;
 }
@@ -256,13 +262,39 @@ function setupRenderer() {
   lastH = innerHeight;
   // El navegador puede soltar el contexto gráfico al cargar o al volver de otra app. Three lo
   // restaura: no recargar toda la página (reiniciaba la bienvenida y podía entrar en un bucle).
+  const reload = (msg) => {
+    bootOk();
+    try { sessionStorage.setItem('huellita.gl.reloadAt', String(Date.now())); } catch { /* nada */ }
+    if ($('#splash') && !$('#splash').classList.contains('out')) $('#loading-label').textContent = msg;
+    else toast(msg);
+    setTimeout(() => location.reload(), 700);
+  };
+  // ¿Recargamos solos hace muy poco? Entonces no otra vez (que no quede recargando en bucle).
+  const reloadedRecently = () => {
+    try { return Date.now() - Number(sessionStorage.getItem('huellita.gl.reloadAt') || 0) < 30_000; } catch { return false; }
+  };
+  let lowered = false;
+  const giveUp = () => {
+    if (!graphicsLost) return;
+    if (lowered) return reload('✨ Ajustando el jardín a tu equipo…');
+    if ($('#splash') && !$('#splash').classList.contains('out')) {
+      graphicsRetry = true;
+      $('#garden-loading').hidden = true;
+      $('#splash').classList.add('connection-issue');
+      $('#connection-error').textContent = 'El jardín en 3D necesita un nuevo intento. Tus recuerdos siguen guardados.';
+      $('#connection-error').hidden = false;
+      $('#enter-label').textContent = 'Volver a intentar';
+      $('#enter').disabled = false;
+      $('#enter').hidden = false;
+    } else toast('El jardín en 3D necesita un nuevo intento.', { label: 'Volver a intentar', fn: () => location.reload() });
+  };
   renderer.domElement.addEventListener('webglcontextlost', (e) => {
     e.preventDefault();
     graphicsLost = true;
     // Con el jardín a la vista casi siempre es falta de memoria gráfica: si el navegador no lo devuelve
     // enseguida, recargamos un escalón más abajo (sólo esta visita; como mucho dos veces: Alta → Media →
     // Ahorro). En Ahorro, o si fue de fondo, se espera a que vuelva solo y si no se ofrece reintentar.
-    const lowered = !document.hidden && stepDownForSession(tierName) !== tierName;
+    lowered = !document.hidden && stepDownForSession(tierName) !== tierName;
     qualityMonitor.reset();
     clearTimeout(graphicsTimer);
     const splash = $('#splash');
@@ -272,31 +304,6 @@ function setupRenderer() {
       $('#loading-label').textContent = 'Reencendiendo el jardín…';
       $('#garden-loading').hidden = false;
     }
-    const reload = (msg) => {
-      bootOk();
-      try { sessionStorage.setItem('huellita.gl.reloadAt', String(Date.now())); } catch { /* nada */ }
-      if ($('#splash') && !$('#splash').classList.contains('out')) $('#loading-label').textContent = msg;
-      else toast(msg);
-      setTimeout(() => location.reload(), 700);
-    };
-    // ¿Recargamos solos hace muy poco? Entonces no otra vez (que no quede recargando en bucle).
-    const reloadedRecently = () => {
-      try { return Date.now() - Number(sessionStorage.getItem('huellita.gl.reloadAt') || 0) < 30_000; } catch { return false; }
-    };
-    const giveUp = () => {
-      if (!graphicsLost) return;
-      if (lowered) return reload('✨ Ajustando el jardín a tu equipo…');
-      if ($('#splash') && !$('#splash').classList.contains('out')) {
-        graphicsRetry = true;
-        $('#garden-loading').hidden = true;
-        $('#splash').classList.add('connection-issue');
-        $('#connection-error').textContent = 'El jardín en 3D necesita un nuevo intento. Tus recuerdos siguen guardados.';
-        $('#connection-error').hidden = false;
-        $('#enter-label').textContent = 'Volver a intentar';
-        $('#enter').disabled = false;
-        $('#enter').hidden = false;
-      } else toast('El jardín en 3D necesita un nuevo intento.', { label: 'Volver a intentar', fn: () => location.reload() });
-    };
     if (!document.hidden) {
       graphicsTimer = setTimeout(giveUp, lowered ? 4_000 : 12_000);
       return;
@@ -317,6 +324,14 @@ function setupRenderer() {
     document.addEventListener('visibilitychange', back);
   });
   renderer.domElement.addEventListener('webglcontextrestored', () => {
+    // En el celular las texturas fijas ya soltaron su lienzo (scene/release.js) y no se pueden volver a
+    // subir: el jardín quedaría con manchas. Se recarga (en la calidad que haya quedado para esta visita).
+    if (canvasesReleased()) {
+      clearTimeout(graphicsTimer);
+      if (reloadedRecently()) giveUp();
+      else reload('✨ Volviendo a encender el jardín…');
+      return;
+    }
     graphicsLost = false;
     qualityMonitor.reset();
     skipPerformanceFrame = true;
@@ -3240,7 +3255,7 @@ function openBackgrounds() {
     btn.className = (current.bg || 'crema') === b.id ? 'on' : '';
     const img = document.createElement('img');
     img.alt = '';
-    img.src = backgroundTexture(b.id).image.toDataURL();
+    img.src = backgroundThumb(b.id);
     btn.append(img, b.name);
     // MONETIZAR: fondos especiales (todos menos crema, cempasúchil y noche).
     btn.onclick = async () => {
@@ -4360,7 +4375,6 @@ function openFromHash() {
 let introDone = false;
 let awayMsg = null;
 function finishIntro() {
-  setTimeout(bootOk, 15_000);
   if (introDone) return;
   introDone = true;
   document.body.classList.remove('intro');

@@ -10,6 +10,7 @@ import { portraitTexture, photoTexture, vacantCellTexture, labelTexture, twoSide
 import { stageOf } from '../../server/glow.js';
 import { giftMesh, idleGift } from './gifts3d.js';
 import { CORRIDOR_NAMES } from '../floors.js';
+import { releaseAfterUpload } from './release.js';
 import { paperLantern, flickerLantern } from './lanterns.js';
 import { PALETTE, paintedWallTexture, talaveraTexture, marigoldGeometry, marigoldMaterial, marigoldCluster, picadoBanner, sugarSkull, panDeMuerto, backgroundTexture } from './muertos.js';
 
@@ -157,7 +158,8 @@ function canvasTex(w, h, draw, { repeat = false, srgb = true } = {}) {
   c.width = w;
   c.height = h;
   draw(c.getContext('2d'), w, h);
-  const t = new THREE.CanvasTexture(c);
+  // Todos son dibujos fijos: en el celular se suelta el lienzo una vez subido (release.js).
+  const t = releaseAfterUpload(new THREE.CanvasTexture(c));
   if (srgb) t.colorSpace = THREE.SRGBColorSpace;
   t.anisotropy = 8;
   if (repeat) t.wrapS = t.wrapT = THREE.RepeatWrapping;
@@ -555,6 +557,21 @@ export function buildHall(scene, colliders, tier) {
   const standingEasels = []; // atriles de madera con cuadritos en el centro del salón
   const sofas = []; // sillones del salón donde el personaje puede sentarse y descansar
   const wallTexCache = new Map(); // caché de retratos y plaquitas para no duplicar texturas en memoria móvil
+  // Una sola textura por foto para todo el salón (nicho, vitrinas, atriles, cartelera): antes cada lugar
+  // tenía su copia (hasta 6 por huellita, ~3 MB cada una) y en el iPhone no alcanzaba la memoria. No se
+  // liberan nunca (son una por foto): `disposeOwn` sólo libera las que no son compartidas.
+  const photoCache = new Map();
+  const petTexture = (m) => {
+    if (!m.photo) return portraitTexture(m);
+    let t = photoCache.get(m.photo);
+    if (!t) {
+      t = photoTexture(m.photo);
+      t.userData.shared = true;
+      photoCache.set(m.photo, t);
+    }
+    return t;
+  };
+  const disposeOwn = (t) => { if (t && !t.userData.shared) t.dispose(); };
 
   // ---------- el muro del salón ----------
   // Cada tramo es una serie de paredes rectas (cuerdas del círculo): por fuera pintadas, por dentro
@@ -1815,8 +1832,8 @@ export function buildHall(scene, colliders, tier) {
   let spotT = 0;
   let spotTex = null;
   function showSpot(m) {
-    spotTex?.dispose();
-    spotTex = m.photo ? photoTexture(m.photo) : portraitTexture(m);
+    disposeOwn(spotTex);
+    spotTex = petTexture(m);
     spotPhoto.material.map = spotTex;
     spotPhoto.material.needsUpdate = true;
     spotPhoto.userData.id = m.id;
@@ -1836,7 +1853,7 @@ export function buildHall(scene, colliders, tier) {
   showAltar(true);
 
   function clearSlot(s) {
-    s.textures.forEach((t) => t.dispose());
+    s.textures.forEach(disposeOwn);
     s.textures = [];
     s.memorial = null;
     if (!s.built) return;
@@ -1853,7 +1870,7 @@ export function buildHall(scene, colliders, tier) {
     if (!prev || prev.id !== m.id) { s.open = 0; s.drawn = false; s.openDelay = Math.random() * 0.9; }
     if (!(prev && prev.id === m.id && prev.photo === m.photo && prev.name === m.name && prev.birthYear === m.birthYear && prev.passedYear === m.passedYear)) {
       clearSlot(s);
-      const tex = m.photo ? photoTexture(m.photo) : portraitTexture(m);
+      const tex = petTexture(m);
       s.textures.push(tex);
       s.photo.material.map = tex;
       s.photo.material.needsUpdate = true;
@@ -1920,8 +1937,8 @@ export function buildHall(scene, colliders, tier) {
 
   function setFeatured(m) {
     if (!(featured && featured.photo === m.photo && featured.name === m.name)) {
-      featuredTex.forEach((t) => t.dispose());
-      const tex = m.photo ? photoTexture(m.photo) : portraitTexture(m);
+      featuredTex.forEach(disposeOwn);
+      const tex = petTexture(m);
       const lt = labelTexture(m.name, { w: 512, h: 104, font: '700 72px Caveat, cursive', bg: 'rgba(74,48,34,0.95)', fg: '#f6e3c4' });
       featuredTex = [tex, lt];
       fPhoto.material.map = tex;
@@ -2008,7 +2025,7 @@ export function buildHall(scene, colliders, tier) {
         g.fillStyle = '#1c130c';
         g.font = '700 66px Caveat, cursive';
         g.fillText('Antoine de Saint-Exupéry.', W / 2, 1358);
-        const t = new THREE.CanvasTexture(c);
+        const t = releaseAfterUpload(new THREE.CanvasTexture(c));
         t.colorSpace = THREE.SRGBColorSpace;
         t.minFilter = THREE.LinearFilter;
         t.magFilter = THREE.LinearFilter;
@@ -2056,7 +2073,7 @@ export function buildHall(scene, colliders, tier) {
     cell.key = key;
     let cached = wallTexCache.get(key);
     if (!cached) {
-      const tex = m ? (m.photo ? photoTexture(m.photo) : portraitTexture(m)) : vacantCellTexture();
+      const tex = m ? petTexture(m) : vacantCellTexture();
       const lt = labelTexture(m ? m.name : 'Lugar libre', {
         w: 360, h: 74,
         font: '400 44px "Young Serif", Georgia, serif',
@@ -2112,9 +2129,9 @@ export function buildHall(scene, colliders, tier) {
       const key = m ? `${m.id}:${m.photo || ''}:${m.name}` : 'vacant';
       if (ea.key === key) return;
       ea.key = key;
-      ea.tex?.dispose();
+      disposeOwn(ea.tex);
       ea.lt?.dispose();
-      ea.tex = m ? (m.photo ? photoTexture(m.photo) : portraitTexture(m)) : null;
+      ea.tex = m ? petTexture(m) : null;
       ea.lt = labelTexture(m ? `🐾 ${m.name}` : 'Lugar libre', {
         w: 480, h: 96, font: '700 54px "Young Serif", Georgia, serif', bg: 'rgba(216,207,192,0.98)', fg: '#26160a',
       });

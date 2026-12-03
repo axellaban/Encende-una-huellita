@@ -193,7 +193,9 @@ export function createPet(look) {
 
   const parts = [];
   const add = (geo, b, color, glow = 0) => {
-    let g = geo.index ? geo.toNonIndexed() : geo;
+    // Con índice: cada vértice se guarda una sola vez (desarmada, una esfera ocupa ~5 veces más y con
+    // 16 espíritus eran ~50 MB, demasiado para el iPhone). Todas las piezas son indexadas.
+    const g = geo;
     g.deleteAttribute('uv');
     if (!g.attributes.normal) g.computeVertexNormals();
     const n = g.attributes.position.count;

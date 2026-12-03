@@ -25,26 +25,53 @@ const write = (k, v) => { try { if (v === null) localStorage.removeItem(k); else
 // esta visita (esta pestaña) va un escalón más abajo: si no, el iPhone recarga en Alta, se vuelve a
 // quedar sin memoria y nunca llega a entrar. Vive en sessionStorage: la próxima visita vuelve a Alta.
 const SESSION = 'huellita.quality.session';
-const BOOT = 'huellita.quality.booting';
+// "La pestaña está viva y a la vista": se marca al cargar y al volver a verse, y se borra al ocultarse o
+// cerrarse normalmente (pagehide). Si al cargar sigue marcada, la carga anterior murió de golpe: es lo que
+// hace el iPhone cuando se queda sin memoria (cierra la pestaña sin avisar y la recarga con "Se volvió a
+// cargar la página debido a que ocurrió un problema").
+const ALIVE = 'huellita.quality.alive';
+// Después de una caída así, ese teléfono arranca un escalón más abajo durante unos días (una caída es
+// mucho peor que un poco menos de detalle); pasado ese tiempo vuelve a probar en Alta.
+const CRASH = 'huellita.quality.crash';
+const CRASH_MS = 7 * 86_400_000;
+const RANK = { high: 0, mid: 1, low: 2 };
 const sread = (k) => { try { return sessionStorage.getItem(k); } catch { return null; } };
-const swrite = (k, v) => { try { sessionStorage.setItem(k, v); } catch { /* sin storage */ } };
+const swrite = (k, v) => { try { if (v === null) sessionStorage.removeItem(k); else sessionStorage.setItem(k, v); } catch { /* sin storage */ } };
+
+function rememberedCrash(now) {
+  try {
+    const c = JSON.parse(read(CRASH) || 'null');
+    if (c && isTier(c.t) && now - c.at < CRASH_MS && c.at <= now) return c.t;
+  } catch { /* nada */ }
+  write(CRASH, null);
+  return null;
+}
 
 // Una pérdida gráfica aislada ya no deja al teléfono en Media/Ahorro al volver a entrar.
-export function pickTier() {
+export function pickTier(now = Date.now()) {
   write(LEGACY_AUTO, null);
+  swrite('huellita.quality.booting', null); // la marca vieja ya no se usa
   const chosen = savedQuality();
   if (isTier(chosen)) return chosen;
   const session = sread(SESSION);
   let t = isTier(session) ? session : 'high';
-  // La carga anterior en esta pestaña no llegó a andar (el iPhone cierra la pestaña entera cuando se
-  // queda sin memoria, sin avisar): esta vez, un escalón más abajo.
-  if (sread(BOOT)) t = stepDownForSession(t);
-  swrite(BOOT, '1');
+  const crashed = rememberedCrash(now);
+  if (crashed && RANK[crashed] > RANK[t]) t = crashed;
+  if (sread(ALIVE)) {
+    // La carga anterior de esta pestaña se cayó: esta vez, un escalón más abajo (y lo recuerda este teléfono).
+    t = stepDownForSession(t);
+    write(CRASH, JSON.stringify({ t, at: now }));
+  }
+  swrite(ALIVE, '1');
   return t;
 }
-// El jardín ya anduvo un rato (o la pestaña se cerró/ocultó normalmente): la carga no se cayó.
+// La página se ocultó o se cierra normalmente (o la recargamos nosotros): no fue una caída.
 export function bootOk() {
-  try { sessionStorage.removeItem(BOOT); } catch { /* sin storage */ }
+  swrite(ALIVE, null);
+}
+// Vuelve a estar a la vista.
+export function bootAlive() {
+  swrite(ALIVE, '1');
 }
 // Un escalón más abajo para el resto de esta visita (nunca toca la calidad elegida a mano ni baja de Ahorro).
 export function stepDownForSession(current) {
@@ -62,6 +89,7 @@ export function savedQuality() {
 export function saveQuality(v) {
   write(KEY, isTier(v) ? v : null);
   write(LEGACY_AUTO, null);
+  write(CRASH, null);
 }
 
 // Ocho segundos de estabilización y tres ventanas consecutivas por debajo de 24 FPS.

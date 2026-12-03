@@ -192,13 +192,29 @@ Node 22. Sin dependencias de servidor (sólo `three` y `vite`).
     el botón de entrada). Recuperar el contexto no cambia ni guarda otra calidad.
     **Excepción acotada (iPhone sin memoria)**: si se pierde con la página a la vista y no vuelve en 4 s, se
     recarga **un escalón más abajo sólo por esa visita** (`stepDownForSession`, `sessionStorage`
-    `huellita.quality.session`): como mucho dos veces (Alta → Media → Ahorro). Y si el iPhone cierra la
-    pestaña entera mientras carga (no avisa), `pickTier` lo nota con `huellita.quality.booting` (se borra
-    con `bootOk()` al cerrar/ocultar normal o a los 15 s en el jardín) y la próxima carga baja un escalón.
-    La próxima visita (otra pestaña) vuelve a Alta. La calidad elegida a mano nunca se toca.
+    `huellita.quality.session`): como mucho dos veces (Alta → Media → Ahorro). La próxima visita (otra
+    pestaña) vuelve a Alta. La calidad elegida a mano nunca se toca.
+    **Pestaña caída (iPhone sin memoria)**: Safari cierra la pestaña sin avisar y la recarga ("Se volvió a
+    cargar la página debido a que ocurrió un problema"). `huellita.quality.alive` (sessionStorage) se marca
+    al cargar y al volver a verse (`bootAlive`) y se borra al ocultarse o cerrarse normal (`bootOk`, también en
+    `pagehide`): si `pickTier` la encuentra puesta, la carga anterior murió y esta va un escalón más abajo, y
+    **ese teléfono lo recuerda 7 días** (`huellita.quality.crash` en localStorage; elegir calidad a mano lo borra).
     **Perdido de fondo** (volvés de otra app): al volver se esperan 3 s a que Safari lo devuelva; si no, se
     recarga en la misma calidad (Safari a veces no lo devuelve y el jardín quedaba congelado). Si ya se
     recargó solo hace menos de 30 s (`huellita.gl.reloadAt`), no recarga otra vez: ofrece reintentar.
+    **Memoria en el celular** (el iPhone cuenta la memoria gráfica de la pestaña y la cierra si se pasa; el
+    3/12 un iPhone 14 no llegaba a entrar). Lo que se hizo, medido con Chromium en tamaño iPhone: de ~1,13 GB
+    a ~0,8 GB. No lo deshagas: (1) los espíritus van **con índice** (`petRig.js`; desarmados eran 5 veces
+    más vértices, ~50 MB); (2) el papel picado son **4 texturas blancas teñidas por el material**
+    (`papelPicadoMask`; eran 28, una por color); (3) **una sola textura por foto** en todo el salón
+    (`petTexture` en `hall.js`; antes hasta 6 copias por huellita) y en el celular a 576x720;
+    (4) **en el celular, el lienzo de cada textura fija se suelta apenas se sube** (`scene/release.js`,
+    `releaseAfterUpload`; ~140 MB): sólo para dibujos que no se redibujan ni se clonan (talavera, piedra y
+    tablas del piso se clonan: no). Si un cartel se redibuja con las tipografías, se suelta después
+    (`release: 'fonts'`). Una textura soltada que se vuelve a subir queda de un color y avisa en la consola
+    (`textura soltada vuelta a subir`). Por eso, si vuelve el contexto gráfico (`webglcontextrestored`) y hay
+    lienzos soltados, se recarga la página. La miniatura de los fondos sale de `backgroundThumb`, no de la textura;
+    (5) con bloom, el lienzo va sin buffer de profundidad (`depth: !tier.bloom`).
 - **Backend**: `server/core.js` (rutas, independiente del runtime) + `server/store.js` (lógica sobre
   comandos Redis) + `server/kv/` (cliente REST de Upstash y emulador de Redis en memoria/archivo).
   - Local: `server/index.js`. Vercel: `api/handler.js` (todas las `/api/*` llegan por el rewrite de `vercel.json`).

@@ -87,6 +87,9 @@ async function context(b, dev, { welcomed = true, demo = false } = {}) {
   const p = await ctx.newPage();
   const errs = [];
   p.on('pageerror', (e) => { errs.push((e.stack || e.message).split('\n').slice(0, 3).join(' ')); if (process.env.RECORRIDO_DEBUG && errs.length < 2) console.log('  ⚠ error de JS:', e.stack); });
+  // En el celular las texturas fijas sueltan su lienzo al subirse (scene/release.js): si alguna se vuelve a
+  // subir, queda de un color. Cuenta como error.
+  p.on('console', (m) => { if (m.text().includes('textura soltada vuelta a subir')) errs.push(m.text()); });
   p.on('dialog', (d) => d.accept());
   return { ctx, p, errs };
 }

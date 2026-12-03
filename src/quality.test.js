@@ -108,36 +108,48 @@ test('el ajuste de resolución usa tiempos reales y aplica sus cambios sólo al 
   } finally { globalThis.window = old; }
 });
 
-test('si el 3D se cae cargando, el resto de la visita baja un escalón y la próxima vuelve a Alta', async () => {
+test('si la pestaña se cae, la próxima carga baja un escalón y el teléfono lo recuerda unos días', async () => {
   const local = new Map();
   const session = new Map();
   const store = (m) => ({ getItem: (k) => m.get(k) ?? null, setItem: (k, v) => m.set(k, String(v)), removeItem: (k) => m.delete(k) });
   const olds = ['localStorage', 'sessionStorage'].map((k) => [k, Object.getOwnPropertyDescriptor(globalThis, k)]);
   Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: store(local) });
   Object.defineProperty(globalThis, 'sessionStorage', { configurable: true, value: store(session) });
-  const { stepDownForSession, bootOk } = await import('./quality.js');
+  const { stepDownForSession, bootOk, bootAlive } = await import('./quality.js');
+  const day = 86_400_000;
+  const t0 = 1_800_000_000_000;
   try {
-    assert.equal(pickTier(), 'high');
-    bootOk(); // anduvo
-    assert.equal(pickTier(), 'high', 'una recarga normal no baja nada');
-    // La pestaña se cerró cargando (sin bootOk): la próxima carga de esta pestaña, en Media; después Ahorro.
-    assert.equal(pickTier(), 'mid');
-    assert.equal(pickTier(), 'low');
-    assert.equal(pickTier(), 'low', 'nunca baja de Ahorro');
+    assert.equal(pickTier(t0), 'high');
+    bootOk(); // se recargó o se cerró normalmente (pagehide)
+    assert.equal(pickTier(t0), 'high', 'una recarga normal no baja nada');
+    bootOk(); // fue a otra app...
+    bootAlive(); // ...y volvió: sigue viva
+    // Se cayó (sin pagehide): la próxima carga de esta pestaña, en Media; si se vuelve a caer, Ahorro.
+    assert.equal(pickTier(t0), 'mid');
+    assert.equal(pickTier(t0), 'low');
+    assert.equal(pickTier(t0), 'low', 'nunca baja de Ahorro');
     bootOk();
-    assert.equal(pickTier(), 'low', 'sigue en Ahorro el resto de la visita');
-    // Otra visita (otra pestaña): vuelve a Alta.
+    assert.equal(pickTier(t0), 'low', 'sigue en Ahorro el resto de la visita');
+    // Otra visita (otra pestaña) en ese teléfono: arranca donde no se cayó, durante 7 días.
     session.clear();
-    assert.equal(pickTier(), 'high');
+    assert.equal(pickTier(t0 + 6 * day), 'low');
+    session.clear();
+    assert.equal(pickTier(t0 + 8 * day), 'high', 'pasada una semana vuelve a probar en Alta');
+    assert.equal(local.has('huellita.quality.crash'), false);
+    // Una pérdida gráfica (sin caída de la pestaña) sólo baja esta visita.
+    session.clear();
+    assert.equal(pickTier(t0), 'high');
     assert.equal(stepDownForSession('high'), 'mid');
     bootOk();
-    assert.equal(pickTier(), 'mid');
-    // La calidad elegida a mano no se toca.
+    assert.equal(pickTier(t0), 'mid');
+    session.clear();
+    assert.equal(pickTier(t0), 'high');
+    // La calidad elegida a mano no se toca, ni con caídas.
     session.clear();
     saveQuality('high');
     assert.equal(stepDownForSession('high'), 'high');
-    assert.equal(pickTier(), 'high');
-    assert.equal(pickTier(), 'high');
+    assert.equal(pickTier(t0), 'high');
+    assert.equal(pickTier(t0), 'high');
   } finally {
     for (const [k, d] of olds) {
       if (d) Object.defineProperty(globalThis, k, d);

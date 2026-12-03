@@ -1,6 +1,7 @@
 // Texturas dibujadas en canvas: no hace falta descargar imágenes.
 import * as THREE from 'three';
 import { drawCover } from '../photoTrim.js';
+import { releaseAfterUpload } from './release.js';
 
 function canvas(w, h) {
   const c = document.createElement('canvas');
@@ -9,8 +10,10 @@ function canvas(w, h) {
   return [c, c.getContext('2d')];
 }
 
-function toTexture(c, { repeat, crisp = false } = {}) {
+// `release`: soltar el lienzo en el celular una vez subida (ver release.js); 'fonts' espera a las tipografías.
+function toTexture(c, { repeat, crisp = false, release = false } = {}) {
   const t = new THREE.CanvasTexture(c);
+  if (release) releaseAfterUpload(t, release === 'fonts' ? () => fontsDone : null);
   t.colorSpace = THREE.SRGBColorSpace;
   t.anisotropy = 16;
   if (crisp) {
@@ -345,10 +348,12 @@ export function portraitCanvas(m, size = 512) {
 }
 
 export function portraitTexture(m) {
-  return toTexture(portraitCanvas(m, 384), { crisp: true });
+  return toTexture(portraitCanvas(m, 384), { crisp: true, release: true });
 }
 
 // Foto real: la recortamos a 4:5 en un canvas de alta definición para que se vea bien nítida en el marco.
+// En el celular, 576x720 (de cerca, en el obituario, ocupa unos 500 píxeles de ancho): 1,7 MB en vez de 3.
+const PHOTO = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches ? [576, 720] : [768, 960];
 export function photoTexture(url, onReady) {
   const tex = new THREE.Texture();
   tex.colorSpace = THREE.SRGBColorSpace;
@@ -359,11 +364,12 @@ export function photoTexture(url, onReady) {
   const img = new Image();
   img.crossOrigin = 'anonymous';
   img.onload = () => {
-    const [c, g] = canvas(768, 960);
+    const [c, g] = canvas(PHOTO[0], PHOTO[1]);
     g.imageSmoothingEnabled = true;
     g.imageSmoothingQuality = 'high';
     // Sin las franjas negras o blancas de las capturas de pantalla.
     drawCover(g, img, 0, 0, c.width, c.height, 0.4);
+    releaseAfterUpload(tex);
     tex.image = c;
     tex.needsUpdate = true;
     onReady?.();
@@ -418,7 +424,7 @@ export function vacantCellTexture() {
   g.fillStyle = '#4a2a4c';
   g.fillRect(176, 424, 32, 8);
   g.fillRect(188, 412, 8, 32);
-  vacantTex = toTexture(c, { crisp: true });
+  vacantTex = toTexture(c, { crisp: true, release: true });
   return vacantTex;
 }
 
@@ -439,7 +445,7 @@ export function emptySlotTexture() {
   g.fillText('+', c.width / 2, c.height / 2 - 20);
   g.font = '700 48px Nunito, sans-serif';
   g.fillText('Lugar libre', c.width / 2, c.height / 2 + 124);
-  emptyTex = toTexture(c, { crisp: true });
+  emptyTex = toTexture(c, { crisp: true, release: true });
   return emptyTex;
 }
 
@@ -473,7 +479,7 @@ export function labelTexture(text, { w = 512, h = 96, bg = 'rgba(250,240,226,0.9
     g.fillText(text, w / 2, h / 2 + 2, w - 28);
   };
   draw();
-  const t = toTexture(c, { crisp: true });
+  const t = toTexture(c, { crisp: true, release: 'fonts' });
   onFontsReady(() => { draw(); t.needsUpdate = true; });
   return t;
 }
@@ -498,7 +504,7 @@ export function glowTexture() {
   grad.addColorStop(1, 'rgba(255,170,80,0)');
   g.fillStyle = grad;
   g.fillRect(0, 0, 128, 128);
-  glowTex = toTexture(c);
+  glowTex = toTexture(c, { release: true });
   return glowTex;
 }
 
@@ -517,7 +523,7 @@ export function flameTexture() {
   g.bezierCurveTo(58, 52, 56, 118, 32, 120);
   g.bezierCurveTo(8, 118, 6, 52, 32, 6);
   g.fill();
-  flameTex = toTexture(c);
+  flameTex = toTexture(c, { release: true });
   return flameTex;
 }
 
@@ -560,7 +566,7 @@ export function grassTexture() {
     g.quadraticCurveTo(x + (Math.random() - 0.5) * 6, y - 5, x + (Math.random() - 0.5) * 10, y - 9 - Math.random() * 6);
     g.stroke();
   }
-  return toTexture(c, { repeat: [40, 40] });
+  return toTexture(c, { repeat: [40, 40], release: true });
 }
 
 export function woodTexture(base = '#6b4630') {
@@ -584,7 +590,7 @@ export function woodTexture(base = '#6b4630') {
       g.stroke();
     }
   }
-  return toTexture(c, { repeat: [1, 1] });
+  return toTexture(c, { repeat: [1, 1], release: true });
 }
 
 export function stoneTexture() {
@@ -679,7 +685,7 @@ export function blobShadowTexture() {
   grad.addColorStop(1, 'rgba(0,0,0,0)');
   g.fillStyle = grad;
   g.fillRect(0, 0, 128, 128);
-  blobTex = toTexture(c);
+  blobTex = toTexture(c, { release: true });
   return blobTex;
 }
 
@@ -694,7 +700,7 @@ export function lightConeTexture() {
   grad.addColorStop(1, 'rgba(255,170,90,0)');
   g.fillStyle = grad;
   g.fillRect(0, 0, 256, 256);
-  coneTex = toTexture(c);
+  coneTex = toTexture(c, { release: true });
   return coneTex;
 }
 
@@ -722,7 +728,7 @@ export function moonTexture() {
     g.arc(x, y, r, 0, Math.PI * 2);
     g.fill();
   }
-  moonTex = toTexture(c);
+  moonTex = toTexture(c, { release: true });
   return moonTex;
 }
 
@@ -778,7 +784,7 @@ export function lanternTexture() {
   g.fillStyle = 'rgba(110,40,15,0.34)';
   for (let x = 0; x < 256; x += 64) g.fillRect(x, 0, 5, 512);
   for (let y = 128; y < 512; y += 128) g.fillRect(0, y, 256, 2.5);
-  paperTex = toTexture(c);
+  paperTex = toTexture(c, { release: true });
   return paperTex;
 }
 
@@ -792,7 +798,7 @@ export function emojiTexture(ch, size = 128) {
   g.textBaseline = 'middle';
   g.font = `${Math.round(size * 0.78)}px "Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif`;
   g.fillText(ch, size / 2, size / 2 + size * 0.05);
-  const t = toTexture(c);
+  const t = toTexture(c, { release: true });
   emojiCache.set(k, t);
   return t;
 }
@@ -826,7 +832,7 @@ export function bubbleTexture(text, { bg = 'rgba(251,244,234,0.96)', fg = '#3b2a
     g.fillText(text, w / 2, 31, w - 24);
   };
   draw();
-  const t = toTexture(c, { crisp: true });
+  const t = toTexture(c, { crisp: true, release: 'fonts' });
   t.userData = { aspect: w / h };
   onFontsReady(() => { draw(); t.needsUpdate = true; });
   return t;
@@ -859,7 +865,7 @@ export function chalkboardTexture(lines) {
     });
   };
   draw();
-  const t = toTexture(c, { crisp: true });
+  const t = toTexture(c, { crisp: true, release: 'fonts' });
   onFontsReady(() => { draw(); t.needsUpdate = true; });
   return t;
 }
@@ -876,7 +882,7 @@ export function pawTexture() {
   blob(98, 52, 10, 13, 0.3);
   blob(48, 32, 10, 13, -0.1);
   blob(80, 32, 10, 13, 0.1);
-  pawTex = toTexture(c);
+  pawTex = toTexture(c, { release: true });
   return pawTex;
 }
 

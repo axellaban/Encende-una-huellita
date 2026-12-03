@@ -3,6 +3,7 @@
 // Todo dibujado/generado acá, sin modelos ni imágenes de terceros.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { releaseAfterUpload } from './release.js';
 
 export const PALETTE = {
   cempasuchil: '#ff9a1f',
@@ -23,8 +24,11 @@ function canvas(w, h) {
   c.height = h;
   return [c, c.getContext('2d')];
 }
-function tex(c, repeat) {
+// `release`: en el celular se suelta el lienzo una vez subida (release.js). Nunca para las que se clonan
+// (talavera) o se vuelven a leer en 2D.
+function tex(c, repeat, release = false) {
   const t = new THREE.CanvasTexture(c);
+  if (release) releaseAfterUpload(t);
   t.colorSpace = THREE.SRGBColorSpace;
   t.anisotropy = 4;
   if (repeat) {
@@ -39,9 +43,20 @@ const picadoCache = new Map();
 // Papel picado: banderita de papel con UN recorte grande y limpio en el medio (flor, huellita,
 // calaverita o corazón), una fila de agujeritos arriba y flecos abajo. Antes tenía muchos recortes
 // chiquitos que de lejos se mezclaban y no se entendía el dibujo.
+// `papelPicadoTexture` es la de color (para las tarjetas en 2D); en el 3D se usa `papelPicadoMask`, en blanco y
+// teñida por el material: 4 texturas para todas las banderitas en vez de una por color (eran 28, ~46 MB
+// de memoria gráfica que el iPhone no tenía).
 export function papelPicadoTexture(color, variant = 0) {
   const k = `${color}:${variant % 4}`;
   if (picadoCache.has(k)) return picadoCache.get(k);
+  const t = tex(drawPicado(color, variant));
+  picadoCache.set(k, t);
+  return t;
+}
+export function papelPicadoMask(variant = 0) {
+  return releaseAfterUpload(papelPicadoTexture('#ffffff', variant));
+}
+function drawPicado(color, variant) {
   const [c, g] = canvas(512, 600);
   g.scale(2, 2); // se dibuja en 256x300 con el doble de resolución (bordes nítidos)
   g.fillStyle = color;
@@ -111,9 +126,7 @@ export function papelPicadoTexture(color, variant = 0) {
   }
   g.restore();
   g.globalCompositeOperation = 'source-over';
-  const t = tex(c);
-  picadoCache.set(k, t);
-  return t;
+  return c;
 }
 
 let talaTex;
@@ -213,7 +226,7 @@ export function calaveraTexture(hue = 330) {
   g.beginPath(); g.arc(256, 104, 14, 0, Math.PI * 2); g.fill();
   g.fillStyle = col;
   for (let i = 0; i < 7; i++) { g.beginPath(); g.arc(140 + i * 38, 392 + Math.sin(i) * 6, 7, 0, Math.PI * 2); g.fill(); }
-  const t = tex(c);
+  const t = tex(c, null, true);
   skullCache.set(k, t);
   return t;
 }
@@ -245,7 +258,7 @@ export function paintedWallTexture(color) {
     g.fillStyle = `rgba(255,240,220,${Math.random() * 0.055})`;
     g.fillRect(Math.random() * 512, Math.random() * 512, 6 + Math.random() * 18, 2.5);
   }
-  const t = tex(c);
+  const t = tex(c, null, true);
   paintCache.set(color, t);
   return t;
 }
@@ -332,6 +345,19 @@ export function marigoldCluster(points, { r = 0.1, rnd = Math.random, colors = [
 }
 
 // Hilera de banderitas de papel picado colgando entre dos puntos.
+// Un material por color y dibujo, compartido por todas las hileras.
+const picadoMats = new Map();
+function picadoMaterial(color, variant) {
+  const k = `${color}:${variant % 4}`;
+  if (!picadoMats.has(k)) {
+    picadoMats.set(k, new THREE.MeshLambertMaterial({
+      map: papelPicadoMask(variant), color, transparent: true, alphaTest: 0.5, side: THREE.DoubleSide,
+      emissive: color, emissiveIntensity: 0.4,
+    }));
+  }
+  return picadoMats.get(k);
+}
+
 export function picadoBanner(a, b, { sag = 0.4, flags = 10, size = 0.42, seed = 0 } = {}) {
   const group = new THREE.Group();
   const pts = [];
@@ -352,10 +378,7 @@ export function picadoBanner(a, b, { sag = 0.4, flags = 10, size = 0.42, seed = 
     const p = new THREE.Vector3().lerpVectors(a, b, t);
     p.y -= Math.sin(Math.PI * t) * sag;
     const color = PICADO_COLORS[(i + seed) % PICADO_COLORS.length];
-    const m = new THREE.Mesh(geo, new THREE.MeshLambertMaterial({
-      map: papelPicadoTexture(color, i + seed), transparent: true, alphaTest: 0.5, side: THREE.DoubleSide,
-      emissive: color, emissiveIntensity: 0.4,
-    }));
+    const m = new THREE.Mesh(geo, picadoMaterial(color, i + seed));
     m.position.copy(p);
     m.rotation.y = yaw;
     group.add(m);
@@ -475,6 +498,17 @@ const bgCache = new Map();
 // Fondos ilustrados en alta definición para el interior de cada obituario (el paisaje detrás de la foto y las repisitas).
 export function backgroundTexture(id = 'crema') {
   if (bgCache.has(id)) return bgCache.get(id);
+  const t = tex(backgroundCanvas(id), null, true);
+  bgCache.set(id, t);
+  return t;
+}
+// La miniatura del selector de fondos se pinta aparte: el lienzo de la textura se suelta en el celular.
+const thumbCache = new Map();
+export function backgroundThumb(id = 'crema') {
+  if (!thumbCache.has(id)) thumbCache.set(id, backgroundCanvas(id).toDataURL());
+  return thumbCache.get(id);
+}
+function backgroundCanvas(id) {
   const W = 512;
   const H = 512;
   const [c, g] = canvas(W, H);
@@ -601,7 +635,5 @@ export function backgroundTexture(id = 'crema') {
       grad('#d4ebf7', '#eef6e6', '#b8ddb0');
       drawMeadowHills('#99cb8c', '#7ab570');
   }
-  const t = tex(c);
-  bgCache.set(id, t);
-  return t;
+  return c;
 }

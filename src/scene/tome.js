@@ -3,6 +3,7 @@
 // Todo es geometría y canvas propios.
 import * as THREE from 'three';
 import { glowTexture, flameTexture, woodTexture } from './textures.js';
+import { releaseAfterUpload } from './release.js';
 
 const TOP_FLOOR = 98; // el piso 99 (los pisos se cuentan desde 0)
 
@@ -205,11 +206,22 @@ export function createTome(scene, colliders, center) {
     book.add(gilt);
   }
   const pageMats = [];
+  // Las páginas (dos lienzos de 1024x1412, ~12 MB) se pintan recién la primera vez que se llega al piso 99.
+  let painted = false;
+  const paintPages = () => {
+    if (painted) return;
+    painted = true;
+    for (const [i, side] of ['L', 'R'].entries()) {
+      const tex = releaseAfterUpload(new THREE.CanvasTexture(pageCanvas(side)));
+      tex.colorSpace = THREE.SRGBColorSpace;
+      tex.anisotropy = 8;
+      pageMats[i].map = tex;
+      pageMats[i].color.setRGB(1.02, 1.0, 0.96);
+      pageMats[i].needsUpdate = true;
+    }
+  };
   for (const side of ['L', 'R']) {
-    const tex = new THREE.CanvasTexture(pageCanvas(side));
-    tex.colorSpace = THREE.SRGBColorSpace;
-    tex.anisotropy = 8;
-    const mat = new THREE.MeshBasicMaterial({ map: tex, color: new THREE.Color(1.02, 1.0, 0.96) });
+    const mat = new THREE.MeshBasicMaterial({ color: '#efe3c8' });
     pageMats.push(mat);
     const page = new THREE.Mesh(pageGeometry(0.6, 0.82, side), mat);
     page.rotation.x = -Math.PI / 2;
@@ -272,6 +284,7 @@ export function createTome(scene, colliders, center) {
     bookPoint: () => desk.localToWorld(new THREE.Vector3(0, 0.1, 0)),
     setFloor(n) {
       group.visible = n === TOP_FLOOR;
+      if (group.visible) paintPages();
       col.r = group.visible ? 1.05 : -100;
     },
     update(t) {
