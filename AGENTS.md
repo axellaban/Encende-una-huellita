@@ -169,6 +169,10 @@ Node 22. Sin dependencias de servidor (sólo `three` y `vite`).
     **Bordes suaves**: con bloom el lienzo va sin antialias; en la compu en Alta hay MSAA 4x en el composer y en
     el resto (celulares, Media) un pase SMAA (Alta) o FXAA (Media) después de `OutputPass`. Nada de MSAA en el
     celular (se come la memoria gráfica y iOS recarga la pestaña).
+    **Sombras de contacto** (`src/scene/ao.js`, GTAO de three.js): sólo en la compu en Alta, justo después del
+    `RenderPass`. Vuelve a dibujar la escena para sacar profundidad y normales; deja afuera lo transparente,
+    lo aditivo, los sprites, puntos y líneas (si no, cada halo de luz deja una mancha), y su mezcla no oscurece
+    lo que brilla (velas, faroles: si no, se apaga el bloom). Si la calidad baja a Media, se apaga (`aoPass.enabled`).
     **Calidad: Alta por defecto.** Lo que elige la persona en Opciones queda en `huellita.quality.v3`.
     Auto arranca siempre en Alta; se elimina la antigua penalización `huellita.quality.auto`.
     La carga, intro, menús, viajes y pérdidas de contexto no miden el rendimiento. Primero se ajusta

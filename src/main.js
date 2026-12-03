@@ -8,6 +8,7 @@ import { createWatercolorPass } from './scene/watercolor.js';
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { SMAAPass } from 'three/examples/jsm/postprocessing/SMAAPass.js';
 import { FXAAPass } from 'three/examples/jsm/postprocessing/FXAAPass.js';
+import { createAO } from './scene/ao.js';
 import { floorName } from './floors.js';
 import './styles.css';
 
@@ -196,6 +197,7 @@ let heaven = null; // el cielo que cambia con el piso
 let mist = null; // la bruma en capas del jardín (mist.js)
 let glideFx = 0; // para la estela de viento al planear
 let bloomPass = null;
+let aoPass = null; // sombras de contacto (sólo compu en Alta)
 let composer = null;
 let adaptive = null;
 let watercolor = null; // estilo acuarela (pase final)
@@ -213,6 +215,7 @@ const qualityMonitor = createQualityMonitor({
     spirits.setQuality(TIERS.mid);
     renderer.shadowMap.enabled = false;
     sunShadows = null;
+    if (aoPass) aoPass.enabled = false;
     scene.traverse((o) => { if (o.isLight && o.shadow) { o.shadow.map?.dispose(); o.shadow.map = null; } });
     adaptive.setLimits({ max: TIERS.mid.maxPixelRatio, min: 1 });
     syncQualityStatus();
@@ -298,6 +301,11 @@ function setupRenderer() {
     composer.setPixelRatio(adaptive.ratio);
     composer.setSize(innerWidth, innerHeight);
     composer.addPass(new RenderPass(scene, camera));
+    // Sombras de contacto: sólo en la compu en Alta (en el celular cuesta demasiado).
+    if (!coarse && tierName === 'high') {
+      aoPass = createAO(scene, camera, innerWidth, innerHeight);
+      composer.addPass(aoPass);
+    }
     // Un solo píxel NaN o infinito alcanza para que el bloom ponga toda la pantalla en negro: se limpia acá.
     composer.addPass(new ShaderPass({
       uniforms: { tDiffuse: { value: null } },
@@ -480,7 +488,7 @@ async function buildScene() {
     canvas.style.cursor = hit && hit.distance < 16 && (key !== null || (hit.object.userData.kind && hit.object.userData.kind !== 'wall')) ? 'pointer' : '';
   });
   controls.onMove(hideHint);
-  if (new URLSearchParams(location.search).has('debug')) window.__huellita = { controls, camera, scene, renderer, THREE, spirits, elevator, me, hall, qualityMonitor, adaptive, get quality() { return activeTierName; }, startWalk: (id) => startWalk(memorials.find((m) => m.id === id)),
+  if (new URLSearchParams(location.search).has('debug')) window.__huellita = { controls, camera, scene, renderer, get aoPass() { return aoPass; }, THREE, spirits, elevator, me, hall, qualityMonitor, adaptive, get quality() { return activeTierName; }, startWalk: (id) => startWalk(memorials.find((m) => m.id === id)),
     goFloor: (f) => goFloor(f, true, true),
     ogCard: async (id) => { const m = memorials.find((x) => x.id === id); return (await drawOgCard(m, photoSrc(m))).toDataURL('image/jpeg', 0.88); } };
 
