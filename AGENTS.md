@@ -167,8 +167,8 @@ Node 22. Sin dependencias de servidor (sólo `three` y `vite`).
   - `src/game.js` (gestos del día, racha, Glow guardado), `src/guide.js` (la sexta etapa),
     `src/quality.js` (calidad + resolución adaptativa), `src/audio.js` (todo sintetizado).
     **Bordes suaves**: con bloom el lienzo va sin antialias; en la compu en Alta hay MSAA 4x en el composer y en
-    el resto (celulares, Media) un pase SMAA (Alta) o FXAA (Media) después de `OutputPass`. Nada de MSAA en el
-    celular (se come la memoria gráfica y iOS recarga la pestaña).
+    el resto (celulares, Media) un pase FXAA después de `OutputPass`. Nada de MSAA ni SMAA en el celular (se
+    comen memoria gráfica y el iPhone cierra la pestaña: el 3/12 dejó de cargar en iPhone).
     **Sombras de contacto** (`src/scene/ao.js`, GTAO de three.js): sólo en la compu en Alta, justo después del
     `RenderPass`. Vuelve a dibujar la escena para sacar profundidad y normales; deja afuera lo transparente,
     lo aditivo, los sprites, puntos y líneas (si no, cada halo de luz deja una mancha), y su mezcla no oscurece
@@ -186,6 +186,12 @@ Node 22. Sin dependencias de servidor (sólo `three` y `vite`).
     Mientras se recupera, no se dibuja ni se permite entrar. Si tarda más de 12 s, se ofrece un
     reintento manual: **no volver a recargar automáticamente** (provocaba cargas repetidas al aparecer
     el botón de entrada). Recuperar el contexto no cambia ni guarda otra calidad.
+    **Excepción acotada (iPhone sin memoria)**: si se pierde con la página a la vista y no vuelve en 4 s, se
+    recarga **un escalón más abajo sólo por esa visita** (`stepDownForSession`, `sessionStorage`
+    `huellita.quality.session`): como mucho dos veces (Alta → Media → Ahorro). Y si el iPhone cierra la
+    pestaña entera mientras carga (no avisa), `pickTier` lo nota con `huellita.quality.booting` (se borra
+    con `bootOk()` al cerrar/ocultar normal o a los 15 s en el jardín) y la próxima carga baja un escalón.
+    La próxima visita (otra pestaña) vuelve a Alta. La calidad elegida a mano nunca se toca.
 - **Backend**: `server/core.js` (rutas, independiente del runtime) + `server/store.js` (lógica sobre
   comandos Redis) + `server/kv/` (cliente REST de Upstash y emulador de Redis en memoria/archivo).
   - Local: `server/index.js`. Vercel: `api/handler.js` (todas las `/api/*` llegan por el rewrite de `vercel.json`).

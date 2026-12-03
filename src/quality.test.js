@@ -107,3 +107,41 @@ test('el ajuste de resolución usa tiempos reales y aplica sus cambios sólo al 
     assert(writes.at(-1) <= 1.75);
   } finally { globalThis.window = old; }
 });
+
+test('si el 3D se cae cargando, el resto de la visita baja un escalón y la próxima vuelve a Alta', async () => {
+  const local = new Map();
+  const session = new Map();
+  const store = (m) => ({ getItem: (k) => m.get(k) ?? null, setItem: (k, v) => m.set(k, String(v)), removeItem: (k) => m.delete(k) });
+  const olds = ['localStorage', 'sessionStorage'].map((k) => [k, Object.getOwnPropertyDescriptor(globalThis, k)]);
+  Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: store(local) });
+  Object.defineProperty(globalThis, 'sessionStorage', { configurable: true, value: store(session) });
+  const { stepDownForSession, bootOk } = await import('./quality.js');
+  try {
+    assert.equal(pickTier(), 'high');
+    bootOk(); // anduvo
+    assert.equal(pickTier(), 'high', 'una recarga normal no baja nada');
+    // La pestaña se cerró cargando (sin bootOk): la próxima carga de esta pestaña, en Media; después Ahorro.
+    assert.equal(pickTier(), 'mid');
+    assert.equal(pickTier(), 'low');
+    assert.equal(pickTier(), 'low', 'nunca baja de Ahorro');
+    bootOk();
+    assert.equal(pickTier(), 'low', 'sigue en Ahorro el resto de la visita');
+    // Otra visita (otra pestaña): vuelve a Alta.
+    session.clear();
+    assert.equal(pickTier(), 'high');
+    assert.equal(stepDownForSession('high'), 'mid');
+    bootOk();
+    assert.equal(pickTier(), 'mid');
+    // La calidad elegida a mano no se toca.
+    session.clear();
+    saveQuality('high');
+    assert.equal(stepDownForSession('high'), 'high');
+    assert.equal(pickTier(), 'high');
+    assert.equal(pickTier(), 'high');
+  } finally {
+    for (const [k, d] of olds) {
+      if (d) Object.defineProperty(globalThis, k, d);
+      else delete globalThis[k];
+    }
+  }
+});

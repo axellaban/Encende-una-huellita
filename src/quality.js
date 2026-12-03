@@ -21,11 +21,37 @@ const isTier = (t) => typeof t === 'string' && Object.hasOwn(TIERS, t);
 const read = (k) => { try { return localStorage.getItem(k); } catch { return null; } };
 const write = (k, v) => { try { if (v === null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch { /* sin storage */ } };
 
+// Si el 3D se cae con el jardín a la vista (el celular se quedó sin memoria gráfica), lo que queda de
+// esta visita (esta pestaña) va un escalón más abajo: si no, el iPhone recarga en Alta, se vuelve a
+// quedar sin memoria y nunca llega a entrar. Vive en sessionStorage: la próxima visita vuelve a Alta.
+const SESSION = 'huellita.quality.session';
+const BOOT = 'huellita.quality.booting';
+const sread = (k) => { try { return sessionStorage.getItem(k); } catch { return null; } };
+const swrite = (k, v) => { try { sessionStorage.setItem(k, v); } catch { /* sin storage */ } };
+
 // Una pérdida gráfica aislada ya no deja al teléfono en Media/Ahorro al volver a entrar.
 export function pickTier() {
   write(LEGACY_AUTO, null);
   const chosen = savedQuality();
-  return isTier(chosen) ? chosen : 'high';
+  if (isTier(chosen)) return chosen;
+  const session = sread(SESSION);
+  let t = isTier(session) ? session : 'high';
+  // La carga anterior en esta pestaña no llegó a andar (el iPhone cierra la pestaña entera cuando se
+  // queda sin memoria, sin avisar): esta vez, un escalón más abajo.
+  if (sread(BOOT)) t = stepDownForSession(t);
+  swrite(BOOT, '1');
+  return t;
+}
+// El jardín ya anduvo un rato (o la pestaña se cerró/ocultó normalmente): la carga no se cayó.
+export function bootOk() {
+  try { sessionStorage.removeItem(BOOT); } catch { /* sin storage */ }
+}
+// Un escalón más abajo para el resto de esta visita (nunca toca la calidad elegida a mano ni baja de Ahorro).
+export function stepDownForSession(current) {
+  if (savedQuality() !== 'auto' || current === 'low') return current;
+  const next = current === 'high' ? 'mid' : 'low';
+  swrite(SESSION, next);
+  return next;
 }
 export function savedQuality() {
   const chosen = read(KEY);

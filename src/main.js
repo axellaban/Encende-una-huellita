@@ -6,7 +6,6 @@ import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPa
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { createWatercolorPass } from './scene/watercolor.js';
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
-import { SMAAPass } from 'three/examples/jsm/postprocessing/SMAAPass.js';
 import { FXAAPass } from 'three/examples/jsm/postprocessing/FXAAPass.js';
 import { createAO } from './scene/ao.js';
 import { floorName } from './floors.js';
@@ -98,7 +97,7 @@ import { GUIDE_STEPS, ART, renderGuide } from './guide.js';
 }
 import { portraitCanvas } from './scene/textures.js';
 import { setMusic, setSounds, isMusicOn, isSoundsOn, sparkle, tick, pauseAll, ding, setRiver, setMood, step, boop, clink, liftDoors, liftHum, petVoice } from './audio.js';
-import { TIERS, pickTier, savedQuality, saveQuality, createQualityMonitor, createAdaptiveResolution, reducedMotion } from './quality.js';
+import { TIERS, pickTier, savedQuality, saveQuality, stepDownForSession, bootOk, createQualityMonitor, createAdaptiveResolution, reducedMotion } from './quality.js';
 import { FEATURED } from '../server/seed.js';
 
 const $ = (s) => document.querySelector(s);
@@ -160,6 +159,10 @@ if (!featuredDef) $$('[data-featured]').forEach((el) => el.remove());
 // ---------- escena ----------
 const tierName = pickTier();
 const tier = TIERS[tierName];
+// Una carga que se cierra normal (recargar, irse, pasar a otra app) o que ya anduvo 15 s en el jardín
+// no cuenta como caída (ver pickTier: si el iPhone cierra la pestaña cargando, la próxima baja un escalón).
+addEventListener('pagehide', bootOk);
+document.addEventListener('visibilitychange', () => { if (document.hidden) bootOk(); });
 let activeTierName = tierName;
 const canvas = $('#scene');
 let renderer = null;
@@ -256,6 +259,10 @@ function setupRenderer() {
   renderer.domElement.addEventListener('webglcontextlost', (e) => {
     e.preventDefault();
     graphicsLost = true;
+    // Con el jardín a la vista casi siempre es falta de memoria gráfica: si el navegador no lo devuelve
+    // enseguida, recargamos un escalón más abajo (sólo esta visita; como mucho dos veces: Alta → Media →
+    // Ahorro). En Ahorro, o si fue de fondo, se espera a que vuelva solo y si no se ofrece reintentar.
+    const lowered = !document.hidden && stepDownForSession(tierName) !== tierName;
     qualityMonitor.reset();
     clearTimeout(graphicsTimer);
     const splash = $('#splash');
@@ -267,6 +274,13 @@ function setupRenderer() {
     }
     graphicsTimer = setTimeout(() => {
       if (!graphicsLost) return;
+      if (lowered) {
+        bootOk();
+        if ($('#splash') && !$('#splash').classList.contains('out')) $('#loading-label').textContent = 'Ajustando el jardín a tu equipo…';
+        else toast('✨ Ajustamos la calidad para que ande mejor en tu equipo…');
+        setTimeout(() => location.reload(), 700);
+        return;
+      }
       if ($('#splash') && !$('#splash').classList.contains('out')) {
         graphicsRetry = true;
         $('#garden-loading').hidden = true;
@@ -277,7 +291,7 @@ function setupRenderer() {
         $('#enter').disabled = false;
         $('#enter').hidden = false;
       } else toast('El jardín en 3D necesita un nuevo intento.', { label: 'Volver a intentar', fn: () => location.reload() });
-    }, 12_000);
+    }, lowered ? 4_000 : 12_000);
   });
   renderer.domElement.addEventListener('webglcontextrestored', () => {
     graphicsLost = false;
@@ -321,8 +335,9 @@ function setupRenderer() {
     composer.addPass(bloomPass);
     composer.addPass(new OutputPass());
     // Bordes suaves: en la compu en Alta ya hay MSAA 4x; en el celular (y en Media) no había nada y los
-    // bordes se veían serruchados. SMAA en Alta (más fino), FXAA en Media (más barato). Sin memoria extra grande.
-    if (!(rt.samples > 0)) composer.addPass(tierName === 'high' ? new SMAAPass() : new FXAAPass());
+    // bordes se veían serruchados. FXAA: no pide memoria extra (SMAA sumaba dos lienzos más y en el
+    // iPhone cada megabyte cuenta).
+    if (!(rt.samples > 0)) composer.addPass(new FXAAPass());
     // Acuarela: el último pase, en el color final de la pantalla.
     watercolor = createWatercolorPass(watercolorOn() ? 1 : 0);
     composer.addPass(watercolor.pass);
@@ -4319,6 +4334,7 @@ function openFromHash() {
 let introDone = false;
 let awayMsg = null;
 function finishIntro() {
+  setTimeout(bootOk, 15_000);
   if (introDone) return;
   introDone = true;
   document.body.classList.remove('intro');
