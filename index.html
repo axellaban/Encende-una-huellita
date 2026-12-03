@@ -122,7 +122,34 @@
     <!-- ---------- entrada ---------- -->
     <div class="splash" id="splash">
       <div class="picado-strip" aria-hidden="true"></div>
-      <div class="candle-css" aria-hidden="true"><i></i></div>
+      <div class="candle-css" aria-hidden="true">
+        <span class="candle-aura"></span>
+        <svg class="candle-art" viewBox="0 0 100 130" width="100" height="130">
+          <defs>
+            <linearGradient id="votive-glass" x1="0" y1="0" x2="1" y2=".2"><stop stop-color="#9c3d24" /><stop offset=".24" stop-color="#e18a46" /><stop offset=".5" stop-color="#f7bf73" /><stop offset=".78" stop-color="#b85428" /><stop offset="1" stop-color="#76263c" /></linearGradient>
+            <linearGradient id="votive-gold"><stop stop-color="#a9581f" /><stop offset=".45" stop-color="#fff0b0" /><stop offset="1" stop-color="#d68129" /></linearGradient>
+            <linearGradient id="votive-fire" x1="0" y1="1" x2=".3" y2="0"><stop stop-color="#ff772b" /><stop offset=".55" stop-color="#ffce57" /><stop offset="1" stop-color="#fff3bf" /></linearGradient>
+            <radialGradient id="votive-wax"><stop stop-color="#fff9d8" /><stop offset="1" stop-color="#e7b56e" /></radialGradient>
+          </defs>
+          <ellipse cx="50" cy="119" rx="36" ry="7" fill="#ffb44b" opacity=".13" />
+          <path d="M24 58h52l-4 51c-1 12-43 12-44 0Z" fill="url(#votive-glass)" stroke="#ffc471" stroke-width="1.2" />
+          <path d="m31 65 3 40" stroke="#fff1c5" stroke-width="3" opacity=".4" stroke-linecap="round" />
+          <path d="m69 67-2 34" stroke="#ffd99a" stroke-width="1.3" opacity=".3" />
+          <ellipse cx="50" cy="59" rx="26" ry="7" fill="url(#votive-gold)" />
+          <ellipse cx="50" cy="58" rx="22" ry="4.5" fill="url(#votive-wax)" />
+          <path d="M50 57q-3-5 0-10" fill="none" stroke="#5c3028" stroke-width="2.2" stroke-linecap="round" />
+          <g class="candle-fire">
+            <path d="M50 10c2 14 13 20 13 31a13 13 0 0 1-26 0c0-12 11-19 13-31Z" fill="url(#votive-fire)" />
+            <path d="M50 29c1 8 6 11 6 17a6 6 0 0 1-12 0c0-7 5-10 6-17Z" fill="#fff8d9" />
+          </g>
+          <g fill="none" stroke="#ffe1a1" stroke-width=".8" opacity=".8"><path d="m31 74 4-3 4 3 4-3 7 3 7-3 4 3 4-3 4 3M31 103l4 3 4-3 4 3 7-3 7 3 4-3 4 3 4-3" /><ellipse cx="50" cy="88" rx="12" ry="13" /></g>
+          <g fill="#ffe1a1"><path d="M50 86c-3-5-8 0-6 3l-2 3c0 5 16 5 16 0l-2-3c2-3-3-8-6-3Z" /><ellipse cx="43" cy="83" rx="2" ry="3" transform="rotate(-25 43 83)" /><ellipse cx="48" cy="80" rx="2" ry="3" /><ellipse cx="53" cy="80" rx="2" ry="3" /><ellipse cx="58" cy="83" rx="2" ry="3" transform="rotate(25 58 83)" /></g>
+          <path d="M28 109q22 9 44 0l-1 6q-21 9-42 0Z" fill="url(#votive-gold)" />
+          <g fill="#ef891b" stroke="#ffc144" stroke-width="1"><path d="m17 110-7-4 2 8-6 5 8 1 4 7 4-7 8-1-6-5 2-8-7 4-1-8Z" /><path d="m81 112-6-4 1 7-5 4 7 1 3 6 4-6 7-1-5-4 1-7-6 4-1-7Z" /></g>
+          <g fill="#ffd35e"><circle cx="18" cy="116" r="4" /><circle cx="81" cy="117" r="3.5" /></g>
+        </svg>
+        <span class="candle-embers"><i></i><i></i><i></i><i></i><i></i></span>
+      </div>
       <div class="splash-pet" id="splash-pet" hidden>
         <div class="splash-frame"><img id="splash-photo" alt="" /></div>
         <p class="splash-invite" id="splash-invite"></p>
@@ -132,7 +159,33 @@
       <h1>Encendé una huellita</h1>
       <p class="splash-quote">Mientras los recordemos, siguen con nosotros.<br /><span>Seguí los pétalos hasta su ofrenda.</span></p>
       <p class="splash-night" id="splash-night" hidden></p>
-      <button class="btn primary big" id="enter" disabled><span id="enter-label">Preparando el jardín…</span></button>
+      <div class="splash-loading" id="garden-loading" role="status" aria-live="polite" aria-atomic="true">
+        <div class="loading-heading">
+          <svg class="loading-hourglass" viewBox="0 0 32 40" width="28" height="35" aria-hidden="true">
+            <path d="M6 3h20M6 37h20M8 4v6c0 5 8 7 8 10s-8 5-8 10v6M24 4v6c0 5-8 7-8 10s8 5 8 10v6" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" />
+            <path d="M11 9h10c0 4-5 5-5 8 0-3-5-4-5-8Zm5 15 6 9H10Z" fill="currentColor" opacity=".8" />
+          </svg>
+          <strong id="loading-label">Preparando el jardín…</strong>
+        </div>
+        <p>Esto puede demorar unos momentos.<br />Te avisamos cuando esté listo para entrar.</p>
+        <div class="loading-track" aria-hidden="true"><i></i></div>
+      </div>
+      <button class="btn primary big enchanted-enter" id="enter" disabled hidden>
+        <span class="enter-petals" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i></span>
+        <span class="enter-candle" aria-hidden="true">
+          <svg viewBox="0 0 48 56" width="38" height="45">
+            <g fill="#f9a125" stroke="#ffcb57" stroke-width="1">
+              <ellipse cx="24" cy="35" rx="7" ry="15" /><ellipse cx="24" cy="35" rx="7" ry="15" transform="rotate(45 24 35)" /><ellipse cx="24" cy="35" rx="7" ry="15" transform="rotate(90 24 35)" /><ellipse cx="24" cy="35" rx="7" ry="15" transform="rotate(135 24 35)" />
+            </g>
+            <rect x="18" y="28" width="12" height="21" rx="3" fill="#fff0c9" />
+            <path class="enter-flame" d="M24 5c-1 6-7 10-7 15a7 7 0 0 0 14 0c0-5-4-10-7-15Z" fill="#ffd775" />
+            <path d="M24 15c-2 3-3 5-3 7a3 3 0 0 0 6 0c0-2-1-4-3-7Z" fill="#fff9df" />
+          </svg>
+        </span>
+        <span class="enter-copy"><span id="enter-label">Entrar al jardín</span><small class="enter-note" aria-hidden="true">Un camino de luz te espera</small></span>
+        <span class="enter-arrow" aria-hidden="true">✦</span>
+        <span class="enter-picado" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>
+      </button>
       <p id="connection-error" class="splash-sub" role="alert" hidden></p>
       <button id="backup-demo" class="btn soft" hidden>Guardar una copia de mis recuerdos</button>
     </div>
@@ -404,6 +457,7 @@
             <button data-q="mid">Media</button>
             <button data-q="low">Ahorro</button>
           </div>
+          <small class="quality-status" id="quality-status">Auto empieza en Alta y se ajusta sólo si hace falta.</small>
         </div>
         <div class="quality">
           <span>🌙 Cielo del jardín</span>

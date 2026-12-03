@@ -112,11 +112,69 @@ button.featured-chip:hover { background: rgba(201, 112, 78, .95); }
 .splash-quote { font-family: var(--serif); font-size: clamp(17px, 3.6vw, 22px); line-height: 1.45; margin: 0; opacity: .92; }
 .splash-quote span { font-family: var(--hand); font-size: 1.35em; opacity: .85; display: inline-block; margin-top: 4px; }
 .splash-sub { font-size: 13px; opacity: .6; margin: 0; font-weight: 700; }
+.btn.enchanted-enter { position: relative; isolation: isolate; width: min(100%, 380px); min-height: 86px; padding: 16px 23px; gap: 13px; border: 1px solid #ffcf83; border-radius: 26px; color: #fff8e6; background: radial-gradient(ellipse at 15% 0%, rgba(255, 217, 130, .34), transparent 60%), linear-gradient(120deg, #a84713, #a62150 65%, #712d68); box-shadow: inset 0 0 0 4px rgba(255, 202, 104, .12), 0 0 35px rgba(244, 137, 38, .32), 0 12px 35px rgba(13, 3, 22, .48); animation: enterReveal .85s var(--ease) both, enterGlow 3.6s ease-in-out .85s infinite; margin: 9px 0 18px; }
+.enchanted-enter::before { content: ''; position: absolute; inset: 6px; border: 1px dashed rgba(255, 224, 166, .44); border-radius: 20px; pointer-events: none; }
+.enter-copy { position: relative; display: grid; gap: 4px; text-align: left; min-width: 0; }
+#enter-label { line-height: 1.25; }
+.enter-note { font-family: var(--hand); font-size: 19px; font-weight: 500; color: #ffe1b0; line-height: 1.1; }
+.enter-candle { flex: 0 0 42px; filter: drop-shadow(0 0 9px rgba(255, 193, 71, .7)); animation: enterLantern 3.6s ease-in-out infinite; }
+.enter-candle svg { display: block; width: 100%; height: auto; }
+.enter-flame { transform-origin: 24px 27px; animation: flicker 1.8s ease-in-out infinite; }
+.enter-arrow { margin-left: auto; font-size: 22px; color: #ffe6b6; animation: enterStar 2.8s ease-in-out infinite; }
+.enter-petals { position: absolute; inset: 0; pointer-events: none; }
+.enter-petals i { position: absolute; left: 13%; bottom: 16%; width: 5px; height: 9px; border-radius: 70% 15% 65% 20%; background: #ffc349; opacity: 0; animation: enterPetal 4.8s ease-in-out infinite; }
+.enter-petals i:nth-child(2) { left: 28%; animation-delay: .8s; }
+.enter-petals i:nth-child(3) { left: 45%; animation-delay: 2.4s; }
+.enter-petals i:nth-child(4) { left: 64%; animation-delay: 1.6s; }
+.enter-petals i:nth-child(5) { left: 79%; animation-delay: 3.2s; }
+.enter-petals i:nth-child(6) { left: 92%; animation-delay: 4s; }
+.enter-picado { position: absolute; display: flex; gap: 7px; left: 50%; bottom: -16px; transform: translateX(-50%); pointer-events: none; }
+.enter-picado i { width: 25px; height: 15px; border-radius: 0 0 8px 8px; background: radial-gradient(circle at 50% 40%, transparent 2px, #f6ad38 2.5px); transform-origin: top center; animation: enterPaper 3.4s ease-in-out infinite alternate; }
+.enter-picado i:nth-child(even) { background: radial-gradient(circle at 50% 40%, transparent 2px, #e66792 2.5px); animation-delay: -.8s; }
+.enter-picado i:nth-child(3) { background: radial-gradient(circle at 50% 40%, transparent 2px, #a58ad3 2.5px); animation-delay: -1.6s; }
+.btn.enchanted-enter:hover { filter: brightness(1.12); }
+.btn.enchanted-enter:active { transform: scale(.97); }
+.splash.connection-issue .enchanted-enter { animation: none; }
+.splash.connection-issue .enter-note, .splash.connection-issue .enter-petals, .splash.connection-issue .enter-picado { display: none; }
+@keyframes enterReveal { from { opacity: 0; transform: translateY(12px) scale(.96); } to { opacity: 1; transform: none; } }
+@keyframes enterGlow { 50% { box-shadow: inset 0 0 0 4px rgba(255, 202, 104, .2), 0 0 52px rgba(244, 137, 38, .5), 0 12px 35px rgba(13, 3, 22, .48); } }
+@keyframes enterLantern { 50% { transform: translateY(-3px) rotate(3deg); } }
+@keyframes enterStar { 50% { opacity: .55; transform: scale(.8) rotate(35deg); } }
+@keyframes enterPetal { 0% { opacity: 0; transform: translate(0, 0) rotate(0); } 20%, 65% { opacity: .75; } 100% { opacity: 0; transform: translate(12px, -95px) rotate(150deg); } }
+@keyframes enterPaper { from { transform: rotate(-6deg); } to { transform: rotate(7deg); } }
+@media (prefers-reduced-motion: reduce) {
+  .btn.enchanted-enter, .enchanted-enter *, .enchanted-enter::before { animation: none !important; }
+}
+.splash-loading { display: grid; justify-items: center; gap: 12px; width: min(100%, 340px); padding: 19px 20px 17px; border: 1px solid rgba(255, 210, 150, .24); border-radius: 22px; background: rgba(34, 14, 44, .76); }
+.loading-heading { display: flex; align-items: center; justify-content: center; gap: 10px; color: #ffe1ad; }
+.loading-heading strong { font-size: 16px; line-height: 1.35; }
+.loading-hourglass { flex-shrink: 0; animation: hourglassTurn 3s ease-in-out infinite; }
+.splash-loading p { margin: 0; color: var(--cream); font-size: 13px; line-height: 1.6; }
+.loading-track { width: 100%; height: 4px; border-radius: 999px; overflow: hidden; background: rgba(255, 225, 173, .14); }
+.loading-track i { display: block; width: 36%; height: 100%; border-radius: inherit; background: linear-gradient(90deg, #f7951f, #ffd99b); animation: loadingTravel 2.2s ease-in-out infinite; }
+@keyframes hourglassTurn { 0%, 65% { transform: rotate(0); } 85%, 100% { transform: rotate(180deg); } }
+@keyframes loadingTravel { from { transform: translateX(-110%); } to { transform: translateX(390%); } }
+@media (prefers-reduced-motion: reduce) {
+  .loading-hourglass, .loading-track i { animation: none; }
+  .loading-track i { width: 100%; opacity: .6; }
+}
 .splash.connection-issue { overflow-y: auto; place-content: start center; gap: 16px; padding-top: calc(var(--safe-t) + 76px); }
 #connection-error { max-width: 34ch; opacity: .95; }
-.candle-css { width: 26px; height: 56px; position: relative; margin-bottom: 6px; }
-.candle-css::after { content: ''; position: absolute; bottom: 0; left: 3px; width: 20px; height: 34px; border-radius: 4px 4px 3px 3px; background: linear-gradient(var(--field), #e8d4b8); }
-.candle-css i { position: absolute; left: 50%; bottom: 34px; width: 14px; height: 24px; margin-left: -7px; border-radius: 50% 50% 45% 45% / 65% 65% 35% 35%; background: radial-gradient(ellipse at 50% 75%, #fff8dc 0 25%, #ffc35c 50%, rgba(255,120,40,0) 75%); filter: drop-shadow(0 0 14px rgba(255,180,80,.9)); transform-origin: 50% 100%; animation: flicker 1.8s ease-in-out infinite; }
+.candle-css { position: relative; width: 94px; height: 122px; margin-bottom: -3px; }
+.candle-art { position: relative; display: block; width: 100%; height: 100%; overflow: visible; filter: drop-shadow(0 5px 12px rgba(255, 145, 44, .25)); }
+.candle-aura { position: absolute; inset: -38% -80%; border-radius: 50%; background: radial-gradient(ellipse, rgba(255, 205, 112, .25), rgba(243, 132, 43, .1) 35%, transparent 68%); animation: votiveGlow 4s ease-in-out infinite; pointer-events: none; }
+.candle-fire { transform-origin: 50px 53px; animation: votiveFlame 2.4s ease-in-out infinite; filter: drop-shadow(0 0 7px #ffc25c); }
+.candle-embers { position: absolute; inset: 0; pointer-events: none; }
+.candle-embers i { position: absolute; left: 25%; top: 38%; width: 3px; height: 3px; border-radius: 50%; background: #ffe4a5; box-shadow: 0 0 8px #ffc267; opacity: 0; animation: votiveEmber 4.5s ease-out infinite; }
+.candle-embers i:nth-child(2) { left: 70%; top: 50%; animation-delay: .9s; }
+.candle-embers i:nth-child(3) { left: 40%; top: 30%; animation-delay: 1.8s; }
+.candle-embers i:nth-child(4) { left: 80%; top: 35%; animation-delay: 2.7s; }
+.candle-embers i:nth-child(5) { left: 15%; top: 55%; animation-delay: 3.6s; }
+@keyframes votiveGlow { 50% { opacity: .65; transform: scale(.9, 1.08); } }
+@keyframes votiveFlame { 0%, 100% { transform: scale(.97, 1.02) rotate(-2deg); } 32% { transform: scale(1.06, .95) rotate(3deg); } 68% { transform: scale(.93, 1.08) rotate(-3deg); } }
+@keyframes votiveEmber { 0% { opacity: 0; transform: translate(0, 0) scale(.4); } 20% { opacity: .95; } 100% { opacity: 0; transform: translate(12px, -65px) scale(.25); } }
+@media (max-height: 650px) { .splash { gap: 17px; } .candle-css { width: 66px; height: 86px; } }
+@media (prefers-reduced-motion: reduce) { .candle-css *, .candle-css::after { animation: none !important; } }
 @keyframes flicker { 0%, 100% { transform: scale(1) rotate(-1deg); } 25% { transform: scale(1.06, .95) rotate(2deg); } 50% { transform: scale(.95, 1.06) rotate(-2deg); } 75% { transform: scale(1.03) rotate(1deg); } }
 
 .nogl { position: fixed; inset: 0; display: grid; place-content: center; justify-items: center; gap: 12px; padding: 24px; text-align: center; background: #1a1428; z-index: 15; }
@@ -253,6 +311,7 @@ dialog[open] { animation: pop .3s var(--ease); }
 .toggle input:checked + i::after { transform: translateX(20px); }
 .toggle input:focus-visible + i { outline: 3px solid var(--lav); }
 .quality { display: grid; gap: 8px; padding: 12px 14px; border-radius: 16px; background: var(--field); font-weight: 800; }
+.quality-status { color: var(--ink-soft); font-size: 12px; line-height: 1.45; font-weight: 500; }
 .menu-foot { font-size: 12.5px; color: var(--ink-soft); text-align: center; margin: 14px 0 0; font-weight: 600; line-height: 1.5; }
 
 .toast { position: fixed; left: 50%; bottom: calc(var(--dock-h) + var(--safe-b) + 76px); transform: translateX(-50%); background: var(--cream); color: var(--ink); padding: 13px 20px; border-radius: 24px; font-weight: 800; box-shadow: var(--shadow); z-index: 40; animation: rise .35s var(--ease); width: max-content; max-width: min(640px, calc(100vw - 28px)); text-align: center; font-size: 14.5px; line-height: 1.35; }
@@ -593,6 +652,7 @@ body.photo-mode::after { content: ''; position: fixed; inset: 0; pointer-events:
 .splash.has-pet h1 { font-size: clamp(18px, 4.4vw, 22px); opacity: .8; order: 3; }
 .splash.has-pet .splash-quote, .splash.has-pet .splash-night { display: none; }
 .splash.has-pet #enter { order: 4; }
+.splash.has-pet .splash-loading { order: 4; }
 .splash.has-pet .splash-sub { order: 5; }
 .walk-btn .paw { display: inline-block; animation: pawHop 1.8s var(--ease) infinite; }
 @keyframes pawHop { 0%, 70%, 100% { transform: none; } 80% { transform: translateY(-4px) rotate(-12deg); } 90% { transform: translateY(0) rotate(8deg); } }

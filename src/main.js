@@ -1,3 +1,4 @@
+import { inject } from '@vercel/analytics';
 import * as THREE from 'three';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
@@ -9,6 +10,9 @@ import { SMAAPass } from 'three/examples/jsm/postprocessing/SMAAPass.js';
 import { FXAAPass } from 'three/examples/jsm/postprocessing/FXAAPass.js';
 import { floorName } from './floors.js';
 import './styles.css';
+
+// Initialize Vercel Web Analytics
+inject();
 import { connect, myTokens } from './api.js';
 import { downloadDemoBackup } from './migrate.js';
 import { buildWorld, SPAWN, HALL_CENTER, uTime, creekZ, CREEK_HALF, onPath, insideHall, inCorridor, onBridge, inWater, groundY } from './scene/world.js';
@@ -93,7 +97,7 @@ import { GUIDE_STEPS, ART, renderGuide } from './guide.js';
 }
 import { portraitCanvas } from './scene/textures.js';
 import { setMusic, setSounds, isMusicOn, isSoundsOn, sparkle, tick, pauseAll, ding, setRiver, setMood, step, boop, clink, liftDoors, liftHum, petVoice } from './audio.js';
-import { TIERS, pickTier, savedQuality, saveQuality, stepDownQuality, createAdaptiveResolution, reducedMotion } from './quality.js';
+import { TIERS, pickTier, savedQuality, saveQuality, createQualityMonitor, createAdaptiveResolution, reducedMotion } from './quality.js';
 import { FEATURED } from '../server/seed.js';
 
 const $ = (s) => document.querySelector(s);
@@ -155,9 +159,7 @@ if (!featuredDef) $$('[data-featured]').forEach((el) => el.remove());
 // ---------- escena ----------
 const tierName = pickTier();
 const tier = TIERS[tierName];
-// Desde cuándo está la página a la vista (para saber si una pérdida del 3D fue en uso o de fondo).
-let visibleSince = performance.now();
-document.addEventListener('visibilitychange', () => { if (!document.hidden) visibleSince = performance.now(); });
+let activeTierName = tierName;
 const canvas = $('#scene');
 let renderer = null;
 try {
@@ -171,6 +173,8 @@ const camera = new THREE.PerspectiveCamera(60, innerWidth / innerHeight, 0.05, 9
 const INTRO_FROM = new THREE.Vector3(24, 26, 80);
 const INTRO_LOOK = new THREE.Vector3(HALL_CENTER.x, 1, HALL_CENTER.z);
 const ENTRY_LOOK = new THREE.Vector3(EASEL_POS.x, 2.6, EASEL_POS.z);
+// El personaje empieza en el camino de pétalos, frente a la ofrenda.
+const ENTRY_POS = new THREE.Vector3(EASEL_POS.x, 0, EASEL_POS.z + 4.8);
 camera.position.copy(INTRO_FROM);
 
 let world;
@@ -195,30 +199,93 @@ let bloomPass = null;
 let composer = null;
 let adaptive = null;
 let watercolor = null; // estilo acuarela (pase final)
+let entryReady = false;
+let graphicsLost = false;
+let graphicsRetry = false;
+let graphicsTimer = null;
+let skipPerformanceFrame = false;
+const qualityMonitor = createQualityMonitor({
+  automatic: savedQuality() === 'auto',
+  tier: tierName,
+  onMedium: () => {
+    activeTierName = 'mid';
+    world.setQuality(TIERS.mid);
+    spirits.setQuality(TIERS.mid);
+    renderer.shadowMap.enabled = false;
+    sunShadows = null;
+    scene.traverse((o) => { if (o.isLight && o.shadow) { o.shadow.map?.dispose(); o.shadow.map = null; } });
+    adaptive.setLimits({ max: TIERS.mid.maxPixelRatio, min: 1 });
+    syncQualityStatus();
+    toast('✨ Ajustamos algunos detalles para que el jardín se mueva mejor.');
+  },
+  onLowOffer: () => toast('Si el jardín sigue lento, podés probar el modo Ahorro.', {
+    label: 'Usar Ahorro',
+    fn: () => { saveQuality('low'); location.reload(); },
+  }),
+});
+document.addEventListener('visibilitychange', () => { qualityMonitor.reset(); skipPerformanceFrame = true; });
+
+function syncQualityStatus() {
+  $('#quality-status').textContent = savedQuality() === 'auto'
+    ? `Auto · ${TIERS[activeTierName].label}. Empieza en Alta y se ajusta sólo si hace falta.`
+    : `Calidad ${TIERS[activeTierName].label} elegida por vos.`;
+}
 // Apagada por defecto (en el celular se veía sucia); se prende en Opciones.
 const watercolorOn = () => store.get('huellita.watercolor') === '1';
+
+function showEntryReady() {
+  graphicsRetry = false;
+  $('#splash').classList.remove('connection-issue');
+  $('#connection-error').hidden = true;
+  $('#enter-label').textContent = 'Entrar al jardín';
+  personalizeSplash();
+  $('#garden-loading').hidden = true;
+  $('#enter').disabled = false;
+  $('#enter').hidden = false;
+}
 
 function setupRenderer() {
   renderer.setSize(innerWidth, innerHeight);
   lastW = innerWidth;
   lastH = innerHeight;
-  // Si el celular se queda sin memoria gráfica, el lienzo queda negro y hay que recargar. Antes además
-  // bajaba la calidad para siempre, y el iPhone le saca esa memoria a cualquier pestaña que queda de
-  // fondo (cambiar de app, bloquear la pantalla): así muchos quedaban trabados en "Ahorro". Ahora sólo se
-  // baja (por un día) si se perdió con el jardín a la vista y en uso; si estaba de fondo, se recarga
-  // igual al volver, sin tocar la calidad.
+  // El navegador puede soltar el contexto gráfico al cargar o al volver de otra app. Three lo
+  // restaura: no recargar toda la página (reiniciaba la bienvenida y podía entrar en un bucle).
   renderer.domElement.addEventListener('webglcontextlost', (e) => {
     e.preventDefault();
-    const inUse = !document.hidden && performance.now() - visibleSince > 8000;
-    const lowered = inUse && stepDownQuality(tierName) !== tierName;
-    const reload = () => {
-      toast(lowered ? '✨ Ajustamos la calidad para que ande mejor en tu equipo…' : '✨ Volviendo a encender el jardín…');
-      setTimeout(() => location.reload(), 900);
-    };
-    if (!document.hidden) return reload();
-    const back = () => { if (!document.hidden) { document.removeEventListener('visibilitychange', back); reload(); } };
-    document.addEventListener('visibilitychange', back);
-  }, { once: true });
+    graphicsLost = true;
+    qualityMonitor.reset();
+    clearTimeout(graphicsTimer);
+    const splash = $('#splash');
+    if (splash && !splash.classList.contains('out')) {
+      $('#enter').disabled = true;
+      $('#enter').hidden = true;
+      $('#loading-label').textContent = 'Reencendiendo el jardín…';
+      $('#garden-loading').hidden = false;
+    }
+    graphicsTimer = setTimeout(() => {
+      if (!graphicsLost) return;
+      if ($('#splash') && !$('#splash').classList.contains('out')) {
+        graphicsRetry = true;
+        $('#garden-loading').hidden = true;
+        $('#splash').classList.add('connection-issue');
+        $('#connection-error').textContent = 'El jardín en 3D necesita un nuevo intento. Tus recuerdos siguen guardados.';
+        $('#connection-error').hidden = false;
+        $('#enter-label').textContent = 'Volver a intentar';
+        $('#enter').disabled = false;
+        $('#enter').hidden = false;
+      } else toast('El jardín en 3D necesita un nuevo intento.', { label: 'Volver a intentar', fn: () => location.reload() });
+    }, 12_000);
+  });
+  renderer.domElement.addEventListener('webglcontextrestored', () => {
+    graphicsLost = false;
+    qualityMonitor.reset();
+    skipPerformanceFrame = true;
+    clearTimeout(graphicsTimer);
+    sizeDirty = true;
+    // Recrear las sombras que el navegador liberó junto con el contexto.
+    scene.traverse((o) => { if (o.isLight && o.shadow) { o.shadow.map?.dispose(); o.shadow.map = null; o.shadow.needsUpdate = true; } });
+    if (entryReady && $('#splash') && !$('#splash').classList.contains('out')) showEntryReady();
+  });
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.16;
   const maxRatio = coarse ? Math.min(tier.maxPixelRatio, 1.85) : tier.maxPixelRatio;
@@ -365,7 +432,7 @@ async function buildScene() {
   }
   spirits.setHand((v) => me.leashHand(v));
   wireSpirits();
-  controls.placePlayer(SPAWN, ENTRY_LOOK);
+  controls.placePlayer(ENTRY_POS, ENTRY_LOOK);
   controls.teleportCamera(INTRO_FROM, INTRO_LOOK);
   controls.onLeaveFocus(() => { if (!sheetEl.hidden) closeSheet(); });
 
@@ -413,7 +480,7 @@ async function buildScene() {
     canvas.style.cursor = hit && hit.distance < 16 && (key !== null || (hit.object.userData.kind && hit.object.userData.kind !== 'wall')) ? 'pointer' : '';
   });
   controls.onMove(hideHint);
-  if (new URLSearchParams(location.search).has('debug')) window.__huellita = { controls, camera, scene, renderer, THREE, spirits, elevator, me, hall, startWalk: (id) => startWalk(memorials.find((m) => m.id === id)),
+  if (new URLSearchParams(location.search).has('debug')) window.__huellita = { controls, camera, scene, renderer, THREE, spirits, elevator, me, hall, qualityMonitor, adaptive, get quality() { return activeTierName; }, startWalk: (id) => startWalk(memorials.find((m) => m.id === id)),
     goFloor: (f) => goFloor(f, true, true),
     ogCard: async (id) => { const m = memorials.find((x) => x.id === id); return (await drawOgCard(m, photoSrc(m))).toDataURL('image/jpeg', 0.88); } };
 
@@ -428,8 +495,10 @@ async function buildScene() {
   let hudAway = false;
   setupStick();
   renderer.setAnimationLoop(() => {
+    if (graphicsLost) return;
     frameStart();
-    const dt = Math.min(clock.getDelta(), 0.1);
+    const frameDt = clock.getDelta();
+    const dt = Math.min(frameDt, 0.1);
     const t = clock.elapsedTime;
     uTime.value = t;
     tome3d?.update(t);
@@ -541,7 +610,11 @@ async function buildScene() {
       captureNext = null;
       try { cb(renderer.domElement.toDataURL('image/jpeg', 0.92)); } catch { cb(null); }
     }
-    adaptive.tick(dt);
+    // Medir sólo el jardín en uso: la preparación, la intro, menús y viajes no califican al equipo.
+    const measuring = !skipPerformanceFrame && introDone && !document.hidden && !controls.flying && !document.body.classList.contains('riding') && sheetEl.hidden && !document.querySelector('dialog[open]');
+    skipPerformanceFrame = false;
+    adaptive.tick(frameDt, { active: measuring });
+    qualityMonitor.tick(frameDt, { active: measuring, atMinimum: adaptive.atMinimum });
   });
   // Compilar los shaders antes de entrar evita tirones en el primer movimiento.
   try { await renderer.compileAsync(scene, camera); } catch { /* algunos navegadores no lo soportan */ }
@@ -1951,6 +2024,7 @@ function openMenu() {
   $('#opt-watercolor').checked = watercolorOn();
   $('#opt-watercolor').disabled = !watercolor;
   const q = savedQuality();
+  syncQualityStatus();
   $$('#opt-quality button').forEach((b) => b.classList.toggle('on', b.dataset.q === q));
   const skyMood = store.get('huellita.sky') || 'night';
   $$('#opt-sky button').forEach((b) => b.classList.toggle('on', b.dataset.sky === skyMood));
@@ -3770,7 +3844,7 @@ function personalizeSplash() {
   $('#splash-invite').textContent = ARRIVAL.de ? `${ARRIVAL.de} te invita a encenderle una vela` : 'Te espera en el jardín';
   $('#splash-candles').textContent = m.candles > 0 ? `🕯️ ${m.candles.toLocaleString('es-AR')} ${m.candles === 1 ? 'vela encendida' : 'velas encendidas'}` : '';
   $('#splash').classList.add('has-pet');
-  $('#enter-label').textContent = `🕯️ Encenderle una vela a ${m.name}`;
+  $('#enter-label').textContent = `Encenderle una vela a ${m.name}`;
 }
 
 // ---------- el Prado y el paseo con su espíritu ----------
@@ -4267,6 +4341,8 @@ function skipIntro() {
 }
 
 $('#enter').onclick = () => {
+  if (graphicsRetry) return location.reload();
+  if (graphicsLost) return;
   $('#splash').classList.add('out');
   setTimeout(() => $('#splash').remove(), 1500);
   if (store.get('huellita.music') !== '0') setMusic(true);
@@ -4279,8 +4355,9 @@ $('#enter').onclick = () => {
     return;
   }
   // La intro, como el comienzo de una película: el cielo con la Vía Láctea y los cometas, la cámara
-  // baja sobre el salón con sus farolitos, sigue el camino hasta el río y se da vuelta sobre el
-  // puente, a través del arcoíris, hasta quedar detrás tuyo. Tocando la pantalla se saltea.
+  // baja sobre el salón con sus farolitos y sigue el camino hasta el río. Desde afuera vuelve
+  // por el puente, bajo el arcoíris y el arco de flores, hasta encontrarte frente a la ofrenda.
+  // Tocando la pantalla se saltea y llegás al mismo lugar.
   const V3 = (x, y, z) => new THREE.Vector3(x, y, z);
   controls.cinematic([
     { pos: V3(10, 26, -30), look: V3(-70, 130, -220) },
@@ -4289,7 +4366,13 @@ $('#enter').onclick = () => {
     { pos: V3(7, 9, 22), look: V3(0, 2.5, 38) },
     { pos: V3(9, 5.5, 46), look: V3(0, 2.6, 40) },
     { pos: V3(3, 4.2, 56), look: V3(0, 2.2, 38) },
-  ], 13, () => controls.follow({ duration: 1.6, done: finishIntro }));
+    { pos: V3(0, 3.2, 49), look: V3(0, 2.2, 34) },
+    { pos: V3(0, 2.8, 40), look: V3(0, 2.2, 28) },
+    { pos: V3(0, 2.8, 32), look: V3(0, 2.4, 17) },
+    { pos: V3(0, 3.2, 20), look: ENTRY_LOOK.clone() },
+    { pos: V3(0, 3.5, 9), look: ENTRY_LOOK.clone() },
+    { pos: V3(ENTRY_POS.x, 3.5, ENTRY_POS.z + 6.5), look: V3(ENTRY_POS.x, 1.5, ENTRY_POS.z) },
+  ], 22, () => controls.follow({ duration: 1.6, done: finishIntro }));
   introCaption('Hay un jardín donde siguen brillando', 1200, 4200);
   introCaption('Cruzá el puente y encendé una luz', 7600, 4200);
 };
@@ -4310,9 +4393,12 @@ addEventListener('keydown', (e) => { if (e.key === 'Escape' && !sheetEl.hidden &
 
 (async () => {
   const label = $('#enter-label');
+  const loading = $('#garden-loading');
+  const loadingLabel = $('#loading-label');
   try {
-    api = await connect({ onProgress: () => { label.textContent = 'Guardando tus recuerdos…'; } });
+    api = await connect({ onProgress: () => { loadingLabel.textContent = 'Guardando tus recuerdos…'; } });
   } catch (err) {
+    loading.hidden = true;
     $('#splash').classList.add('connection-issue');
     $('#connection-error').hidden = false;
     $('#connection-error').textContent = err.message;
@@ -4320,6 +4406,7 @@ addEventListener('keydown', (e) => { if (e.key === 'Escape' && !sheetEl.hidden &
     $('#backup-demo').onclick = downloadDemoBackup;
     label.textContent = 'Volver a intentar';
     $('#enter').disabled = false;
+    $('#enter').hidden = false;
     $('#enter').onclick = () => location.reload();
     return;
   }
@@ -4337,6 +4424,7 @@ addEventListener('keydown', (e) => { if (e.key === 'Escape' && !sheetEl.hidden &
     $('#mode').textContent = 'Modo demo · lo que sumes queda en este navegador';
   }
   if (renderer) {
+    loadingLabel.textContent = 'Preparando el jardín…';
     try {
       await buildScene();
     } catch (err) {
@@ -4349,9 +4437,8 @@ addEventListener('keydown', (e) => { if (e.key === 'Escape' && !sheetEl.hidden &
     $('#nogl').hidden = false;
     document.body.classList.add('no-gl');
   }
+  loadingLabel.textContent = 'Cargando las huellitas…';
   await refresh().catch((err) => toast(err.message));
-  label.textContent = 'Entrar al jardín 🕯️';
-  personalizeSplash();
   api.night().then((n) => {
     const el = $('#splash-night');
     if (!el) return;
@@ -4364,7 +4451,8 @@ addEventListener('keydown', (e) => { if (e.key === 'Escape' && !sheetEl.hidden &
         : `🕯️ ${total.toLocaleString('es-AR')} ${total === 1 ? 'vela encendida' : 'velas encendidas'} en el jardín`;
     }
   }).catch(() => {});
-  $('#enter').disabled = false;
+  entryReady = true;
+  if (!graphicsLost) showEntryReady();
   checkReach();
   heartbeat();
   const away = game.whileAway(myMemorials());

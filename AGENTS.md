@@ -170,10 +170,18 @@ Node 22. Sin dependencias de servidor (sólo `three` y `vite`).
     el resto (celulares, Media) un pase SMAA (Alta) o FXAA (Media) después de `OutputPass`. Nada de MSAA en el
     celular (se come la memoria gráfica y iOS recarga la pestaña).
     **Calidad: Alta por defecto.** Lo que elige la persona en Opciones queda en `huellita.quality.v3`.
-    Si el 3D se pierde (`webglcontextlost`) con el jardín a la vista y en uso, baja un escalón **por un
-    día** (`huellita.quality.auto`); si se perdió con la página de fondo (el iPhone le saca la memoria
-    gráfica a las pestañas de fondo), sólo se recarga al volver. Antes bajaba para siempre y muchos
-    quedaban trabados en "Ahorro".
+    Auto arranca siempre en Alta; se elimina la antigua penalización `huellita.quality.auto`.
+    La carga, intro, menús, viajes y pérdidas de contexto no miden el rendimiento. Primero se ajusta
+    la resolución. Después de estabilizar 8 s, sólo tres ventanas seguidas de 2 s a menos de 24 FPS,
+    con la resolución ya al mínimo, pasan a Media **en la misma sesión y sin recargar**: menos pasto,
+    flores, luciérnagas, luces y espíritus, y sin sombras de día; se conserva el bloom. La próxima
+    visita vuelve a Alta. Si Media tampoco alcanza, se ofrece Ahorro, nunca se activa solo. Una
+    calidad elegida a mano no se cambia automáticamente. Pruebas en `src/quality.test.js`.
+    Si el 3D se pierde (`webglcontextlost`), la escena se recupera con
+    `webglcontextrestored` en la misma página, conservando al personaje y sin reiniciar la entrada.
+    Mientras se recupera, no se dibuja ni se permite entrar. Si tarda más de 12 s, se ofrece un
+    reintento manual: **no volver a recargar automáticamente** (provocaba cargas repetidas al aparecer
+    el botón de entrada). Recuperar el contexto no cambia ni guarda otra calidad.
 - **Backend**: `server/core.js` (rutas, independiente del runtime) + `server/store.js` (lógica sobre
   comandos Redis) + `server/kv/` (cliente REST de Upstash y emulador de Redis en memoria/archivo).
   - Local: `server/index.js`. Vercel: `api/handler.js` (todas las `/api/*` llegan por el rewrite de `vercel.json`).

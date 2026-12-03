@@ -87,8 +87,9 @@ ofrenda, encendé una vela, dejá flores y firmá su libro de visitas.
   su ficha, la repisa con cada regalito y cuántos le dejaron.
 - **Farolitos de papel calado** en guirnaldas sobre el camino y colgando de la pérgola del salón,
   canteros, un estanque y pétalos que se levantan al caminar.
-- **Intro de película**: la cámara baja desde la Vía Láctea, pasa sobre el salón y cruza el río hasta
-  quedar detrás tuyo, con dos leyendas. La música cambia con el lugar (vals en el jardín, campanitas en
+- **Intro de película**: la cámara baja desde la Vía Láctea, pasa sobre el salón, llega al río y vuelve
+  por el puente bajo el arcoíris hasta quedar detrás tuyo, frente a la ofrenda, con dos leyendas.
+  Si salteás la intro, empezás en ese mismo lugar. La música cambia con el lugar (vals en el jardín, campanitas en
   el salón, mayor y luminosa en el cielo) y los pasos suenan distinto en piedra, pasto, madera o nube.
 - **Recuerdo**: una estampita con la foto bajo un arco dorado, el nombre, las fechas y las palabras de
   la familia, para guardar, imprimir o compartir.
@@ -159,8 +160,11 @@ tarjeta para historias, farolillo que se va volando y palabras de consuelo.
   la arrastrás para abrirla entera o hacia abajo para cerrarla.
 - Formularios a pantalla completa con el botón siempre visible, campos de 16 px (sin zoom en iPhone),
   áreas seguras del notch respetadas, vibración al encender una vela y modo horizontal.
-- **Calidad automática**: detecta el dispositivo (alta / media / ahorro) y ajusta la resolución en
-  vivo según los cuadros por segundo. Se puede cambiar a mano en *Más → Calidad gráfica*.
+- **Calidad automática**: empieza en Alta en todos los equipos. Primero ajusta la resolución y sólo
+  pasa a Media si el jardín sigue lento de forma sostenida, sin recargar la página. La carga y los
+  fallos gráficos puntuales no bajan la calidad; cada nueva visita vuelve a empezar en Alta. Ahorro se
+  ofrece como último recurso y requiere elegirlo. La selección manual en *Opciones → Calidad gráfica*
+  se conserva y se respeta.
 - Se puede agregar a la pantalla de inicio como app.
 
 ## Publicarlo en Vercel
