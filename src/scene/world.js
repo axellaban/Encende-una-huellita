@@ -165,14 +165,22 @@ function withWind(material, key, glsl) {
 }
 
 // Una piedra/mata low-poly con vértices desplazados (sin grietas entre caras).
+// El icosaedro unido (mergeVertices, lo caro) es el mismo para cada nivel de detalle: se arma una vez con
+// radio 1 y se copia escalado (son cientos de matas y copas de árboles al entrar).
+const lumpyBase = new Map();
 function lumpy(radius, detail, r, amount = 0.18) {
-  let g = new THREE.IcosahedronGeometry(radius, detail);
-  g.deleteAttribute('normal');
-  g.deleteAttribute('uv');
-  g = mergeVertices(g);
+  let base = lumpyBase.get(detail);
+  if (!base) {
+    base = new THREE.IcosahedronGeometry(1, detail);
+    base.deleteAttribute('normal');
+    base.deleteAttribute('uv');
+    base = mergeVertices(base);
+    lumpyBase.set(detail, base);
+  }
+  let g = base.clone();
   const p = g.attributes.position;
   for (let i = 0; i < p.count; i++) {
-    const k = 1 + (r() - 0.5) * amount * 2;
+    const k = radius * (1 + (r() - 0.5) * amount * 2);
     p.setXYZ(i, p.getX(i) * k, p.getY(i) * k * 0.92, p.getZ(i) * k);
   }
   g = g.toNonIndexed();

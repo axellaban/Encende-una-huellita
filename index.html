@@ -32,9 +32,9 @@
     <link rel="icon" href="/icon-192.png" type="image/png" sizes="192x192" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <link rel="manifest" href="/manifest.webmanifest" />
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link href="https://fonts.googleapis.com/css2?family=Caveat:wght@500;700&family=Cormorant+Garamond:ital,wght@0,500;0,600;0,700;1,500;1,600&family=DM+Sans:opsz,wght@9..40,400;9..40,500;9..40,600;9..40,700;9..40,800&family=Nunito:wght@600;700;800&family=Young+Serif&display=swap" rel="stylesheet" />
+    <!-- Tipografías propias (src/fonts.css). Nunito sólo la usan los carteles del 3D: precargada, está lista
+         cuando se arma el jardín (las demás aparecen en la pantalla de inicio y se piden solas). -->
+    <link rel="preload" href="/src/fonts/nunito-latin.woff2" as="font" type="font/woff2" crossorigin />
   </head>
   <body class="intro">
     <canvas id="scene" aria-label="Jardín memorial en 3D. Usá el botón Huellitas para ver la lista."></canvas>

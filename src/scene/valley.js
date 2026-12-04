@@ -103,7 +103,7 @@ function bloomGeo(r, topY, rnd) {
     const pal = PALS[Math.floor(rnd() * PALS.length)];
     for (let j = 0; j < 3; j++) {
       const cs = s * (0.62 + rnd() * 0.38);
-      const cg = new THREE.IcosahedronGeometry(cs, 1).toNonIndexed();
+      const cg = new THREE.IcosahedronGeometry(cs, 1); // ya viene sin índice
       cg.scale(1.08, 0.82, 1.08);
       cg.translate(x + (rnd() - 0.5) * s * 0.7, topY + s * (0.98 + rnd() * 0.38), z + (rnd() - 0.5) * s * 0.7);
       parts.push(paint(cg, col(pal[j % 2])));

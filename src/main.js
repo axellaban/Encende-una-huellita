@@ -10,6 +10,7 @@ import { FXAAPass } from 'three/examples/jsm/postprocessing/FXAAPass.js';
 import { createAO } from './scene/ao.js';
 import { releaseCanvases, canvasesReleased } from './scene/release.js';
 import { floorName } from './floors.js';
+import './fonts.css';
 import './styles.css';
 
 // Initialize Vercel Web Analytics
@@ -174,6 +175,9 @@ let renderer = null;
 try {
   // Con bloom todo se dibuja en los buffers del composer: el lienzo no necesita su propio buffer de profundidad.
   renderer = new THREE.WebGLRenderer({ canvas, antialias: !tier.bloom, depth: !tier.bloom, powerPreference: 'high-performance', stencil: false });
+  // Revisar cada shader pide al navegador 4 respuestas que lo frenan hasta que termina de compilarlo
+  // (~90 shaders al entrar). En desarrollo sí, para ver los errores; publicado, no.
+  renderer.debug.checkShaderErrors = !!import.meta.env.DEV;
 } catch {
   renderer = null;
 }
@@ -441,9 +445,63 @@ function slotKeyFromHit(obj) {
   return null;
 }
 
+// Marcas de tiempo de la carga (se ven en el panel Rendimiento del navegador y las leen las pruebas).
+const mark = (name) => {
+  try { performance.mark(`huellita:${name}`, { detail: { programs: renderer?.info.programs?.length ?? 0, textures: renderer?.info.memory.textures ?? 0 } }); } catch { /* navegador viejo */ }
+};
+
+// Precompila los shaders de `obj` tal como se van a usar en cada cuadro. Con bloom la escena se dibuja en el
+// buffer del composer, sin tono ni sRGB (eso lo hace OutputPass al final), y esas son otras variantes de cada
+// shader: compilando contra la pantalla se armaban 74 programas que nadie usaba y el primer cuadro volvía a
+// compilar los de verdad, de a uno, con la página congelada.
+function precompile(obj, targetScene = null) {
+  const prev = renderer.getRenderTarget();
+  if (composer) renderer.setRenderTarget(composer.readBuffer);
+  try {
+    return renderer.compileAsync(obj, camera, targetScene);
+  } catch {
+    return Promise.resolve();
+  } finally {
+    renderer.setRenderTarget(prev);
+  }
+}
+
+// El armado del jardín es largo (en el celular, segundos): entre etapas se le devuelve el control al
+// navegador para que la pantalla de inicio siga viva y lleguen las respuestas de la red y las tipografías.
+let bootFailed = false;
+const breathe = async () => {
+  await (globalThis.scheduler?.yield?.() ?? new Promise((r) => {
+    const ch = new MessageChannel();
+    ch.port1.onmessage = () => r();
+    ch.port2.postMessage(0);
+  }));
+  if (bootFailed) throw new Error('arranque cancelado');
+};
+
+// Sube a la placa de video las texturas de lo que está a la vista, de a tandas y mientras se compilan los
+// shaders (en paralelo): el primer cuadro las subía todas juntas (~140) y congelaba la página 1-2 s.
+// Una textura que ya está arriba no se vuelve a subir.
+async function warmTextures(root) {
+  const seen = new Set();
+  const add = (t) => { if (t?.isTexture && !t.isRenderTargetTexture && t.image) seen.add(t); };
+  root.traverseVisible((o) => {
+    const mats = Array.isArray(o.material) ? o.material : o.material ? [o.material] : [];
+    for (const m of mats) {
+      for (const v of Object.values(m)) add(v);
+      if (m.uniforms) for (const u of Object.values(m.uniforms)) add(u?.value);
+    }
+  });
+  let n = 0;
+  for (const t of seen) {
+    renderer.initTexture(t);
+    if (++n % 10 === 0) await breathe();
+  }
+}
+
 async function buildScene() {
-  // Esperar la tipografía para que los carteles del jardín se dibujen con ella.
-  await Promise.race([
+  // Los carteles del jardín se dibujan con la tipografía: se espera (como mucho 2,5 s) recién antes del
+  // salón; el cielo, el pasto y los árboles no tienen letras y se arman mientras tanto.
+  const fonts = Promise.race([
     Promise.all(['700 40px Caveat', '400 40px "Young Serif"', '800 30px Nunito'].map((f) => document.fonts?.load(f))).catch(() => {}),
     new Promise((r) => setTimeout(r, 2500)),
   ]);
@@ -451,11 +509,18 @@ async function buildScene() {
   world = buildWorld(scene, tier);
   const savedSky = store.get('huellita.sky') || 'night';
   world.setSkyMood?.(savedSky);
+  mark('mundo');
+  await fonts;
+  mark('tipografias');
+  await breathe();
   hall = buildHall(scene, world.colliders, tier);
+  mark('salon');
+  await breathe();
   lanterns = createLanterns(scene, tier);
   offerFx = createOfferFx(scene);
   if (!reduced) sparkles = createSparkles(scene, tier, renderer.getPixelRatio());
   cozy = createCozy(scene, tier, world.colliders, world.ground);
+  await breathe();
   avatars = createAvatars(scene);
   elevator = createElevator(scene, world.colliders, Math.random);
   // El libro de "La sexta etapa" en el piso 99, frente a la fuente.
@@ -473,6 +538,7 @@ async function buildScene() {
   me = createCharacter({ hue: visitorHue, light: tierName !== 'low' });
   scene.add(me.group);
   spirits = createSpirits(scene, { blocked: controls.blocked, tier });
+  await breathe();
   heaven = createHeaven(scene, world, { renderer, bloom: bloomPass, tier });
   // Bruma en capas sobre el río y a lo lejos (se esconde con el jardín en los pisos del cielo).
   mist = createMist(world.ground, { tier, reduced });
@@ -554,7 +620,18 @@ async function buildScene() {
   let actT = 0;
   let calmT = 0;
   let hudAway = false;
+  let firstFrame = false;
   setupStick();
+  mark('armado');
+  // Compilar los shaders antes de dibujar el primer cuadro. Con KHR_parallel_shader_compile el navegador los
+  // compila todos a la vez sin frenar la página (mientras, llegan la lista y las fotos); si el primer cuadro
+  // se dibujaba antes, cada shader a la vista se compilaba de a uno, con la página congelada.
+  const compiling = precompile(scene);
+  await warmTextures(scene);
+  mark('texturas');
+  try { await compiling; } catch { /* algunos navegadores no lo soportan */ }
+  mark('shaders');
+  if (bootFailed) throw new Error('arranque cancelado');
   renderer.setAnimationLoop(() => {
     if (graphicsLost) return;
     frameStart();
@@ -665,6 +742,7 @@ async function buildScene() {
     avatars.animate(dt, t);
     if (composer) composer.render(dt);
     else renderer.render(scene, camera);
+    if (!firstFrame) { firstFrame = true; mark('primer-cuadro'); }
     // Modo foto: leer el cuadro recién dibujado (antes de que el navegador lo borre).
     if (captureNext) {
       const cb = captureNext;
@@ -680,8 +758,6 @@ async function buildScene() {
     skipPerformanceFrame = false;
     qualityMonitor.tick(frameDt, { active: measuring, atMinimum: adaptive.atMinimum });
   });
-  // Compilar los shaders antes de entrar evita tirones en el primer movimiento.
-  try { await renderer.compileAsync(scene, camera); } catch { /* algunos navegadores no lo soportan */ }
 }
 
 // ---------- datos ----------
@@ -707,8 +783,9 @@ function hideItem(kind, id) {
   } catch { /* sin storage */ }
 }
 
-async function refresh() {
-  const r = await api.list();
+// `pending`: la lista ya pedida al arrancar (mientras se armaba el jardín).
+async function refresh(pending = null) {
+  const r = await (pending || api.list());
   lastFull = Date.now();
   const hid = hiddenSet('m');
   memorials = r.memorials.filter((m) => m.featured || !hid.has(m.id));
@@ -769,10 +846,21 @@ const floorSky = (f) => {
     : [143 + (134 - 143) * ((k - 0.45) / 0.55), 134 + (195 - 134) * ((k - 0.45) / 0.55), 214 + (242 - 214) * ((k - 0.45) / 0.55)];
   return `rgb(${a.map(Math.round).join(',')})`;
 };
+// El cielo de los pisos altos se arma recién cuando alguien va a subir (heaven.js): mientras elige el piso,
+// con la cámara quieta, y sus shaders se compilan en paralelo para que el viaje no dé tirones.
+let upPrepared = false;
+function prepareUp() {
+  if (upPrepared || !heaven || !renderer) return;
+  upPrepared = true;
+  const group = heaven.prepare();
+  precompile(group, scene).catch(() => {});
+}
+
 // Que se vea el piso donde estás (la lista va del 99 al 1: sin esto, en el piso 1 había que bajar todo).
 // Sólo mueve la lista (scrollIntoView podía desplazar la página entera y correr los toques).
 function showFloorsDialog() {
   $('#floors').showModal();
+  setTimeout(prepareUp, 60);
   const list = $('#floor-list');
   const on = list.querySelector('button.on');
   if (!on) return;
@@ -4459,9 +4547,19 @@ addEventListener('keydown', (e) => { if (e.key === 'Escape' && !sheetEl.hidden &
   const label = $('#enter-label');
   const loading = $('#garden-loading');
   const loadingLabel = $('#loading-label');
+  // La red (conectar, recuperar lo del modo demo, pedir la lista) y el armado del jardín (procesador y placa
+  // de video) van a la vez: antes el armado esperaba a la conexión y la lista esperaba al armado.
+  const connecting = connect({ onProgress: () => { loadingLabel.textContent = 'Guardando tus recuerdos…'; } });
+  const building = renderer
+    ? buildScene().then(() => true, (err) => { if (!bootFailed) console.error(err); return false; })
+    : Promise.resolve(false);
   try {
-    api = await connect({ onProgress: () => { loadingLabel.textContent = 'Guardando tus recuerdos…'; } });
+    api = await connecting;
+    mark('conectado');
   } catch (err) {
+    // Sin conexión no se entra: el armado se corta en su próxima pausa (o se apaga si ya terminó).
+    bootFailed = true;
+    building.then((ok) => { if (ok) renderer?.setAnimationLoop(null); });
     loading.hidden = true;
     $('#splash').classList.add('connection-issue');
     $('#connection-error').hidden = false;
@@ -4474,6 +4572,11 @@ addEventListener('keydown', (e) => { if (e.key === 'Escape' && !sheetEl.hidden &
     $('#enter').onclick = () => location.reload();
     return;
   }
+  // La lista de huellitas y las velas de esta noche se piden ya: llegan mientras termina el armado.
+  const listing = api.list();
+  const night = api.night();
+  listing.catch(() => {});
+  night.catch(() => {});
   const recoveredIds = api.migration?.mapping || {};
   game.remap(recoveredIds);
   if (recoveredIds[ARRIVAL.id]) {
@@ -4487,23 +4590,18 @@ addEventListener('keydown', (e) => { if (e.key === 'Escape' && !sheetEl.hidden &
     $('#mode').hidden = false;
     $('#mode').textContent = 'Modo demo · lo que sumes queda en este navegador';
   }
-  if (renderer) {
-    loadingLabel.textContent = 'Preparando el jardín…';
-    try {
-      await buildScene();
-    } catch (err) {
-      console.error(err);
-      renderer.setAnimationLoop(null);
-      renderer = null;
-    }
+  if (renderer && !(await building)) {
+    renderer.setAnimationLoop(null);
+    renderer = null;
   }
   if (!renderer) {
     $('#nogl').hidden = false;
     document.body.classList.add('no-gl');
   }
   loadingLabel.textContent = 'Cargando las huellitas…';
-  await refresh().catch((err) => toast(err.message));
-  api.night().then((n) => {
+  await refresh(listing).catch((err) => toast(err.message));
+  mark('huellitas');
+  night.then((n) => {
     const el = $('#splash-night');
     if (!el) return;
     const total = memorials.reduce((a, m) => a + (m.candles || 0), 0);
@@ -4516,6 +4614,7 @@ addEventListener('keydown', (e) => { if (e.key === 'Escape' && !sheetEl.hidden &
     }
   }).catch(() => {});
   entryReady = true;
+  mark('entrar');
   if (!graphicsLost) showEntryReady();
   checkReach();
   heartbeat();

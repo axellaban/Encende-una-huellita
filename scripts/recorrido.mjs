@@ -111,6 +111,11 @@ async function full(b, tag, dev) {
   const touch = dev !== 'compu';
   await enter(p, { welcomed: false });
   check(tag, 'entrar y bienvenida', await isOpen(p, '#help'));
+  // Carga: los shaders se precompilan contra el mismo destino que usa cada cuadro (`precompile` en main.js).
+  // Si el primer cuadro compila muchos más, la precompilación quedó apuntando a otro lado (pasó: 74 de más).
+  const marks = await p.evaluate(() => Object.fromEntries(performance.getEntriesByType('mark').filter((m) => m.name.startsWith('huellita:')).map((m) => [m.name.slice(9), m.detail?.programs ?? 0])));
+  const extra = (marks['primer-cuadro'] ?? 0) - (marks.shaders ?? 0);
+  check(tag, 'shaders precompilados (el primer cuadro no recompila)', marks.shaders > 0 && extra <= 25, `al precompilar ${marks.shaders}, en el primer cuadro +${extra}`);
   await wait(p, 1200);
   await tap(p, tag, '#help [data-then="featured"]', 'Conocer a Luca');
   await wait(p, 6000);

@@ -118,7 +118,7 @@ Node 22. Sin dependencias de servidor (sólo `three` y `vite`).
     acción ("📖 Leer el libro") abre `#tome`: "La sexta etapa" página por página (portada, los pasos de
     `GUIDE_STEPS` con sus dibujos `ART` de `guide.js`, y un cierre que lleva a la guía interactiva), con
     vuelta de hoja y deslizar con el dedo (`openTome`/`turnTome` en `main.js`).
-  - `heaven.js`: los pisos hacia el cielo (mar de nubes, nubes de algodón, sol, rayos). `elevator.js`:
+  - `heaven.js`: los pisos hacia el cielo (mar de nubes, nubes de algodón, sol, rayos; se arman al subir). `elevator.js`:
     la torre: planta baja con el hueco de la puerta y la cabina con interior (descansa en la planta baja
     de cada piso; `setFloor(n)` sólo cambia el indicador). La escena del viaje está en `main.js`
     (`callElevator` → camina a la puerta y entra; `rideTo(f)` → sube o baja de verdad por la torre con
@@ -215,6 +215,30 @@ Node 22. Sin dependencias de servidor (sólo `three` y `vite`).
     (`textura soltada vuelta a subir`). Por eso, si vuelve el contexto gráfico (`webglcontextrestored`) y hay
     lienzos soltados, se recarga la página. La miniatura de los fondos sale de `backgroundThumb`, no de la textura;
     (5) con bloom, el lienzo va sin buffer de profundidad (`depth: !tier.bloom`).
+  - **Carga** (4/12/2026; WebKit en tamaño iPhone: de ~5,5 s a ~4 s hasta "Entrar"). No lo deshagas:
+    (1) **Tipografías propias** en `src/fonts/` + `src/fonts.css` (las mismas que Google entrega a iPhone,
+    Android y Mac, licencia OFL; un archivo por idioma con `unicode-range`). Sin la hoja de Google no hay otro
+    dominio que bloquee el primer dibujo; Nunito (sólo la usan los carteles del 3D) va precargada en
+    `index.html`. La CSP ya no permite fonts.googleapis/gstatic (`vercel.json` y `server/index.js`, iguales).
+    (2) **Arranque en paralelo** (el final de `main.js`): `connect()` y `buildScene()` arrancan juntos, y la lista
+    y las velas de la noche se piden apenas conecta (`refresh(listing)`). `buildScene` cede el hilo entre etapas
+    (`breathe()`), y si la conexión falla (`bootFailed`) se corta ahí o se apaga el ciclo. Las tipografías se
+    esperan recién antes del salón (el mundo no tiene letras).
+    (3) **Shaders**: `precompile()` compila contra el buffer del composer. Con bloom la escena se dibuja ahí
+    sin tono ni sRGB, que son otras variantes de cada shader: compilando contra la pantalla se armaban 74
+    programas inútiles (167 en vez de 93) y el primer cuadro compilaba los de verdad de a uno, con la página
+    congelada. El ciclo de dibujo arranca **después** de compilar (`KHR_parallel_shader_compile`: Safari y
+    Chrome los compilan en paralelo). `checkShaderErrors` sólo en desarrollo. El recorrido avisa si el primer
+    cuadro vuelve a compilar más de 25.
+    (4) **Texturas**: `warmTextures()` las sube de a tandas mientras se compilan los shaders (el primer cuadro
+    subía ~140 juntas). Sólo las de lo visible: al terminar la intro hay las mismas que antes.
+    (5) **El cielo de los pisos altos** (mar de nubes, nubes, sol, rayos, halo y el valle) se arma recién al
+    subir: `heaven.prepare()` lo arma y precompila mientras elegís el piso en el ascensor (`prepareUp`);
+    `setFloor(f > 0)` lo arma si hace falta (p. ej. `H.goFloor`). Misma semilla: sale igual que antes.
+    (6) `lumpy()` (matas y copas de árboles) copia un icosaedro unido ya armado: 4 veces más rápido, mismas
+    formas. Marcas de tiempo `huellita:*` (`performance.getEntriesByType('mark')`, con cuántos programas y
+    texturas había): mundo, tipografias, salon, conectado, armado, texturas, shaders, huellitas, entrar,
+    primer-cuadro.
 - **Backend**: `server/core.js` (rutas, independiente del runtime) + `server/store.js` (lógica sobre
   comandos Redis) + `server/kv/` (cliente REST de Upstash y emulador de Redis en memoria/archivo).
   - Local: `server/index.js`. Vercel: `api/handler.js` (todas las `/api/*` llegan por el rewrite de `vercel.json`).

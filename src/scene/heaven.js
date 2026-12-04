@@ -109,30 +109,52 @@ function puffyClouds(rnd) {
 export function createHeaven(scene, world, { renderer, bloom = null, hideUp = [], tier = null } = {}) {
   let seed = 31;
   const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
-  const sea = cloudSea();
   // Cometas, estrellas fugaces, nubes gigantes, islas y pájaros de luz (en todos los pisos).
   const magic = createSkyMagic(scene, { uTime, rnd });
-  // El valle del cielo: pilares de piedra con árboles en flor, puentes y cascadas (valley.js).
-  const valley = createValley(scene, { tier });
-  const clouds = puffyClouds(rnd);
-  scene.add(sea, clouds);
 
-  // Sol suave y rayos de luz que bajan sobre el salón.
-  const sun = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTexture(), color: new THREE.Color(1.4, 1.25, 0.95), blending: THREE.AdditiveBlending, transparent: true, depthWrite: false, fog: false, opacity: 0 }));
-  sun.position.set(140, 230, -320);
-  sun.scale.setScalar(260);
-  sun.renderOrder = -8;
-  scene.add(sun);
-  const rays = new THREE.Group();
-  const rayMat = new THREE.MeshBasicMaterial({ map: lightConeTexture(), color: new THREE.Color(1.0, 0.95, 0.8), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0, side: THREE.DoubleSide, fog: false });
-  for (let i = 0; i < 7; i++) {
-    const ray = new THREE.Mesh(new THREE.PlaneGeometry(9 + rnd() * 6, 70), rayMat);
-    const a = (i / 7) * Math.PI * 2;
-    ray.position.set(HALL_CENTER.x + Math.sin(a) * (HALL_RADIUS * 0.6), 30, HALL_CENTER.z + Math.cos(a) * (HALL_RADIUS * 0.6));
-    ray.rotation.set(0, a, 0.16);
-    rays.add(ray);
+  // Lo que sólo se ve al subir (el mar de nubes, las nubes de algodón, el sol, los rayos, el halo y el valle)
+  // se arma la primera vez que hace falta: la mayoría de las visitas no sale del piso 1 y así entrar es más
+  // rápido y gasta menos memoria. Sale igual que si se armara al entrar (misma semilla para el azar).
+  const upSeed = seed;
+  let up = null;
+  function buildUp() {
+    if (up) return up;
+    let s2 = upSeed;
+    const rnd2 = () => { s2 = (s2 * 16807) % 2147483647; return s2 / 2147483647; };
+    const group = new THREE.Group();
+    group.name = 'cielo-de-arriba';
+    const sea = cloudSea();
+    // El valle del cielo: pilares de piedra con árboles en flor, puentes y cascadas (valley.js).
+    const valley = createValley(group, { tier });
+    const clouds = puffyClouds(rnd2);
+    group.add(sea, clouds);
+
+    // Sol suave y rayos de luz que bajan sobre el salón.
+    const sun = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTexture(), color: new THREE.Color(1.4, 1.25, 0.95), blending: THREE.AdditiveBlending, transparent: true, depthWrite: false, fog: false, opacity: 0 }));
+    sun.position.set(140, 230, -320);
+    sun.scale.setScalar(260);
+    sun.renderOrder = -8;
+    group.add(sun);
+    const rays = new THREE.Group();
+    const rayMat = new THREE.MeshBasicMaterial({ map: lightConeTexture(), color: new THREE.Color(1.0, 0.95, 0.8), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0, side: THREE.DoubleSide, fog: false });
+    for (let i = 0; i < 7; i++) {
+      const ray = new THREE.Mesh(new THREE.PlaneGeometry(9 + rnd2() * 6, 70), rayMat);
+      const a = (i / 7) * Math.PI * 2;
+      ray.position.set(HALL_CENTER.x + Math.sin(a) * (HALL_RADIUS * 0.6), 30, HALL_CENTER.z + Math.cos(a) * (HALL_RADIUS * 0.6));
+      ray.rotation.set(0, a, 0.16);
+      rays.add(ray);
+    }
+    group.add(rays);
+    // Un halo dorado suave bajo el salón.
+    const halo = new THREE.Mesh(new THREE.CircleGeometry(ROOM_R + 6, 64).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: glowTexture(), color: new THREE.Color(0.95, 0.8, 0.5), blending: THREE.AdditiveBlending, transparent: true, depthWrite: false, opacity: 0, fog: false }));
+    halo.position.set(HALL_CENTER.x, -0.3, HALL_CENTER.z);
+    halo.renderOrder = 2;
+    group.add(halo);
+    scene.add(group);
+    up = { group, sea, valley, clouds, sun, rays, rayMat, halo };
+    applyUp();
+    return up;
   }
-  scene.add(rays);
 
   let k = 0;
   let target = 0;
@@ -140,11 +162,6 @@ export function createHeaven(scene, world, { renderer, bloom = null, hideUp = []
   // El piso del salón: madera abajo, madera blanqueada con brillo perlado arriba.
   const deckMats = world.deck ? (world.deck.userData.mats || [world.deck.material]) : [];
   const deckBases = deckMats.map((m) => m.color.clone());
-  // Un halo dorado suave bajo el salón.
-  const halo = new THREE.Mesh(new THREE.CircleGeometry(ROOM_R + 6, 64).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: glowTexture(), color: new THREE.Color(0.95, 0.8, 0.5), blending: THREE.AdditiveBlending, transparent: true, depthWrite: false, opacity: 0, fog: false }));
-  halo.position.set(HALL_CENTER.x, -0.3, HALL_CENTER.z);
-  halo.renderOrder = 2;
-  scene.add(halo);
 
   function apply() {
     const kk = k;
@@ -171,41 +188,52 @@ export function createHeaven(scene, world, { renderer, bloom = null, hideUp = []
     if (renderer) renderer.toneMappingExposure = 1.12 - kk * 0.12;
     if (bloom) bloom.strength = 0.5 - kk * 0.18;
     // El jardín de abajo sólo en el piso 1.
-    const up = kk > 0.001;
-    world.ground.visible = !up;
-    for (const o of hideUp) if (o) o.visible = !up;
-    world.colliders.up = up;
-    // Nubes y luz de cielo.
-    sea.visible = up;
-    sea.material.uniforms.uK.value = Math.min(1, kk * 5);
-    sea.material.uniforms.uTint.value.copy(tmp.set('#ebf3fc').lerp(c3('#f7dce9'), 1 - kk));
-    sea.material.uniforms.uShade.value.copy(c3('#9884c4').lerp(c3('#8eb8e6'), smooth(kk)));
-    clouds.visible = up;
-    clouds.material.opacity = Math.min(0.92, kk * 3.5);
-    clouds.material.transparent = clouds.material.opacity < 0.99;
-    clouds.material.depthWrite = !clouds.material.transparent;
-    clouds.material.emissive.copy(c3('#c998b8').lerp(c3('#bed4ec'), smooth(kk)));
+    const above = kk > 0.001;
+    world.ground.visible = !above;
+    for (const o of hideUp) if (o) o.visible = !above;
+    world.colliders.up = above;
     deckMats.forEach((deckMat, i) => {
       deckMat.color.copy(deckBases[i]).lerp(c3('#fff4e4'), smooth(kk) * 0.7);
       deckMat.emissive = deckMat.emissive || new THREE.Color();
       deckMat.emissive.copy(c3('#000000')).lerp(c3('#5a4a3a'), smooth(kk) * 0.5);
     });
-    halo.visible = up;
+    magic.setK(kk);
+    applyUp();
+  }
+  // Nubes y luz de cielo (si ya se armaron).
+  function applyUp() {
+    if (!up) return;
+    const kk = k;
+    const { sea, clouds, halo, sun, rays, rayMat, valley } = up;
+    const isUp = kk > 0.001;
+    sea.visible = isUp;
+    sea.material.uniforms.uK.value = Math.min(1, kk * 5);
+    sea.material.uniforms.uTint.value.copy(tmp.set('#ebf3fc').lerp(c3('#f7dce9'), 1 - kk));
+    sea.material.uniforms.uShade.value.copy(c3('#9884c4').lerp(c3('#8eb8e6'), smooth(kk)));
+    clouds.visible = isUp;
+    clouds.material.opacity = Math.min(0.92, kk * 3.5);
+    clouds.material.transparent = clouds.material.opacity < 0.99;
+    clouds.material.depthWrite = !clouds.material.transparent;
+    clouds.material.emissive.copy(c3('#c998b8').lerp(c3('#bed4ec'), smooth(kk)));
+    halo.visible = isUp;
     halo.material.opacity = Math.min(0.22, kk * 1.4) * (1 - smooth(kk) * 0.6);
     sun.visible = kk > 0.15;
     sun.material.opacity = smooth(Math.max(0, (kk - 0.15) / 0.85)) * 0.9;
     rays.visible = kk > 0.25;
     rayMat.opacity = smooth(Math.max(0, (kk - 0.25) / 0.75)) * 0.16;
-    magic.setK(kk);
     valley.setK(kk, world.fog.color);
   }
   apply();
 
   return {
     get k() { return k; },
+    // Arma el cielo de arriba si todavía no está (el ascensor lo pide mientras elegís el piso) y devuelve el
+    // grupo, para compilar sus shaders antes de que se vea.
+    prepare() { return buildUp().group; },
     // Piso 0..98 (se muestra como 1..99). `instant`: cambia de una (con las puertas cerradas).
     setFloor(f, instant = false) {
       target = Math.max(0, Math.min(FLOORS - 1, f)) / (FLOORS - 1);
+      if (target > 0) buildUp();
       if (instant) { k = target; apply(); }
     },
     update(dt, t) {
@@ -215,9 +243,10 @@ export function createHeaven(scene, world, { renderer, bloom = null, hideUp = []
         apply();
       }
       magic.update(dt, t);
-      valley.update(t);
-      if (clouds.visible) clouds.position.x = Math.sin(t * 0.03) * 4;
-      if (rays.visible) rays.rotation.y = t * 0.02;
+      if (!up) return;
+      up.valley.update(t);
+      if (up.clouds.visible) up.clouds.position.x = Math.sin(t * 0.03) * 4;
+      if (up.rays.visible) up.rays.rotation.y = t * 0.02;
     },
   };
 }
