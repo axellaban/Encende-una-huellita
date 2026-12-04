@@ -209,7 +209,7 @@ export function buildRiver({ ground, animated, colliders, r, density = 1 }) {
       if (nearBridge(p.x, p.z)) continue;
       const wet = Math.abs(sd) < widthAt(t);
       const big = r() < 0.12;
-      const sg = new THREE.DodecahedronGeometry((big ? 0.32 : 0.1) + r() * (big ? 0.3 : 0.16), big ? 1 : 0).toNonIndexed();
+      const sg = new THREE.DodecahedronGeometry((big ? 0.32 : 0.1) + r() * (big ? 0.3 : 0.16), big ? 1 : 0); // ya viene sin índice
       sg.deleteAttribute('uv');
       sg.scale(1 + r() * 0.5, wet ? 0.7 + r() * 0.3 : 0.45 + r() * 0.3, 1 + r() * 0.4);
       sg.rotateY(r() * 6);

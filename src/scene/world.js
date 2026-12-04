@@ -1003,7 +1003,7 @@ export function buildWorld(scene, tier) {
       const a = r() * Math.PI * 2;
       const d = Math.sqrt(r()) * 4.2;
       const s = 1.4 + r() * 1.2;
-      const g = new THREE.IcosahedronGeometry(s, 1).toNonIndexed();
+      const g = new THREE.IcosahedronGeometry(s, 1); // ya viene sin índice
       g.deleteAttribute('uv');
       g.scale(1.2, 0.75 + (d / 4.2) * 0.6, 1.2);
       g.translate(AX + Math.cos(a) * d, 7.4 - (d / 4.2) * 2.2 + r() * 0.8, AZ + Math.sin(a) * d);
@@ -1065,7 +1065,7 @@ export function buildWorld(scene, tier) {
       const parts = [];
       for (let i = 0; i < n; i++) {
         const a = (i / n) * Math.PI * 2 + r() * 0.1;
-        const g = new THREE.DodecahedronGeometry(size * (0.8 + r() * 0.5), 0).toNonIndexed();
+        const g = new THREE.DodecahedronGeometry(size * (0.8 + r() * 0.5), 0); // ya viene sin índice
         g.deleteAttribute('uv');
         g.scale(1.3, 0.7 + r() * 0.3, 1);
         g.rotateY(-a);

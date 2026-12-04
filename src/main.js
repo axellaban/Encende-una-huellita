@@ -466,6 +466,35 @@ function precompile(obj, targetScene = null) {
   }
 }
 
+// Los pases de la imagen (limpieza, bloom, tono, FXAA, sombras de contacto) también tienen shaders (11 en el
+// celular) y el primer cuadro los compilaba de a uno, con la página congelada. Un ensayo del composer anota qué
+// dibujaría cada pase, con qué material y en qué destino (eso decide la variante), sin dibujar nada; después se
+// compilan en paralelo con los de la escena. La escena misma la cubre precompile().
+function precompilePasses() {
+  if (!composer) return Promise.resolve();
+  const jobs = [];
+  const draw = renderer.render;
+  const prev = renderer.getRenderTarget();
+  renderer.render = (obj, cam) => {
+    if (!obj.isScene) jobs.push([obj, obj.material, cam, renderer.getRenderTarget()]);
+  };
+  try { composer.render(0); } catch { /* sin ensayo: se compilan en el primer cuadro, como antes */ } finally { renderer.render = draw; }
+  const waits = jobs.map(([obj, material, cam, target]) => {
+    const keep = obj.material;
+    obj.material = material;
+    renderer.setRenderTarget(target);
+    try {
+      return renderer.compileAsync(obj, cam).catch(() => {});
+    } catch {
+      return Promise.resolve();
+    } finally {
+      obj.material = keep;
+    }
+  });
+  renderer.setRenderTarget(prev);
+  return Promise.all(waits);
+}
+
 // El armado del jardín es largo (en el celular, segundos): entre etapas se le devuelve el control al
 // navegador para que la pantalla de inicio siga viva y lleguen las respuestas de la red y las tipografías.
 let bootFailed = false;
@@ -626,7 +655,7 @@ async function buildScene() {
   // Compilar los shaders antes de dibujar el primer cuadro. Con KHR_parallel_shader_compile el navegador los
   // compila todos a la vez sin frenar la página (mientras, llegan la lista y las fotos); si el primer cuadro
   // se dibujaba antes, cada shader a la vista se compilaba de a uno, con la página congelada.
-  const compiling = precompile(scene);
+  const compiling = Promise.all([precompile(scene), precompilePasses()]);
   await warmTextures(scene);
   mark('texturas');
   try { await compiling; } catch { /* algunos navegadores no lo soportan */ }

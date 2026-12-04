@@ -228,8 +228,11 @@ Node 22. Sin dependencias de servidor (sólo `three` y `vite`).
     sin tono ni sRGB, que son otras variantes de cada shader: compilando contra la pantalla se armaban 74
     programas inútiles (167 en vez de 93) y el primer cuadro compilaba los de verdad de a uno, con la página
     congelada. El ciclo de dibujo arranca **después** de compilar (`KHR_parallel_shader_compile`: Safari y
-    Chrome los compilan en paralelo). `checkShaderErrors` sólo en desarrollo. El recorrido avisa si el primer
-    cuadro vuelve a compilar más de 25.
+    Chrome los compilan en paralelo). Los pases de la imagen (limpieza, bloom, tono, FXAA; 11 en el celular)
+    también: `precompilePasses()` hace un ensayo del composer con `renderer.render` cambiado por uno que sólo
+    anota qué material va a qué destino, y los compila junto con la escena (el primer cuadro compilaba 13, ahora
+    sólo lo poco que trae la lista). No probar "frenar el primer cuadro hasta tener todo": se midió y entra más
+    tarde. `checkShaderErrors` sólo en desarrollo. El recorrido avisa si el primer cuadro compila más de 8.
     (4) **Texturas**: `warmTextures()` las sube de a tandas mientras se compilan los shaders (el primer cuadro
     subía ~140 juntas). Sólo las de lo visible: al terminar la intro hay las mismas que antes.
     (5) **El cielo de los pisos altos** (mar de nubes, nubes, sol, rayos, halo y el valle) se arma recién al
@@ -271,6 +274,8 @@ Node 22. Sin dependencias de servidor (sólo `three` y `vite`).
   `a < b` (si hace falta al revés: `1.0 - smoothstep(b, a, x)`), y cuidado con `atan(0,0)` y `normalize(0)`.
   Un solo píxel NaN lo desparrama el bloom por toda la pantalla; hay un pase que los limpia antes del
   bloom en `setupRenderer()`, pero no hay que depender de él.
+- Icosaedros, dodecaedros y demás `PolyhedronGeometry` ya vienen **sin índice**: no les pongas `.toNonIndexed()`
+  (three devuelve la misma geometría y avisa en la consola por cada una; eran 375 avisos en cada carga).
 - El cempasúchil (`marigoldGeometry` en `muertos.js`) son pétalos sueltos en capas: cualquier material
   que lo use tiene que ser `side: THREE.DoubleSide` (si no, de atrás desaparecen pétalos). Las guirnaldas
   y arcos van sobre un carrizo (un tubo) para que las flores no parezcan flotar.
