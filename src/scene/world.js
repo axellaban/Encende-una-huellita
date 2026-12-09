@@ -294,6 +294,41 @@ function floorGlowMesh(items, y = 0.035) {
   return mesh;
 }
 
+// Ultra: haces de luz que bajan de cada farol (conos aditivos que se desvanecen hacia el piso y hacia los bordes,
+// con un temblor de polvo). Un material compartido; `y0` es el nivel del piso.
+let lampBeamMat = null;
+function lampBeam(x, z, y0) {
+  lampBeamMat ??= new THREE.ShaderMaterial({
+    uniforms: { uTime },
+    transparent: true,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+    blending: THREE.AdditiveBlending,
+    vertexShader: `varying vec3 vN; varying vec3 vV; varying float vT; varying float vA;
+      void main(){
+        vec4 w = modelMatrix * vec4(position, 1.0);
+        vN = normalize(mat3(modelMatrix) * normal);
+        vV = normalize(cameraPosition - w.xyz);
+        vT = clamp(0.5 - position.y / 3.0, 0.0, 1.0); // 0 arriba (farol), 1 abajo (piso)
+        vA = atan(position.z, position.x);
+        gl_Position = projectionMatrix * viewMatrix * w;
+      }`,
+    fragmentShader: `uniform float uTime; varying vec3 vN; varying vec3 vV; varying float vT; varying float vA;
+      void main(){
+        float edge = clamp(abs(dot(normalize(vN), normalize(vV))), 0.0, 1.0);
+        float dust = 0.82 + 0.18 * sin(vA * 9.0 + uTime * 0.35 + vT * 6.0) * sin(vA * 5.0 - uTime * 0.2);
+        float a = edge * edge * pow(clamp(1.0 - vT, 0.0, 1.0), 1.3) * smoothstep(0.0, 0.08, vT) * dust * 0.16;
+        gl_FragColor = vec4(vec3(1.0, 0.6, 0.26) * a * 2.0, 1.0);
+      }`,
+  });
+  const H = 3.1;
+  const cone = new THREE.Mesh(new THREE.ConeGeometry(1.7, H, 28, 1, true), lampBeamMat);
+  cone.position.set(x, y0 + H / 2, z);
+  cone.frustumCulled = false;
+  cone.renderOrder = 3;
+  return cone;
+}
+
 // Ultra: la copa deja de ser sólo matas lisas; alrededor de cada una se reparten hojitas (tarjetas con recorte) que
 // forman el borde irregular y se agitan con las ráfagas. `blobs`: [{ blob: geometría de la mata ya en su lugar, col }].
 function leafCardTexture() {
@@ -1164,6 +1199,8 @@ export function buildWorld(scene, tier, kit = null) {
     // Charcos de luz y estelas de reflejo: los del camino van con el suelo exterior, los del salón quedan siempre.
     groundRoot.add(floorGlowMesh(lampSpots.slice(0, PATH_LAMPS).map(([x, z]) => [x, z, 3.27, false])));
     scene.add(floorGlowMesh(lampSpots.slice(PATH_LAMPS).map(([x, z]) => [x, z, 3.27, true]), 0.19));
+    for (const [x, z] of lampSpots.slice(PATH_LAMPS)) scene.add(lampBeam(x, z, 0.16));
+    for (const [x, z] of lampSpots.slice(0, PATH_LAMPS)) groundRoot.add(lampBeam(x, z, 0));
   }
   if (!lampKitMat) {
     groundRoot.add(new THREE.Mesh(mergeGeometries(lampParts.map((g) => g.toNonIndexed())), poleMat));

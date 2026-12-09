@@ -181,6 +181,8 @@ Node 22. Sin dependencias de servidor (sólo `three` y `vite`).
     estela hacia la cámara (la imagen espejada del vidrio: llega a D·h/(c+h) del farol); un InstancedMesh aditivo por grupo. **El piso del salón está en
     y=0,16** (no 0): lo que se apoye ahí va más alto. (h) `?perf` en la URL muestra FPS, ms, dibujos, triángulos, shaders y texturas (`perfTick` en `main.js`);
     si Ultra queda 3 ventanas de 2 s por debajo de 36 FPS con la resolución al mínimo, se **ofrece** pasar a Alta (`onUltraOffer`; nunca solo).
+    (i) **Haces de luz de los faroles** (`lampBeam` en `world.js`: cono abierto aditivo, un material compartido) y, en el obituario de escritorio,
+    un desenfoque suave en los bordes (`.obit-blur`, `backdrop-filter` con máscara radial; se apaga en celular).
     (f) Obituario (`styles.css`, al final): viñeta cálida, nombre dorado, años con filetes, barra y flechas de vidrio con borde dorado, vela encendida
     que respira y motas de luz que suben (sólo con mouse: se apagan en celular y con `prefers-reduced-motion`).
     **`applySurfaces` tiene que copiar `emissiveMap`** al pasar de Lambert a Standard: sin eso el emisivo blanco de
