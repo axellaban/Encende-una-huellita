@@ -87,28 +87,30 @@ function serapeTexture(hue, outfit = 0) {
 let ultraChars = false;
 let charKit = null; // piezas horneadas en Blender (pierna, zapato, manito) con la oclusión en el color de los vértices
 let torsoHD = null;
+let armHD = null;
+// El sarape se pinta como en el cilindro de antes: u = ángulo desde el frente (+z), v = altura entre y0 y y0+len. Sin índice,
+// para arreglar a mano el triángulo que cruza la costura (si no, la textura se estira en una tira).
+function sarapeUV(src, y0, len) {
+  const g = src.toNonIndexed();
+  const p = g.attributes.position;
+  const uv = new Float32Array(p.count * 2);
+  for (let i = 0; i < p.count; i++) {
+    const a = Math.atan2(p.getX(i), p.getZ(i)) / (Math.PI * 2);
+    uv[i * 2] = a < 0 ? a + 1 : a;
+    uv[i * 2 + 1] = (p.getY(i) - y0) / len;
+  }
+  for (let t = 0; t < p.count; t += 3) {
+    const us = [uv[t * 2], uv[(t + 1) * 2], uv[(t + 2) * 2]];
+    if (Math.max(...us) - Math.min(...us) > 0.5) for (let k = 0; k < 3; k++) if (us[k] < 0.25) uv[(t + k) * 2] += 1;
+  }
+  g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+  return g;
+}
 export function setUltraCharacters(v, kit = null) {
   ultraChars = !!v;
   charKit = v && kit?.char_leg && kit?.char_shoe && kit?.char_hand ? kit : null;
-  torsoHD = null;
-  if (charKit && kit.char_torso) {
-    // El sarape se pinta como en el cilindro de antes: u = ángulo desde el frente (+z), v = altura. Sin índice, para
-    // arreglar a mano el triángulo que cruza la costura (si no, la textura se estira en una tira).
-    const g = kit.char_torso.toNonIndexed();
-    const p = g.attributes.position;
-    const uv = new Float32Array(p.count * 2);
-    for (let i = 0; i < p.count; i++) {
-      const a = Math.atan2(p.getX(i), p.getZ(i)) / (Math.PI * 2);
-      uv[i * 2] = a < 0 ? a + 1 : a;
-      uv[i * 2 + 1] = (p.getY(i) + 0.24) / 0.48;
-    }
-    for (let t = 0; t < p.count; t += 3) {
-      const us = [uv[t * 2], uv[(t + 1) * 2], uv[(t + 2) * 2]];
-      if (Math.max(...us) - Math.min(...us) > 0.5) for (let k = 0; k < 3; k++) if (us[k] < 0.25) uv[(t + k) * 2] += 1;
-    }
-    g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
-    torsoHD = g;
-  }
+  torsoHD = charKit && kit.char_torso ? sarapeUV(kit.char_torso, -0.24, 0.48) : null;
+  armHD = charKit && kit.char_arm ? sarapeUV(kit.char_arm, -0.34, 0.36) : null;
 }
 const M = (p) => (ultraChars
   ? new THREE.MeshStandardMaterial({ roughness: 0.74, metalness: 0, envMapIntensity: 0.6, ...p })
@@ -209,11 +211,18 @@ export function createCharacter({ hue = 30, hat = null, light = false } = {}) {
   const tor = new THREE.Mesh(torsoHD || G.torso, torsoMat);
   tor.position.y = 0.23;
   torso.add(tor);
+  let armMat = clothes;
+  if (armHD) {
+    armMat = clothes.clone();
+    armMat.vertexColors = true;
+    armMat.onBeforeCompile = clothes.onBeforeCompile;
+    armMat.customProgramCacheKey = () => 'char-clothes-rim-u2';
+  }
   const arms = [-1, 1].map((sd) => {
     const arm = new THREE.Group();
     arm.position.set(sd * 0.22, 0.42, 0);
     arm.rotation.z = sd * 0.12;
-    arm.add(new THREE.Mesh(G.arm, clothes), new THREE.Mesh(G.hand, handSkin));
+    arm.add(new THREE.Mesh(armHD || G.arm, armMat), new THREE.Mesh(G.hand, handSkin));
     torso.add(arm);
     return arm;
   });

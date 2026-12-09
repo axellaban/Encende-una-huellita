@@ -879,7 +879,15 @@ def build_char_torso():
     return lathe(prof, sides=32)
 
 
+def build_char_arm():
+    """Brazo del personaje (character.js, `G.arm`): manga con hombro redondo y un puño un poco más ancho; baja de y=+0,012 a -0,34
+    (la manito se encaja abajo). La app le calcula el UV como al torso."""
+    prof = [(0.0, -0.335), (0.05, -0.335), (0.058, -0.318), (0.057, -0.29), (0.05, -0.27), (0.049, -0.2), (0.052, -0.1), (0.055, -0.02), (0.05, 0.01), (0.03, 0.02), (0.0, 0.022)]
+    return lathe(prof, sides=18)
+
+
 PIECES = {
+    'char_arm': build_char_arm,
     'char_torso': build_char_torso,
     'char_leg': build_char_leg,
     'char_shoe': build_char_shoe,
