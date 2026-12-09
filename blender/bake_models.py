@@ -709,7 +709,31 @@ def build_planter():
     return m
 
 
+def build_hall_beam():
+    """Viga de la pérgola, de largo 1 en x (la app la estira al largo de cada tramo): viga con filos redondeados, tapa
+    arriba y costilla abajo. Centrada en el origen; en JS la viga mide 0,2 de alto por 0,18 de ancho."""
+    m = Mesh()
+    m.extend(rbox(1.0, 0.2, 0.18, 0.02, step=0.5))
+    m.extend(at(rbox(1.0, 0.04, 0.25, 0.012, step=0.5), 0, 0.12, 0))
+    m.extend(at(rbox(1.0, 0.05, 0.1, 0.012, step=0.5), 0, -0.125, 0))
+    return m
+
+
+def build_hall_pole():
+    """Mástil central del salón (POLE_H = 11.5): fuste torneado con anillos y un pie. Apoyado en y=0."""
+    prof = [(0, 0), (0.2, 0), (0.2, 0.06), (0.16, 0.1), (0.16, 0.2), (0.12, 0.26), (0.1, 0.32), (0.1, 1.0)]
+    y = 1.0
+    while y < 11.0:
+        r = 0.1 - 0.03 * (y / 11.5)
+        prof += [(r, y - 0.02), (r + 0.025, y), (r + 0.025, y + 0.05), (r, y + 0.07)]
+        y += 1.8
+    prof += [(0.07, 11.2), (0.1, 11.25), (0.11, 11.32), (0.08, 11.4), (0.05, 11.5), (0, 11.5)]
+    return lathe(prof, sides=16)
+
+
 PIECES = {
+    'hall_beam': build_hall_beam,
+    'hall_pole': build_hall_pole,
     'planter': build_planter,
     'hall_post': build_hall_post,
     'vitrine': build_vitrine,

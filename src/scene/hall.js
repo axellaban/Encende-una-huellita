@@ -1341,15 +1341,34 @@ export function buildHall(scene, colliders, tier, kit = null) {
     for (let i = 0; i < posts.length; i++) {
       const a = posts[i];
       const b = posts[(i + 1) % posts.length];
-      const g = new THREE.BoxGeometry(a.distanceTo(b) + 0.2, 0.2, 0.18);
+      const len = a.distanceTo(b) + 0.2;
+      if (postHD && kit.hall_beam) {
+        // La viga horneada mide 1: se estira y su textura de pintura se repite el mismo largo para no deformarse.
+        const tex = postHD[0].map.clone();
+        tex.repeat.set(len, 1);
+        tex.needsUpdate = true;
+        const hd = new THREE.Mesh(kit.hall_beam, Object.assign(postHD[0].clone(), { map: tex }));
+        hd.scale.x = len;
+        hd.rotation.y = -Math.atan2(b.z - a.z, b.x - a.x);
+        hd.position.set((a.x + b.x) / 2, POST_H, (a.z + b.z) / 2);
+        scene.add(hd);
+        continue;
+      }
+      const g = new THREE.BoxGeometry(len, 0.2, 0.18);
       g.rotateY(-Math.atan2(b.z - a.z, b.x - a.x));
       g.translate((a.x + b.x) / 2, POST_H, (a.z + b.z) / 2);
       parts.push(g.toNonIndexed());
     }
-    const pole = new THREE.CylinderGeometry(0.07, 0.1, POLE_H, 10);
-    pole.translate(HALL_CENTER.x, POLE_H / 2, HALL_CENTER.z);
-    parts.push(pole.toNonIndexed());
-    scene.add(new THREE.Mesh(mergeGeometries(parts), postMat));
+    if (postHD && kit.hall_pole) {
+      const hd = new THREE.Mesh(kit.hall_pole, postHD[0]);
+      hd.position.set(HALL_CENTER.x, 0, HALL_CENTER.z);
+      scene.add(hd);
+    } else {
+      const pole = new THREE.CylinderGeometry(0.07, 0.1, POLE_H, 10);
+      pole.translate(HALL_CENTER.x, POLE_H / 2, HALL_CENTER.z);
+      parts.push(pole.toNonIndexed());
+    }
+    if (parts.length) scene.add(new THREE.Mesh(mergeGeometries(parts), postMat));
 
     // Cartel de bienvenida colgado en la entrada.
     const a = onRing(-17, ROOM_R - 0.38);

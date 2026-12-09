@@ -189,6 +189,7 @@ compu, modo demo y sin WebGL pasaron antes del ascensor, y SE también con el as
 - **Vitrinas y sillones del salón en HD (9/12/2026), hecho** (vitrina ~2.400 triángulos, sillón ~7.200).
 - **Pilares de la pérgola en HD (9/12/2026), hecho** (~900 triángulos cada uno, ~30 pilares).
 - **Cantero central de la plazoleta en HD (9/12/2026), hecho** (`planter`, ~3.500 triángulos: zócalo con 16 tableros + moldura).
+- **Vigas y mástil de la pérgola en HD (9/12/2026), hecho** (~900 triángulos por viga, ~1.200 el mástil).
 - Siguiente: resto de los modelos con el mismo kit (fuente de los pisos altos, caballete, muro exterior, macetas, vigas).
 - Ojo con el recorrido (`scripts/recorrido.mjs`): no cubre Ultra; correrlo con `huellita.quality=ultra`.
 
