@@ -514,7 +514,14 @@ export function buildWorld(scene, tier, kit = null) {
       new THREE.MeshLambertMaterial({ color: '#3b281e' }),
     );
     soil.position.set(PLAZA.x, 0.15, PLAZA.z);
-    groundRoot.add(curbBase, curbTop, soil);
+    if (kit?.planter) {
+      // Nivel Ultra: zócalo con tableros y moldura de piedra horneados (grupo 0 = zócalo, grupo 1 = moldura clara).
+      const hd = new THREE.Mesh(kit.planter, [curbBase.material, curbTop.material].map((m) => Object.assign(m.clone(), { vertexColors: true })));
+      hd.position.set(PLAZA.x, 0, PLAZA.z);
+      groundRoot.add(hd, soil);
+    } else {
+      groundRoot.add(curbBase, curbTop, soil);
+    }
     colliders.circles.push({ x: PLAZA.x, z: PLAZA.z, r: PLAZA.bedR + 0.24, ground: true });
     const nFl = 110;
     const pFlowers = new THREE.InstancedMesh(marigoldGeometry(0.085, '#ffffff', r), marigoldMaterial(), nFl);

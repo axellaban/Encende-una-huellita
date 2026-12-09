@@ -690,7 +690,27 @@ def build_hall_post():
     return m
 
 
+def build_planter():
+    """Cantero redondo de la plazoleta (world.js, PLAZA.bedR = 2.05): zócalo de piedra con tableros en relieve y, aparte
+    (`split`), la moldura clara de arriba con su filete. Centrado en el origen, apoyado en y=0; la tierra la pone la app."""
+    bed = 2.05
+    m = Mesh()
+    m.extend(lathe([(bed + 0.22, 0.0), (bed + 0.22, 0.03), (bed + 0.19, 0.06), (bed + 0.17, 0.17), (bed + 0.2, 0.19), (bed + 0.2, 0.215), (bed - 0.1, 0.22)], sides=64))
+    for k in range(16):
+        a = (k + 0.5) / 16 * 2 * math.pi
+        panel = move(rbox(0.52, 0.11, 0.05, 0.012, step=0.6), (0, 0.105, 0.0))
+        panel = move(panel, (0, 0, bed + 0.2))
+        m.extend(move(rot_y(panel, math.pi / 2 - a), (0, 0, 0)))
+    m.split = len(m.f)
+    ring = [(math.cos(a) * (bed + 0.06), 0.26, math.sin(a) * (bed + 0.06)) for a in np.linspace(0, 2 * math.pi, 72, endpoint=False)]
+    m.extend(tube(ring, 0.12, sides=10, closed=True))
+    fil = [(math.cos(a) * (bed + 0.17), 0.18, math.sin(a) * (bed + 0.17)) for a in np.linspace(0, 2 * math.pi, 72, endpoint=False)]
+    m.extend(tube(fil, 0.028, sides=6, closed=True))
+    return m
+
+
 PIECES = {
+    'planter': build_planter,
     'hall_post': build_hall_post,
     'vitrine': build_vitrine,
     'sofa': build_sofa,
