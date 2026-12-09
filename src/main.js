@@ -574,7 +574,7 @@ async function buildScene() {
       if (loaded) {
         ultra = { mod, ...loaded };
         setUltraFlowers(true);
-        setUltraCharacters(true);
+        setUltraCharacters(true, loaded.kit);
         setUltraPets(true);
       }
     } catch { /* sin paquete: queda como "Alta" */ }

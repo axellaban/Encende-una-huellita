@@ -85,15 +85,17 @@ function serapeTexture(hue, outfit = 0) {
 // Ultra: siluetas más suaves (más segmentos) y materiales físicos: con el cielo horneado de Ultra la piel,
 // el sarape y los zapatos reciben reflejos y luz ambiente de verdad. Hay que prenderlo antes del primer personaje.
 let ultraChars = false;
-export function setUltraCharacters(v) { ultraChars = !!v; }
+let charKit = null; // piezas horneadas en Blender (pierna, zapato, manito) con la oclusión en el color de los vértices
+export function setUltraCharacters(v, kit = null) { ultraChars = !!v; charKit = v && kit?.char_leg && kit?.char_shoe && kit?.char_hand ? kit : null; }
 const M = (p) => (ultraChars
-  ? new THREE.MeshStandardMaterial({ roughness: 0.74, metalness: 0, envMapIntensity: 0.85, ...p })
+  ? new THREE.MeshStandardMaterial({ roughness: 0.74, metalness: 0, envMapIntensity: 0.6, ...p })
   : new THREE.MeshLambertMaterial(p));
 const SEG = (n) => (ultraChars ? Math.round(n * 1.9) : n);
 
 const shared = {};
 function sharedGeo() {
   if (shared.leg) return shared;
+  shared.hd = !!charKit;
   shared.leg = new THREE.CapsuleGeometry(0.065, 0.26, SEG(4), SEG(8)).translate(0, -0.18, 0);
   shared.shoe = new THREE.SphereGeometry(0.075, SEG(10), SEG(8)).scale(1, 0.55, 1.5).translate(0, -0.36, 0.035);
   shared.torso = new THREE.CylinderGeometry(0.19, 0.27, 0.48, SEG(16), 1);
@@ -102,6 +104,7 @@ function sharedGeo() {
   shared.head = new THREE.SphereGeometry(0.235, SEG(24), SEG(18));
   shared.face = new THREE.SphereGeometry(0.237, SEG(24), SEG(16), Math.PI / 2 - 1.15, 2.3, 0.62, 1.42);
   shared.neck = new THREE.CylinderGeometry(0.07, 0.08, 0.08, 10);
+  if (charKit) { shared.leg = charKit.char_leg; shared.shoe = charKit.char_shoe; shared.hand = charKit.char_hand; }
   // Pelo: todo menos la cara pintada (atrás, arriba y una línea en la frente).
   shared.hairBack = new THREE.SphereGeometry(0.246, SEG(24), SEG(16), Math.PI / 2 + 1.12, Math.PI * 2 - 2.24, 0, 2.15);
   shared.hairTop = new THREE.SphereGeometry(0.246, SEG(24), SEG(8), Math.PI / 2 - 1.2, 2.4, 0, 0.66);
@@ -152,7 +155,10 @@ export function createCharacter({ hue = 30, hat = null, light = false } = {}) {
   };
   clothes.customProgramCacheKey = () => (ultraChars ? 'char-clothes-rim-u1' : 'char-clothes-rim-1');
   const pants = M({ color: new THREE.Color().setHSL(((baseHue + 200) % 360) / 360, 0.25, 0.22), emissive: '#140c18' });
+  const handSkin = G.hd ? Object.assign(skin.clone(), { vertexColors: true }) : skin;
+  if (G.hd) { pants.vertexColors = true; }
   const shoeMat = M({ color: '#5a3522', emissive: '#1a0d08' });
+  if (G.hd) shoeMat.vertexColors = true;
   const g = new THREE.Group();
   const body = new THREE.Group(); // todo lo que se mueve con el paso
   g.add(body);
@@ -177,7 +183,7 @@ export function createCharacter({ hue = 30, hat = null, light = false } = {}) {
     const arm = new THREE.Group();
     arm.position.set(sd * 0.22, 0.42, 0);
     arm.rotation.z = sd * 0.12;
-    arm.add(new THREE.Mesh(G.arm, clothes), new THREE.Mesh(G.hand, skin));
+    arm.add(new THREE.Mesh(G.arm, clothes), new THREE.Mesh(G.hand, handSkin));
     torso.add(arm);
     return arm;
   });

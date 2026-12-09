@@ -183,6 +183,9 @@ Node 22. Sin dependencias de servidor (sólo `three` y `vite`).
     si Ultra queda 3 ventanas de 2 s por debajo de 36 FPS con la resolución al mínimo, se **ofrece** pasar a Alta (`onUltraOffer`; nunca solo).
     (i) **Haces de luz de los faroles** (`lampBeam` en `world.js`: cono abierto aditivo, un material compartido) y, en el obituario de escritorio,
     un desenfoque suave en los bordes (`.obit-blur`, `backdrop-filter` con máscara radial; se apaga en celular).
+    (k) Personajes con piezas horneadas (`kit.char_leg`, `char_shoe`, `char_hand`: pantalón con dobladillo, zapato con suela y puntera, manito con pulgar;
+    `setUltraCharacters(true, kit)`): sus materiales (pantalón, zapato y una copia de la piel para las manos) llevan `vertexColors`; la piel de la cabeza
+    **no** (la comparten con el cuello y no tiene color de vértices). Torso y brazos siguen siendo cilindros/cápsulas porque llevan la textura del sarape.
     (j) **Presupuesto de triángulos** (medido con `?perf`, contando todos los pases): Ultra pasó de ~4,4M a ~2,2M en el salón (Alta: ~1,7M). Pasto de 5 filas
     y 24.000 matas, cempasúchil de 4 vueltas, y el pase de sombras de contacto (`ao.js`) deja afuera toda malla instanciada de 250+ copias (pasto, flores,
     hojitas). Si sumás algo instanciado grande, medilo así. Papel picado con fibra y trasluz (`picadoMaterial`, bajo `setUltraFlowers`).

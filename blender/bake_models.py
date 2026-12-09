@@ -845,7 +845,36 @@ def build_candle_glass():
     return Mesh().add(P.reshape(-1, 3), quads_to_tris(q))
 
 
+def build_char_leg():
+    """Pierna del personaje (character.js, `G.leg`): pantalón que se afina hacia la rodilla y termina en un dobladillo; el eje de
+    la cadera está en y=0 y baja hasta -0,372. Sin UV: lleva el color del material."""
+    prof = [(0.0, -0.372), (0.068, -0.372), (0.074, -0.36), (0.077, -0.335), (0.068, -0.31), (0.065, -0.22), (0.068, -0.12), (0.067, -0.02), (0.06, 0.014), (0.0, 0.014)]
+    return lathe(prof, sides=20)
+
+
+def build_char_shoe():
+    """Zapato del personaje (character.js, `G.shoe`): cuerpo redondeado, suela más ancha y puntera, punta hacia +z. Centrado
+    cerca de (0, -0,36, 0,035) como el original."""
+    m = Mesh()
+    m.extend(at(rbox(0.13, 0.07, 0.21, 0.03, step=0.5), 0.0, -0.352, 0.035))
+    m.extend(at(rbox(0.14, 0.024, 0.228, 0.011, step=0.5), 0.0, -0.389, 0.036))
+    m.extend(at(rbox(0.12, 0.05, 0.07, 0.022, step=0.5), 0.0, -0.345, 0.115))
+    return m
+
+
+def build_char_hand():
+    """Manito del personaje (character.js, `G.hand`): palma redonda y un pulgarcito hacia adelante; centrada en y=-0,35."""
+    m = Mesh()
+    prof = [(0.0, -0.41), (0.036, -0.406), (0.056, -0.385), (0.06, -0.35), (0.052, -0.316), (0.03, -0.298), (0.0, -0.296)]
+    m.extend(lathe(prof, sides=18))
+    m.extend(sphere((0.0, -0.345, 0.052), (0.021, 0.021, 0.03), nu=10, nv=7))
+    return m
+
+
 PIECES = {
+    'char_leg': build_char_leg,
+    'char_shoe': build_char_shoe,
+    'char_hand': build_char_hand,
     'candle_glass': build_candle_glass,
     'batten': build_batten,
     'plinth': build_plinth,
