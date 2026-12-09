@@ -123,7 +123,7 @@ export function saveQuality(v) {
 
 // Ocho segundos de estabilización y tres ventanas consecutivas por debajo de 24 FPS.
 // Sólo después de agotar el ajuste de resolución. Ahorro siempre necesita una elección de la persona.
-export function createQualityMonitor({ automatic = true, tier = 'high', onMedium, onLowOffer } = {}) {
+export function createQualityMonitor({ automatic = true, tier = 'high', onMedium, onLowOffer, onUltraOffer } = {}) {
   let activeTier = tier;
   let warmup = 0;
   let elapsed = 0;
@@ -143,6 +143,15 @@ export function createQualityMonitor({ automatic = true, tier = 'high', onMedium
       if (elapsed < 2) return;
       const fps = frames / elapsed;
       elapsed = frames = 0;
+      // Ultra pide más: si con la resolución al mínimo no llega a 36 FPS, se ofrece Alta (una vez, nunca solo).
+      if (activeTier === 'ultra') {
+        slow = atMinimum && fps < 36 ? slow + 1 : 0;
+        if (slow < 3) return;
+        reset();
+        activeTier = 'high';
+        onUltraOffer?.();
+        return;
+      }
       slow = atMinimum && fps < 24 ? slow + 1 : 0;
       if (slow < 3) return;
       reset();

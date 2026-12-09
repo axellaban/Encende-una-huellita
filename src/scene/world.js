@@ -232,6 +232,68 @@ function pondUltraMaterial() {
   });
 }
 
+// Ultra: luz que rebota y reflejo de los faroles sobre el piso. Por cada farol, un charco cálido de luz y una estela
+// alargada hacia la cámara (la imagen espejada del vidrio luminoso: llega hasta D·h/(c+h) del farol, con c la altura de la cámara).
+// Todo en un solo InstancedMesh aditivo; `items`: [[x, z, altura, conEstela]].
+function floorGlowMesh(items, y = 0.035) {
+  const geo = new THREE.InstancedBufferGeometry().copy(new THREE.PlaneGeometry(1, 1));
+  const data = new Float32Array(items.length * 2 * 4);
+  items.forEach(([x, z, h, streak], i) => {
+    data.set([x, z, h, 0], i * 8);
+    data.set([x, z, h, streak ? 1 : -1], i * 8 + 4);
+  });
+  geo.setAttribute('iData', new THREE.InstancedBufferAttribute(data, 4));
+  geo.instanceCount = items.length * 2;
+  const mat = new THREE.ShaderMaterial({
+    uniforms: { uTime, uY: { value: y } },
+    transparent: true,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+    polygonOffset: true,
+    polygonOffsetFactor: -2,
+    polygonOffsetUnits: -2,
+    vertexShader: `uniform float uY; attribute vec4 iData; varying vec2 vU; varying float vK; varying vec2 vW;
+      void main(){
+        vK = iData.w;
+        vU = position.xy;
+        vec2 e = iData.xy;
+        vec2 p;
+        if (vK < -0.5) { p = e; } // sin estela: se descarta
+        else if (vK < 0.5) { p = e + position.xy * 6.0; }
+        else {
+          vec2 d = cameraPosition.xz - e;
+          float dl = max(length(d), 0.001);
+          vec2 dir = d / dl;
+          vec2 perp = vec2(-dir.y, dir.x);
+          float len = dl * (iData.z - uY) / (max(cameraPosition.y - uY, 0.3) + iData.z - uY);
+          p = e + dir * (position.y + 0.5) * len + perp * position.x * 0.9;
+        }
+        vW = p;
+        gl_Position = projectionMatrix * viewMatrix * vec4(p.x, uY, p.y, 1.0);
+        if (vK < -0.5) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+      }`,
+    fragmentShader: `uniform float uTime; varying vec2 vU; varying float vK; varying vec2 vW;
+      void main(){
+        if (vK < 0.5) {
+          float r = length(vU) * 2.0;
+          float a = pow(clamp(1.0 - r, 0.0, 1.0), 2.2) * 0.2;
+          gl_FragColor = vec4(vec3(1.0, 0.56, 0.22) * a * 1.6, 1.0);
+        } else {
+          float t = vU.y + 0.5;
+          float across = exp(-vU.x * vU.x * 22.0);
+          float along = pow(clamp(1.0 - t, 0.0, 1.0), 1.4) * smoothstep(0.0, 0.04, t);
+          float wob = 0.78 + 0.22 * sin(vW.x * 38.0 + uTime * 0.8) * sin(vW.y * 3.0);
+          float a = across * along * wob * 0.85;
+          gl_FragColor = vec4(vec3(1.0, 0.62, 0.26) * a * 1.5, 1.0);
+        }
+      }`,
+  });
+  const mesh = new THREE.Mesh(geo, mat);
+  mesh.frustumCulled = false;
+  mesh.renderOrder = 2;
+  return mesh;
+}
+
 // Ultra: la copa deja de ser sólo matas lisas; alrededor de cada una se reparten hojitas (tarjetas con recorte) que
 // forman el borde irregular y se agitan con las ráfagas. `blobs`: [{ blob: geometría de la mata ya en su lugar, col }].
 function leafCardTexture() {
@@ -1098,6 +1160,11 @@ export function buildWorld(scene, tier, kit = null) {
       into.add(l);
     }
   });
+  if (tier.ultra) {
+    // Charcos de luz y estelas de reflejo: los del camino van con el suelo exterior, los del salón quedan siempre.
+    groundRoot.add(floorGlowMesh(lampSpots.slice(0, PATH_LAMPS).map(([x, z]) => [x, z, 3.27, false])));
+    scene.add(floorGlowMesh(lampSpots.slice(PATH_LAMPS).map(([x, z]) => [x, z, 3.27, true]), 0.19));
+  }
   if (!lampKitMat) {
     groundRoot.add(new THREE.Mesh(mergeGeometries(lampParts.map((g) => g.toNonIndexed())), poleMat));
     scene.add(new THREE.Mesh(mergeGeometries(hallLampParts.map((g) => g.toNonIndexed())), poleMat));

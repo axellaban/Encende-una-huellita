@@ -226,7 +226,11 @@ let graphicsTimer = null;
 let skipPerformanceFrame = false;
 const qualityMonitor = createQualityMonitor({
   automatic: savedQuality() === 'auto',
-  tier: tierName === 'ultra' ? 'high' : tierName, // Ultra baja igual que Alta
+  tier: tierName, // Ultra primero ofrece Alta; después baja igual que ella
+  onUltraOffer: () => toast('Tu equipo va justo para Ultra. Con Alta se mueve más fluido.', {
+    label: 'Pasar a Alta',
+    fn: () => { saveQuality('high'); location.reload(); },
+  }),
   onMedium: () => {
     activeTierName = 'mid';
     world.setQuality(TIERS.mid);
@@ -266,6 +270,7 @@ function showEntryReady() {
 }
 
 function setupRenderer() {
+  if (perfOn) renderer.info.autoReset = false;
   renderer.setSize(innerWidth, innerHeight);
   lastW = innerWidth;
   lastH = innerHeight;
@@ -423,7 +428,28 @@ addEventListener('resize', () => {
 });
 // Lo que haya que cambiar de tamaño o resolución, al principio del cuadro (antes de dibujar).
 let pendingRatio = null;
+// ?perf: contador de rendimiento (FPS, tiempo por cuadro, llamadas de dibujo, triángulos) para medir en una placa real.
+const perfOn = new URLSearchParams(location.search).has('perf');
+let perfEl = null;
+let perfAcc = { t: 0, n: 0, worst: 0 };
+function perfTick(dt) {
+  if (!perfEl) {
+    perfEl = document.createElement('pre');
+    perfEl.style.cssText = 'position:fixed;left:8px;bottom:8px;z-index:99;margin:0;padding:6px 9px;font:11px/1.35 ui-monospace,monospace;color:#bfffd0;background:rgba(0,0,0,.62);border-radius:8px;pointer-events:none;white-space:pre';
+    document.body.append(perfEl);
+  }
+  perfAcc.t += dt;
+  perfAcc.n++;
+  perfAcc.worst = Math.max(perfAcc.worst, dt);
+  if (perfAcc.t < 0.5) return;
+  const i = renderer.info;
+  perfEl.textContent = `${(perfAcc.n / perfAcc.t).toFixed(0)} FPS · ${(perfAcc.t / perfAcc.n * 1000).toFixed(1)} ms (peor ${(perfAcc.worst * 1000).toFixed(0)})\n`
+    + `${activeTierName} · ratio ${renderer.getPixelRatio().toFixed(2)} · ${i.render.calls} dibujos · ${(i.render.triangles / 1000).toFixed(0)}k tri\n`
+    + `${i.programs?.length ?? 0} shaders · ${i.memory.textures} texturas · ${i.memory.geometries} geometrías`;
+  perfAcc = { t: 0, n: 0, worst: 0 };
+}
 function frameStart() {
+  if (perfOn) renderer.info.reset();
   if (sizeDirty) { sizeDirty = false; resize(); }
   if (pendingRatio !== null) {
     const r = pendingRatio;
@@ -812,6 +838,7 @@ async function buildScene() {
     adaptive.tick(frameDt, { active: !skipPerformanceFrame && !document.hidden && frameDt < 0.5 });
     skipPerformanceFrame = false;
     qualityMonitor.tick(frameDt, { active: measuring, atMinimum: adaptive.atMinimum });
+    if (perfOn) perfTick(frameDt);
   });
 }
 

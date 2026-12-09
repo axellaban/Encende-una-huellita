@@ -157,3 +157,20 @@ test('si la pestaña se cae, la próxima carga baja un escalón y el teléfono l
     }
   }
 });
+
+test('Ultra que no llega a 36 FPS ofrece Alta una sola vez y después se comporta como Alta', () => {
+  let offers = 0;
+  let mids = 0;
+  const monitor = createQualityMonitor({ tier: 'ultra', onUltraOffer: () => offers++, onMedium: () => mids++ });
+  run(monitor, 60, 60, { atMinimum: true });
+  assert.equal(offers, 0, 'fluido: no ofrece nada');
+  run(monitor, 60, 30, { atMinimum: false });
+  assert.equal(offers, 0, 'si la resolución aún puede bajar, no ofrece');
+  run(monitor, 40, 30, { atMinimum: true });
+  assert.equal(offers, 1);
+  run(monitor, 40, 30, { atMinimum: true });
+  assert.equal(offers, 1, 'una sola vez');
+  assert.equal(mids, 0, 'a 30 FPS Alta no baja a Media');
+  run(monitor, 40, 15, { atMinimum: true });
+  assert.equal(mids, 1);
+});
