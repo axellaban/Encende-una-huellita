@@ -187,6 +187,10 @@ Node 22. Sin dependencias de servidor (sólo `three` y `vite`).
     `setUltraCharacters(true, kit)`): sus materiales (pantalón, zapato y una copia de la piel para las manos) llevan `vertexColors`; la piel de la cabeza
     **no** (la comparten con el cuello y no tiene color de vértices). Torso y brazos llevan cada uno una copia de `clothes` con `vertexColors` (el original, sin color de vértices, queda para Alta).
     (l) Calaveritas de azúcar (glaseado Standard con reflejos) y pan de muerto (más segmentos, Standard mate) bajo `setUltraFlowers`.
+    (n) **Pelo de los espíritus en capas** (`petRig.js`, sólo Ultra): cada mascota suma 3 `SkinnedMesh` con la misma geometría y el mismo esqueleto
+    (`spiritMaterial(rim, k, uniformsCompartidos, largo)`): el vértice se infla a lo largo de la normal (`uShell`) y el fragmento descarta hebras por
+    celda (hash de `vSpiritPos`), cada capa con menos hebras; el aro de luz va al 30 % en las capas. Cuestan ~54k triángulos por mascota, así que
+    `setFur(on)` las apaga a más de 15 m de la cámara (`FUR2` en `spirits.js`). Si tocás `createPet`, acordate de `shells` en `setOpacity`/`dispose`.
     (m) Rebote cálido aproximado: en Ultra el color de abajo de la luz hemisférica (`hemi` en `world.js`) es madera (`#523119`) en vez de marrón apagado; da calidez a los vientres de vigas, mesas y flores. No es luz horneada: eso sigue pendiente.
     (j) **Presupuesto de triángulos** (medido con `?perf`, contando todos los pases): Ultra pasó de ~4,4M a ~2,2M en el salón (Alta: ~1,7M). Pasto de 5 filas
     y 24.000 matas, cempasúchil de 4 vueltas, y el pase de sombras de contacto (`ao.js`) deja afuera toda malla instanciada de 250+ copias (pasto, flores,

@@ -350,6 +350,7 @@ export function createSpirits(scene, { blocked, tier }) {
   })();
   // LOD: los que están lejos de la cámara se animan menos seguido (en el celular cada hueso cuenta).
   const FAR2 = 38 * 38;
+  const FUR2 = 15 * 15; // capas de pelo (Ultra) sólo hasta acá
 
   const meadowPoint = (rad = MEADOW_R - 1) => {
     const a = R() * TAU;
@@ -1574,6 +1575,7 @@ export function createSpirits(scene, { blocked, tier }) {
         // Lejos de la cámara (y sin ser tu mascota), la animación se calcula unas 8 veces por segundo.
         a.d.animAcc = (a.d.animAcc || 0) + dt;
         const far = a.role === 'pack' && a.pos.distanceToSquared(camPos) > FAR2;
+        a.pet.setFur(a.pos.distanceToSquared(camPos) < FUR2);
         if (!far || a.d.animAcc > 0.12) {
           animate(a, Math.min(a.d.animAcc, 0.15));
           a.d.animAcc = 0;

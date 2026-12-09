@@ -69,12 +69,12 @@ const TAU = Math.PI * 2;
 let ultraPets = false;
 export function setUltraPets(v) { ultraPets = !!v; }
 
-function spiritMaterial(rim) {
+function spiritMaterial(rim, shell = 0, shared = null, shellLen = 0) {
   const mat = ultraPets
     ? new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.7, metalness: 0, envMapIntensity: 0.9 })
     : new THREE.MeshLambertMaterial({ vertexColors: true });
   const furHD = ultraPets ? '1.0' : '0.0';
-  const u = { uRim: { value: new THREE.Color(rim) }, uPulse: { value: 0 }, uInner: { value: 0.26 }, uTime };
+  const u = shared ?? { uRim: { value: new THREE.Color(rim) }, uPulse: { value: 0 }, uInner: { value: 0.26 }, uTime };
   mat.userData.u = u;
   mat.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, u);
@@ -82,6 +82,11 @@ function spiritMaterial(rim) {
       '#include <color_vertex>',
       '#include <color_vertex>\n  vGlow = aGlow;\n  vSpiritPos = position;',
     );
+    if (shell > 0) {
+      // Capa de pelo: la malla se infla a lo largo de la normal y se descartan las hebras que no llegan hasta acá.
+      sh.uniforms.uShell = { value: shell * shellLen };
+      sh.vertexShader = `uniform float uShell;\n${sh.vertexShader}`.replace('#include <skinning_vertex>', '#include <skinning_vertex>\n  transformed += normalize(objectNormal) * uShell;');
+    }
     sh.fragmentShader = `uniform vec3 uRim; uniform float uPulse; uniform float uInner; uniform float uTime; varying float vGlow; varying vec3 vSpiritPos;\n${sh.fragmentShader}`.replace(
       '#include <emissivemap_fragment>',
       `#include <emissivemap_fragment>
@@ -100,10 +105,19 @@ function spiritMaterial(rim) {
        }
        float starMote = smoothstep(0.84, 0.99, sin(vSpiritPos.x * 26.0 + uTime * 2.1) * cos(vSpiritPos.y * 28.0 - uTime * 1.7) * sin(vSpiritPos.z * 24.0 + uTime * 1.5));
        totalEmissiveRadiance += diffuseColor.rgb * (uInner + vGlow + sheen + furStrand)
-         + uRim * (fres * (0.92 + uPulse) + rimHalo * 0.45 + starMote * 0.42);`,
+         + uRim * (fres * (0.92 + uPulse) + rimHalo * 0.45 + starMote * 0.42) * ${shell > 0 ? '0.3' : '1.0'};`,
     );
+    if (shell > 0) {
+      // Cada capa conserva menos hebras que la anterior (se afinan hacia la punta) y la punta es un poco más clara.
+      const cut = (0.18 + shell * 0.2).toFixed(2);
+      sh.fragmentShader = sh.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
+        vec3 fid = floor(vSpiritPos * 150.0);
+        float fh = fract(sin(dot(fid, vec3(12.9898, 78.233, 37.719))) * 43758.5453);
+        if (fh < ${cut}) discard;
+        diffuseColor.rgb *= ${(1 + shell * 0.07).toFixed(2)};`);
+    }
   };
-  mat.customProgramCacheKey = () => (ultraPets ? 'spirit-pet-u1' : 'spirit-pet-3');
+  mat.customProgramCacheKey = () => (ultraPets ? `spirit-pet-u1-s${shell}` : 'spirit-pet-3');
   return mat;
 }
 
@@ -398,6 +412,21 @@ export function createPet(look) {
 
   const group = new THREE.Group();
   group.add(mesh);
+  // Ultra: tres capas de pelo (la misma malla y el mismo esqueleto, inflada a lo largo de la normal).
+  const shells = [];
+  let furOn = true;
+  let vis = true;
+  if (ultraPets) {
+    for (let k = 1; k <= 3; k++) {
+      const sm = spiritMaterial(look.rim, k, mat.userData.u, 0.011 * s);
+      const sh = new THREE.SkinnedMesh(geo, sm);
+      sh.bind(mesh.skeleton, mesh.bindMatrix);
+      sh.boundingSphere = mesh.boundingSphere;
+      sh.castShadow = false;
+      group.add(sh);
+      shells.push(sh);
+    }
+  }
   // Aura y luz en el piso (en vez de sombra: es un espíritu).
   const rim = new THREE.Color(look.rim);
   const aura = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTexture(), color: rim.clone().multiplyScalar(0.7), blending: THREE.AdditiveBlending, transparent: true, depthWrite: false, opacity: 0.22 }));
@@ -412,7 +441,7 @@ export function createPet(look) {
   group.add(aura, pool, hit);
 
   const pet = {
-    look, group, mesh, hit, aura, pool, s, H,
+    look, group, mesh, hit, aura, pool, s, H, shells,
     bones: { root, hips, chest, neck, head, eyes, earL, earR, tongue, tail, legs },
     // Dónde se engancha la correa (el collar), en coordenadas del mundo.
     collarWorld(v = new THREE.Vector3()) { return neck.localToWorld(v.set(0, 0.0, 0.09 * s)); },
@@ -420,16 +449,25 @@ export function createPet(look) {
     mouthWorld(v = new THREE.Vector3()) { return head.localToWorld(v.set(0, -0.06 * s, (headR + (cat ? 0.05 : 0.1 * look.snout + 0.04)) * s)); },
     headWorld(v = new THREE.Vector3()) { return head.getWorldPosition(v); },
     pawWorld(i, v = new THREE.Vector3()) { return legs[i].paw.getWorldPosition(v); },
+    // Las capas de pelo (Ultra) sólo se dibujan cerca de la cámara: cada una repite toda la malla.
+    setFur(on) {
+      if (on === furOn) return;
+      furOn = on;
+      for (const sh of shells) sh.visible = vis && furOn;
+    },
     setOpacity(o) {
       mesh.visible = o > 0.02;
       mat.transparent = o < 0.99;
       mat.opacity = o;
+      vis = o > 0.02;
+      for (const sh of shells) { sh.visible = vis && furOn; sh.material.transparent = o < 0.99; sh.material.opacity = o; }
       aura.material.opacity = 0.22 * o;
       pool.material.opacity = o;
     },
     dispose() {
       geo.dispose();
       mat.dispose();
+      for (const sh of shells) sh.material.dispose();
       aura.material.dispose();
       pool.material.dispose();
       pool.geometry.dispose();
