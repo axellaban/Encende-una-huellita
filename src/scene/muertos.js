@@ -500,8 +500,11 @@ export function picadoBanner(a, b, { sag = 0.4, flags = 10, size = 0.42, seed = 
 // Calaverita de azúcar.
 export function sugarSkull(hue = 330, scale = 1) {
   const g = new THREE.Group();
-  const white = new THREE.MeshLambertMaterial({ color: '#fbf3e6', emissive: '#3a2a2a' });
-  const head = new THREE.Mesh(new THREE.SphereGeometry(0.1 * scale, 16, 12), white);
+  // Ultra: glaseado de azúcar (brilla con el cielo) y una silueta más suave.
+  const white = ultraFlowers
+    ? new THREE.MeshStandardMaterial({ color: '#fbf3e6', emissive: '#3a2a2a', roughness: 0.32, metalness: 0, envMapIntensity: 0.9 })
+    : new THREE.MeshLambertMaterial({ color: '#fbf3e6', emissive: '#3a2a2a' });
+  const head = new THREE.Mesh(new THREE.SphereGeometry(0.1 * scale, ultraFlowers ? 40 : 16, ultraFlowers ? 28 : 12), white);
   head.scale.set(1, 0.95, 0.9);
   head.position.y = 0.11 * scale;
   const jaw = new THREE.Mesh(new THREE.BoxGeometry(0.11 * scale, 0.05 * scale, 0.08 * scale), white);
@@ -515,20 +518,21 @@ export function sugarSkull(hue = 330, scale = 1) {
 // Pan de muerto.
 export function panDeMuerto(scale = 1) {
   const g = new THREE.Group();
-  const bread = new THREE.MeshLambertMaterial({ color: '#c47a3a', emissive: '#2a1200' });
-  const sugar = new THREE.MeshLambertMaterial({ color: '#d79b52', emissive: '#2a1200' });
-  const dome = new THREE.Mesh(new THREE.SphereGeometry(0.14 * scale, 18, 10, 0, Math.PI * 2, 0, Math.PI / 2), bread);
+  const M = ultraFlowers ? (p) => new THREE.MeshStandardMaterial({ roughness: 0.62, metalness: 0, envMapIntensity: 0.6, ...p }) : (p) => new THREE.MeshLambertMaterial(p);
+  const bread = M({ color: '#c47a3a', emissive: '#2a1200' });
+  const sugar = M({ color: '#d79b52', emissive: '#2a1200' });
+  const dome = new THREE.Mesh(new THREE.SphereGeometry(0.14 * scale, ultraFlowers ? 48 : 18, ultraFlowers ? 22 : 10, 0, Math.PI * 2, 0, Math.PI / 2), bread);
   dome.scale.y = 0.6;
   g.add(dome);
   for (let i = 0; i < 4; i++) {
-    const bone = new THREE.Mesh(new THREE.CapsuleGeometry(0.018 * scale, 0.2 * scale, 4, 8), sugar);
+    const bone = new THREE.Mesh(new THREE.CapsuleGeometry(0.018 * scale, 0.2 * scale, ultraFlowers ? 8 : 4, ultraFlowers ? 16 : 8), sugar);
     bone.rotation.z = Math.PI / 2;
     bone.rotation.y = (i / 4) * Math.PI;
     bone.position.y = 0.06 * scale;
     bone.rotation.x = 0.35;
     g.add(bone);
   }
-  const knob = new THREE.Mesh(new THREE.SphereGeometry(0.035 * scale, 10, 8), sugar);
+  const knob = new THREE.Mesh(new THREE.SphereGeometry(0.035 * scale, ultraFlowers ? 22 : 10, ultraFlowers ? 16 : 8), sugar);
   knob.position.y = 0.09 * scale;
   g.add(knob);
   return g;
