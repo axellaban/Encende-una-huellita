@@ -435,7 +435,24 @@ def build_bridge_stone():
     return m
 
 
+# ---------- el arco de entrada (river.js, bloque "arco de entrada") ----------
+GATE_PH = 3.6  # alto del pilar: igual que PH en river.js
+
+
+def build_gate_pillar():
+    """Un pilar: primero el fuste (se pinta de rosa en la app), después zócalo, molduras y capitel (piedra). El
+    primer tramo de triángulos es el fuste: `split` se guarda en la cabecera y la app arma dos grupos de materiales."""
+    m = Mesh()
+    m.extend(place(rbox(0.6, GATE_PH, 0.6, 0.03, step=1.2, bottom=False), 0, (0, GATE_PH / 2, 0)))
+    m.split = len(m.f)
+    for (w, h, y, r) in ((0.84, 0.22, 0.11, 0.03), (0.72, 0.14, 0.29, 0.025), (0.68, 0.06, 1.08, 0.015), (0.68, 0.06, GATE_PH - 0.38, 0.015),
+                         (0.8, 0.14, GATE_PH - 0.07, 0.03), (0.7, 0.1, GATE_PH - 0.19, 0.02)):
+        m.extend(place(rbox(w, h, w, r, step=0.5), 0, (0, y, 0)))
+    return m
+
+
 PIECES = {
+    'gate_pillar': build_gate_pillar,
     'bridge_wood': build_bridge_wood,
     'bridge_stone': build_bridge_stone,
     'niche': build_niche,
@@ -492,11 +509,17 @@ def main():
     names = args or list(PIECES)
     # Lo que ya estaba horneado se conserva si sólo se rehacen algunas piezas.
     old = read_bin(OUT) if os.path.exists(OUT) else {}
+    if os.path.exists(OUT):
+        EXTRA.update(read_extras(OUT))
     parts = dict(old)
     for n in names:
         mesh = PIECES[n]()
         pos, nor, ao, idx = finish(n, mesh)
         parts[n] = (pos.astype(np.float32), nor.astype(np.float32), (ao * 255 + 0.5).astype(np.uint8), idx)
+        if hasattr(mesh, 'split'):
+            EXTRA[n] = {'split': int(mesh.split)}
+        else:
+            EXTRA.pop(n, None)
         print(f'{n}: {len(pos)} vértices, {len(idx)} triángulos, AO {ao.min():.2f}–{ao.mean():.2f}', flush=True)
     write_bin(OUT, parts)
     print('models.bin:', os.path.getsize(OUT) // 1024, 'KB')
@@ -505,11 +528,20 @@ def main():
 
 
 # ---------- archivo ----------
+EXTRA = {}  # datos sueltos por pieza que van en la cabecera (p. ej. `split`: dónde empieza el segundo material)
+STD = {'vertices', 'triangles', 'pos', 'nor', 'ao', 'idx'}
+
+
+def read_extras(path):
+    data = open(path, 'rb').read()
+    hl = struct.unpack('<I', data[:4])[0]
+    return {n: {k: v for k, v in e.items() if k not in STD} for n, e in json.loads(data[4:4 + hl]).items() if set(e) - STD}
+
 def write_bin(path, parts):
     head = {}
     blob = bytearray()
     for n, (pos, nor, ao, idx) in parts.items():
-        entry = {'vertices': len(pos), 'triangles': len(idx)}
+        entry = {'vertices': len(pos), 'triangles': len(idx), **EXTRA.get(n, {})}
         for key, arr in (('pos', pos.astype('<f4')), ('nor', nor.astype('<f4')), ('ao', ao.astype('u1')), ('idx', idx.astype('<u4'))):
             while len(blob) % 4:
                 blob.append(0)

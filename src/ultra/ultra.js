@@ -29,6 +29,23 @@ function loadImage(url) {
 // Cada pieza trae posiciones, normales (con filos duros), la oclusión ambiental por vértice y los triángulos.
 // La oclusión va como color de vértice: los materiales que la usan necesitan `vertexColors: true` (y se clonan,
 // nunca se prende en uno compartido: sin atributo de color sale negro).
+const UV_BOX = new Set(['gate_pillar']);
+
+function boxUV(g, k) {
+  const p = g.attributes.position;
+  const n = g.attributes.normal;
+  const uv = new Float32Array(p.count * 2);
+  for (let i = 0; i < p.count; i++) {
+    const ax = Math.abs(n.getX(i));
+    const ay = Math.abs(n.getY(i));
+    const az = Math.abs(n.getZ(i));
+    if (ax >= ay && ax >= az) { uv[i * 2] = p.getZ(i) * k; uv[i * 2 + 1] = p.getY(i) * k; }
+    else if (ay >= az) { uv[i * 2] = p.getX(i) * k; uv[i * 2 + 1] = p.getZ(i) * k; }
+    else { uv[i * 2] = p.getX(i) * k; uv[i * 2 + 1] = p.getY(i) * k; }
+  }
+  g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+}
+
 async function loadKit() {
   try {
     const buf = await (await fetch(`${BASE}models.bin`)).arrayBuffer();
@@ -46,6 +63,13 @@ async function loadKit() {
       for (let i = 0; i < e.vertices; i++) col.fill(Math.round(255 * (0.3 + 0.7 * ao[i] / 255)), i * 3, i * 3 + 3);
       g.setAttribute('color', new THREE.BufferAttribute(col, 3, true));
       g.setIndex(new THREE.BufferAttribute(new Uint32Array(buf.slice(base + e.idx, base + e.idx + e.triangles * 12)), 1));
+      // `split`: los primeros triángulos son de un material y el resto de otro (grupos 0 y 1).
+      if (e.split) {
+        g.addGroup(0, e.split * 3, 0);
+        g.addGroup(e.split * 3, (e.triangles - e.split) * 3, 1);
+      }
+      // Las piezas con textura de canvas no traen UV: se proyectan en caja, en metros (1 repetición cada 1,5 m).
+      if (UV_BOX.has(name)) boxUV(g, 1 / 1.5);
       g.computeBoundingSphere();
       kit[name] = g;
     }

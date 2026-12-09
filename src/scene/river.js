@@ -616,9 +616,20 @@ export function buildRiver({ ground, animated, colliders, r, density = 1, kit = 
     const tileMat = new THREE.MeshLambertMaterial({ map: tile });
     const PX = 2.5;
     const PH = 3.6;
+    // Con kit (nivel Ultra): fuste pintado + zócalo, molduras y capitel de piedra, en una sola malla con dos materiales.
+    let kitPillar = null;
+    if (kit?.gate_pillar) {
+      const paint = pillarMat.map.clone();
+      paint.wrapS = paint.wrapT = THREE.RepeatWrapping;
+      paint.needsUpdate = true;
+      kitPillar = [
+        new THREE.MeshLambertMaterial({ map: paint, vertexColors: true }),
+        new THREE.MeshLambertMaterial({ color: '#d9c7a3', emissive: '#2a2012', vertexColors: true }),
+      ];
+    }
     for (const s of [-1, 1]) {
-      const pillar = new THREE.Mesh(new THREE.BoxGeometry(0.6, PH, 0.6), pillarMat);
-      pillar.position.set(s * PX, PH / 2, 0);
+      const pillar = kitPillar ? new THREE.Mesh(kit.gate_pillar, kitPillar) : new THREE.Mesh(new THREE.BoxGeometry(0.6, PH, 0.6), pillarMat);
+      pillar.position.set(s * PX, kitPillar ? 0 : PH / 2, 0);
       const band = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.9, 0.62), tileMat);
       band.position.set(s * PX, 0.6, 0);
       const cap = new THREE.Mesh(new THREE.ConeGeometry(0.5, 0.55, 4).rotateY(Math.PI / 4), new THREE.MeshLambertMaterial({ color: '#b5482a' }));
