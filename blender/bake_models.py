@@ -762,7 +762,80 @@ def build_easel_gold():
     return m
 
 
+def build_hall_cornice():
+    """Cornisa del muro del salón, de largo 1 en x (la app la estira): losa, moldura y cavetto escalonados. Centrada en
+    y=0 y z=0 (el plano del muro), 0,7 de fondo como la caja de hall.js (T + 0,3)."""
+    m = Mesh()
+    for (h, d, y) in ((0.06, 0.70, 0.07), (0.07, 0.62, 0.015), (0.05, 0.52, -0.045), (0.035, 0.44, -0.088)):
+        m.extend(at(rbox(1.0, h, d, 0.012, step=0.5), 0, y, 0))
+    return m
+
+
+def build_hall_trim():
+    """Zócalo y barandas de la cara interior del muro del salón (de largo 1 en x; la cara mira a +z y está en z=0,2):
+    zócalo con tapa, baranda a 1,10 y listón a 1,40."""
+    m = Mesh()
+    m.extend(at(rbox(1.0, 0.18, 0.07, 0.012, step=0.5), 0, 0.09, 0.235))
+    m.extend(at(rbox(1.0, 0.03, 0.095, 0.01, step=0.5), 0, 0.195, 0.24))
+    m.extend(at(rbox(1.0, 0.07, 0.1, 0.014, step=0.5), 0, 1.1, 0.24))
+    m.extend(at(rbox(1.0, 0.03, 0.12, 0.01, step=0.5), 0, 1.14, 0.245))
+    m.extend(at(rbox(1.0, 0.05, 0.05, 0.01, step=0.5), 0, 1.4, 0.225))
+    return m
+
+
+def build_fountain():
+    """Fuente de los pisos altos (hall.js, `fountain`): pared de piedra con zócalo, labio redondeado ancho, fondo y 16 tableros
+    en relieve. El agua (y=0,34, radio 1,95) la pone la app. Centrada en el origen, apoyada en y=0."""
+    m = Mesh()
+    prof = [(0.0, 0.0), (2.1, 0.0), (2.1, 0.04), (2.06, 0.08), (2.05, 0.12), (2.0, 0.16), (2.0, 0.34), (2.06, 0.37), (2.15, 0.41), (2.17, 0.46), (2.12, 0.53),
+            (2.02, 0.57), (1.92, 0.55), (1.86, 0.49), (1.84, 0.4), (1.84, 0.3), (1.0, 0.28), (0.0, 0.28)]
+    m.extend(lathe(prof, sides=64))
+    for k in range(16):
+        a = (k + 0.5) / 16 * 2 * math.pi
+        panel = move(rbox(0.5, 0.15, 0.05, 0.012, step=0.6), (0, 0.24, 2.02))
+        m.extend(rot_y(panel, math.pi / 2 - a))
+    return m
+
+
+def build_lounge_table():
+    """Mesa baja entre los sillones del salón (hall.js, `lowTable`): tapa con borde redondeado y pie torneado. Eje en el
+    origen, del piso del salón (y=0,16) a 0,42."""
+    prof = [(0.0, 0.16), (0.46, 0.16), (0.5, 0.17), (0.5, 0.2), (0.3, 0.23), (0.26, 0.26), (0.26, 0.32), (0.5, 0.35), (0.62, 0.37), (0.66, 0.39),
+            (0.66, 0.405), (0.62, 0.42), (0.0, 0.42)]
+    return lathe(prof, sides=48)
+
+
+def build_pot():
+    """Maceta de talavera de los pasillos (hall.js, `potParts`): base, panza suave, labio ancho y tierra. Radio de arriba
+    0,3, de abajo 0,21, alto 0,55; centrada en el origen, apoyada en y=0."""
+    prof = [(0.0, 0.0), (0.19, 0.0), (0.21, 0.02), (0.215, 0.05), (0.24, 0.2), (0.275, 0.38), (0.285, 0.46), (0.31, 0.49), (0.32, 0.52),
+            (0.3, 0.55), (0.26, 0.545), (0.255, 0.5), (0.0, 0.5)]
+    return lathe(prof, sides=24)
+
+
+def build_batten():
+    """Listón vertical del muro exterior del salón (de 0,1 de ancho, 4,15 de alto, desde y=0,35; hall.js, `ROOM_WALL_H` = 4,6):
+    lleva el frente a +z; la app lo repite cada 0,4 m a lo largo de cada tramo."""
+    return at(rbox(0.1, 4.15, 0.035, 0.01, step=0.8), 0, 0.35 + 4.15 / 2, 0)
+
+
+def build_plinth():
+    """Zócalo de piedra del muro exterior, de largo 1 en x (la app lo estira): 0,35 de alto, sobresale 0,1; el frente es +z
+    y el plano del muro queda en z=0."""
+    m = Mesh()
+    m.extend(at(rbox(1.0, 0.3, 0.1, 0.014, step=0.5), 0, 0.15, 0.0))
+    m.extend(at(rbox(1.0, 0.05, 0.13, 0.012, step=0.5), 0, 0.325, 0.0))
+    return m
+
+
 PIECES = {
+    'batten': build_batten,
+    'plinth': build_plinth,
+    'pot': build_pot,
+    'fountain': build_fountain,
+    'lounge_table': build_lounge_table,
+    'hall_cornice': build_hall_cornice,
+    'hall_trim': build_hall_trim,
     'easel_legs': build_easel_legs,
     'easel_gold': build_easel_gold,
     'hall_beam': build_hall_beam,

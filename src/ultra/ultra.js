@@ -30,7 +30,19 @@ function loadImage(url) {
 // La oclusión va como color de vértice: los materiales que la usan necesitan `vertexColors: true` (y se clonan,
 // nunca se prende en uno compartido: sin atributo de color sale negro).
 // `grain: 'x'`: la veta (las rayas verticales del canvas) corre a lo largo de x, como en una tabla de banco.
-const UV_BOX = new Map([['gate_pillar', {}], ['lift_front', {}], ['lift_door', {}], ['bench', { grain: 'x' }], ['hall_post', {}], ['hall_beam', {}], ['hall_pole', {}], ['easel_legs', {}]]);
+const UV_BOX = new Map([['gate_pillar', {}], ['lift_front', {}], ['lift_door', {}], ['bench', { grain: 'x' }], ['hall_post', {}], ['hall_beam', {}], ['hall_pole', {}], ['easel_legs', {}], ['batten', {}]]);
+
+// Piezas torneadas con textura que da la vuelta: u por el ángulo (n repeticiones), v por la altura.
+const UV_CYL = new Map([['fountain', { n: 10, k: 1.2 }], ['pot', { n: 3, k: 1.8 }]]);
+function cylUV(g, n, k) {
+  const p = g.attributes.position;
+  const uv = new Float32Array(p.count * 2);
+  for (let i = 0; i < p.count; i++) {
+    uv[i * 2] = (Math.atan2(p.getZ(i), p.getX(i)) / (Math.PI * 2) + 0.5) * n;
+    uv[i * 2 + 1] = p.getY(i) * k;
+  }
+  g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+}
 
 function boxUV(g, k, grain) {
   const p = g.attributes.position;
@@ -79,6 +91,7 @@ async function loadKit() {
       }
       // Las piezas con textura de canvas no traen UV: se proyectan en caja, en metros (1 repetición cada 1,5 m).
       if (UV_BOX.has(name)) boxUV(g, 1 / 1.5, UV_BOX.get(name).grain);
+      else if (UV_CYL.has(name)) cylUV(g, UV_CYL.get(name).n, UV_CYL.get(name).k);
       g.computeBoundingSphere();
       kit[name] = g;
     }

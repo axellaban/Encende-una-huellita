@@ -42,14 +42,16 @@ const toastText = (p) => text(p, '#toast');
 // Espera (hasta `ms`) a que el aviso diga algo que coincida: en el emulador lento llegan tarde.
 const toastIs = (p, re, ms = 9000) => p.waitForFunction((src) => new RegExp(src, 'i').test(document.querySelector('#toast')?.textContent || ''), re.source, { timeout: ms }).then(() => true, () => false);
 // Clic "de verdad" (que el elemento esté visible y no tapado); si falla, cuenta como error.
+// Con Ultra el emulador por software da menos de un cuadro por segundo: los tiempos de espera se multiplican.
+const SLOW = ONLY.includes('ultra') ? 4 : 1;
 async function tap(p, tag, sel, label = sel) {
-  try { await p.click(sel, { timeout: 15000 }); return true; } catch (e0) {
+  try { await p.click(sel, { timeout: 15000 * SLOW }); return true; } catch (e0) {
     // Con el emulador a ~1 cuadro por segundo, Playwright a veces no llega a ver el botón "quieto"
     // (sigue animándose la escena detrás). Si nada lo tapa, se reintenta forzando el clic.
     if (!/intercepts|not visible|outside of the viewport/.test(e0.message)) {
       // A veces el clic llegó igual (el botón cerraba un diálogo y ya no está): eso cuenta como tocado.
       if (!(await p.isVisible(sel).catch(() => false))) return true;
-      try { await p.click(sel, { timeout: 5000, force: true }); return true; } catch { /* sigue abajo */ }
+      try { await p.click(sel, { timeout: 5000 * SLOW, force: true }); return true; } catch { /* sigue abajo */ }
     }
     const e = e0;
     check(tag, `tocar ${label}`, false, e.message.split('\n').slice(0, 8).filter((l) => /intercepts|not visible|outside|Timeout/.test(l)).pop() || e.message.split('\n')[0]);
@@ -78,11 +80,13 @@ async function enter(p, { welcomed = true } = {}) {
 }
 
 async function context(b, dev, { welcomed = true, demo = false } = {}) {
-  const ctx = await b.newContext(dev === 'compu' ? { viewport: { width: 1280, height: 800 } } : { ...devices[dev] });
-  await ctx.addInitScript(([w]) => {
-    localStorage.setItem('huellita.quality.v3', 'low');
+  const desktop = dev === 'compu' || dev === 'ultra';
+  const ctx = await b.newContext(desktop ? { viewport: { width: 1280, height: 800 } } : { ...devices[dev] });
+  // 'ultra' es la compu con el nivel Ultra (modelos y superficies horneados en Blender, naturaleza, aire).
+  await ctx.addInitScript(([w, q]) => {
+    localStorage.setItem('huellita.quality.v3', q);
     if (w) localStorage.setItem('huellita.welcomed', '1');
-  }, [welcomed]);
+  }, [welcomed, dev === 'ultra' ? 'ultra' : 'low']);
   if (demo) await ctx.route('**/api/health', (r) => r.fulfill({ contentType: 'application/json', body: JSON.stringify({ ok: false }) }));
   const p = await ctx.newPage();
   const errs = [];
@@ -108,9 +112,10 @@ async function touchDrag(ctx, p, x, y, dx, dy, holdMs) {
 
 async function full(b, tag, dev) {
   const { ctx, p, errs } = await context(b, dev, { welcomed: false });
-  const touch = dev !== 'compu';
+  const touch = dev !== 'compu' && dev !== 'ultra';
   await enter(p, { welcomed: false });
   check(tag, 'entrar y bienvenida', await isOpen(p, '#help'));
+  if (dev === 'ultra') check(tag, 'Ultra activo (cielo horneado como luz)', await p.evaluate(() => !!window.__huellita?.scene?.environment));
   // Carga: los shaders de la escena y de los pases de la imagen se precompilan contra el mismo destino que usa
   // cada cuadro (`precompile` y `precompilePasses` en main.js). El primer cuadro sólo compila lo poco que trae la
   // lista (2 en el celular); si son muchos más, algo quedó afuera o apuntando a otro lado (pasó: 74 de más;
@@ -425,6 +430,7 @@ if (ONLY.includes('celular')) await full(b, 'celular', 'iPhone 13');
 if (ONLY.includes('se')) await full(b, 'iPhone SE', 'iPhone SE');
 if (ONLY.includes('acostado')) await full(b, 'acostado', 'iPhone 13 landscape');
 if (ONLY.includes('compu')) await full(b, 'compu', 'compu');
+if (ONLY.includes('ultra')) await full(b, 'ultra', 'ultra'); // no va en la lista de siempre: es lento, se pide a mano
 if (ONLY.includes('demo')) await demo(b);
 await b.close();
 if (ONLY.includes('sinwebgl')) await noGL();

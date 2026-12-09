@@ -709,6 +709,12 @@ export function buildHall(scene, colliders, tier, kit = null) {
       scene.add(g);
     };
 
+    const outerHD = kit?.batten && kit?.plinth
+      ? { stone: Object.assign(new THREE.MeshLambertMaterial({ color: '#a39a90', emissive: '#1a1612' }), { vertexColors: true }), battens: [] }
+      : null;
+    const wallHD = kit?.hall_cornice && kit?.hall_trim
+      ? { cream: Object.assign(creamMat.clone(), { vertexColors: true }), roof: Object.assign(roofMat.clone(), { vertexColors: true }) }
+      : null;
     ROOM_ARCS.forEach(([a0, a1], ai) => {
       if (LIFT_ARCS.some((arc) => arc && a0 === arc[0])) return; // esos tramos son las paredes de los dos ascensores (elevator.js)
       const n = Math.max(1, Math.ceil((a1 - a0) / 9));
@@ -723,11 +729,35 @@ export function buildHall(scene, colliders, tier, kit = null) {
         const ry = rad((ta + tb) / 2) + Math.PI; // la cara +z mira al centro
         const place = (g) => g.rotateY(ry).translate(mid.x, 0, mid.z);
         outer.push(place(box(len, ROOM_WALL_H, T, 0, ROOM_WALL_H / 2, 0)));
+        if (outerHD) {
+          // Ultra: el muro por fuera lleva zócalo de piedra y listones verticales (la cara de afuera mira a -z local).
+          const out = new THREE.Mesh(kit.plinth, outerHD.stone);
+          out.scale.x = len;
+          out.rotation.y = ry + Math.PI;
+          out.position.set(mid.x - Math.sin(ry) * (T / 2), 0, mid.z - Math.cos(ry) * (T / 2));
+          scene.add(out);
+          const base = new THREE.Matrix4().makeRotationY(ry + Math.PI).setPosition(mid.x - Math.sin(ry) * (T / 2 + 0.0075), 0, mid.z - Math.cos(ry) * (T / 2 + 0.0075));
+          const tmp = new THREE.Matrix4();
+          for (let x = -len / 2 + 0.25; x < len / 2 - 0.12; x += 0.4) outerHD.battens.push(base.clone().multiply(tmp.makeTranslation(x, 0, 0)));
+        }
         inner.push(place(new THREE.PlaneGeometry(len, ROOM_WALL_H - 1.5).translate(0, 1.4 + (ROOM_WALL_H - 1.5) / 2, T / 2 + 0.005).toNonIndexed()));
         wains.push(place(box(len, 1.1, 0.05, 0, 0.55, T / 2 + 0.025, 1)));
         tiles.push(place(box(len, 0.3, 0.02, 0, 1.25, T / 2 + 0.012, 3.4)));
-        trims.push(place(box(len, 0.06, 0.08, 0, 1.1, T / 2 + 0.04)), place(box(len, 0.05, 0.05, 0, 1.4, T / 2 + 0.025)));
-        cornices.push(place(box(len + 0.04, 0.2, T + 0.3, 0, ROOM_WALL_H, 0)));
+        if (wallHD) {
+          // Ultra: zócalo, barandas y cornisa horneados (de largo 1, se estiran a lo largo de cada tramo).
+          const trimHD = new THREE.Mesh(kit.hall_trim, wallHD.cream);
+          trimHD.scale.x = len;
+          trimHD.rotation.y = ry;
+          trimHD.position.set(mid.x, 0, mid.z);
+          const corniceHD = new THREE.Mesh(kit.hall_cornice, wallHD.roof);
+          corniceHD.scale.x = len + 0.04;
+          corniceHD.rotation.y = ry;
+          corniceHD.position.set(mid.x, ROOM_WALL_H, mid.z);
+          scene.add(trimHD, corniceHD);
+        } else {
+          trims.push(place(box(len, 0.06, 0.08, 0, 1.1, T / 2 + 0.04)), place(box(len, 0.05, 0.05, 0, 1.4, T / 2 + 0.025)));
+          cornices.push(place(box(len + 0.04, 0.2, T + 0.3, 0, ROOM_WALL_H, 0)));
+        }
         colliders.segments.push([pa.x, pa.z, pb.x, pb.z]);
       }
       const paint = new THREE.Mesh(mergeGeometries(inner), new THREE.MeshLambertMaterial({ map: paintedWallTexture(WALL_COLORS[ai % WALL_COLORS.length]), emissive: '#1a0c08' }));
@@ -744,10 +774,18 @@ export function buildHall(scene, colliders, tier, kit = null) {
         makeWallVitrine((a0 + a1) / 2, 3.24, 3.44);
       }
     });
+    if (outerHD?.battens.length) {
+      const bm = new THREE.InstancedMesh(kit.batten, new THREE.MeshLambertMaterial({ map: paintedWallTexture('#b8522f'), emissive: '#2a0e06', vertexColors: true }), outerHD.battens.length);
+      outerHD.battens.forEach((m, i) => bm.setMatrixAt(i, m));
+      bm.instanceMatrix.needsUpdate = true;
+      scene.add(bm);
+    }
     const walls = new THREE.Mesh(mergeGeometries(outer), outerMat);
     walls.userData.kind = 'wall';
     blockers.push(walls);
-    scene.add(walls, new THREE.Mesh(mergeGeometries(wains), nicheMat), new THREE.Mesh(mergeGeometries(tiles), tileMat), new THREE.Mesh(mergeGeometries(trims), creamMat), new THREE.Mesh(mergeGeometries(cornices), roofMat));
+    scene.add(walls, new THREE.Mesh(mergeGeometries(wains), nicheMat), new THREE.Mesh(mergeGeometries(tiles), tileMat));
+    if (trims.length) scene.add(new THREE.Mesh(mergeGeometries(trims), creamMat));
+    if (cornices.length) scene.add(new THREE.Mesh(mergeGeometries(cornices), roofMat));
   }
 
   // Geometrías y materiales compartidos por los nichos (se usan dentro de makeSlot).
@@ -843,6 +881,7 @@ export function buildHall(scene, colliders, tier, kit = null) {
     const roofParts = [];
     const beamParts = [];
     const potParts = [];
+    const potHD = []; // Ultra: macetas horneadas (otra malla: llevan la oclusión en el color de los vértices)
     const leafParts = [];
     const flowerPts = [];
     const coneMat = new THREE.MeshBasicMaterial({ map: lightConeTexture(), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: tier.bloom ? 0.035 : 0.06 });
@@ -909,7 +948,8 @@ export function buildHall(scene, colliders, tier, kit = null) {
         cg.add(cone);
         // Macetas con plantas, después de los nichos.
         const pot = P(sd * (HW - 0.38), ZB + 0.6);
-        potParts.push(toWorld(new THREE.CylinderGeometry(0.3, 0.21, 0.55, 14).translate(sd * (HW - 0.38), 0.27, ZB + 0.6).toNonIndexed()));
+        if (kit?.pot) potHD.push(toWorld(kit.pot.clone().translate(sd * (HW - 0.38), 0, ZB + 0.6)));
+        else potParts.push(toWorld(new THREE.CylinderGeometry(0.3, 0.21, 0.55, 14).translate(sd * (HW - 0.38), 0.27, ZB + 0.6).toNonIndexed()));
         for (let i = 0; i < 9; i++) {
           const a = (i / 9) * Math.PI * 2 + r();
           const tilt = 0.5 + r() * 0.5;
@@ -1092,7 +1132,8 @@ export function buildHall(scene, colliders, tier, kit = null) {
     scene.add(new THREE.Mesh(mergeGeometries(trimParts), trimMat));
     scene.add(new THREE.Mesh(mergeGeometries(roofParts), roofMat));
     scene.add(new THREE.Mesh(mergeGeometries(beamParts), nicheMat));
-    scene.add(new THREE.Mesh(mergeGeometries(potParts), new THREE.MeshLambertMaterial({ map: talavera })));
+    if (potParts.length) scene.add(new THREE.Mesh(mergeGeometries(potParts), new THREE.MeshLambertMaterial({ map: talavera })));
+    if (potHD.length) scene.add(new THREE.Mesh(mergeGeometries(potHD), new THREE.MeshLambertMaterial({ map: talavera, vertexColors: true })));
     scene.add(new THREE.Mesh(mergeGeometries(leafParts), leafMat2));
     scene.add(marigoldCluster(flowerPts, { r: 0.07, rnd: r }));
   }
@@ -1596,7 +1637,13 @@ export function buildHall(scene, colliders, tier, kit = null) {
     tableGlow.position.set(HALL_CENTER.x, 0.62, loungeZ);
     const lowTable = new THREE.Mesh(new THREE.CylinderGeometry(0.65, 0.58, 0.26, 24), cushionMat);
     lowTable.position.set(HALL_CENTER.x, 0.29, loungeZ);
-    scene.add(lowTable, tableGlow);
+    if (kit?.lounge_table) {
+      const hdTable = new THREE.Mesh(kit.lounge_table, Object.assign(cushionMat.clone(), { vertexColors: true }));
+      hdTable.position.set(HALL_CENTER.x, 0, loungeZ);
+      scene.add(hdTable, tableGlow);
+    } else {
+      scene.add(lowTable, tableGlow);
+    }
     for (let i = 0; i < 5; i++) {
       const a = (i / 5) * Math.PI * 2;
       const c = makeCandle(waxMat, 0.12 + (i % 2) * 0.04, flames, tier.bloom);
@@ -1711,7 +1758,12 @@ export function buildHall(scene, colliders, tier, kit = null) {
     wallB.position.y = 0.21;
     const water = new THREE.Mesh(new THREE.CircleGeometry(1.95, 48).rotateX(-Math.PI / 2), new THREE.MeshLambertMaterial({ color: '#1b4d6b', emissive: '#0f3a5a', emissiveIntensity: 0.8, transparent: true, opacity: 0.92 }));
     water.position.y = 0.34;
-    fountain.add(rim, wallB, water);
+    if (kit?.fountain) {
+      // Ultra: la pared con zócalo, labio redondeado y tableros viene horneada (talavera con UV cilíndrico).
+      fountain.add(new THREE.Mesh(kit.fountain, Object.assign(wallB.material.clone(), { vertexColors: true, side: THREE.FrontSide })), water);
+    } else {
+      fountain.add(rim, wallB, water);
+    }
     for (let i = 0; i < 7; i++) {
       const c = makeCandle(waxMat, 0.08 + r() * 0.06, flames, tier.bloom);
       const a = (i / 7) * Math.PI * 2 + r();
