@@ -155,7 +155,8 @@ Node 22. Sin dependencias de servidor (sólo `three` y `vite`).
     pasamanos; `kit.bridge_stone`: las bases; `river.js` los usa en vez de las cajas; las flores, faroles y choques
     siguen en JS). Los faroles (`kit.street_lamp`, torneado en Blender; el vidrio luminoso, el halo y la luz siguen en JS) y
     los bancos de la plazoleta (`kit.bench`, madera + hierro con `split`, veta a lo largo de x con `grain: 'x'` en
-    `UV_BOX`); `buildWorld(scene, tier, kit)`. Los ascensores (`kit.lift_front`: tableros tallados + cornisa; `lift_brass`: marco de la puerta, indicador,
+    `UV_BOX`); `buildWorld(scene, tier, kit)`. Las vitrinas del salón (`kit.vitrine`: cuerpo, zócalo, cornisa, divisores y estantes) y los sillones (`kit.sofa`:
+    tela + almohadones con `split`, se estira en x al ancho de cada uno). Los ascensores (`kit.lift_front`: tableros tallados + cornisa; `lift_brass`: marco de la puerta, indicador,
     placas y pasamanos; `lift_door`: la hoja; `lift_cabin`: tableros y molduras de adentro; `createElevator(..., kit)`).
     **`applySurfaces` tiene que copiar `emissiveMap`** al pasar de Lambert a Standard: sin eso el emisivo blanco de
     las maderas se volvía un brillo parejo y las paredes salían lavadas (bug del 9/12, ya corregido). También los pilares del arco de entrada (`kit.gate_pillar`: una malla con dos materiales, fuste pintado y

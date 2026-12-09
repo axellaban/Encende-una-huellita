@@ -594,6 +594,7 @@ export function buildHall(scene, colliders, tier, kit = null) {
     const cabAlcoveMat = new THREE.MeshBasicMaterial({ color: '#ddd3c2' });
     const cabShelfMat = new THREE.MeshLambertMaterial({ color: '#ebe1d0', emissive: '#594836', emissiveIntensity: 0.55 });
     const darkFrameMat = new THREE.MeshLambertMaterial({ color: '#1b120c', emissive: '#0a0604' });
+    const cabMatHD = kit?.vitrine ? withAO(cabMat) : null;
     const darkFrameHD = kit ? withAO(darkFrameMat) : null;
     const goldFrameHD = kit ? withAO(goldMat) : null;
     let vitrineIdx = 0;
@@ -627,7 +628,7 @@ export function buildHall(scene, colliders, tier, kit = null) {
         const y = 0.14 + rIdx * cellH;
         cabParts.push(box(w, 0.075, D, 0, y, 0));
       }
-      g.add(new THREE.Mesh(mergeGeometries(cabParts), cabMat));
+      g.add(new THREE.Mesh(cabMatHD ? kit.vitrine : mergeGeometries(cabParts), cabMatHD || cabMat));
       // Cartel claro arriba de la vitrina (sin banderitas adelante que lo tapen). El título depende del
       // tema de la vitrina (recién llegadas, esperando una vela…) y se escribe al poblarla.
       const banner = new THREE.Mesh(new THREE.PlaneGeometry(w * 0.94, 0.38), new THREE.MeshBasicMaterial({ transparent: true }));
@@ -1496,22 +1497,29 @@ export function buildHall(scene, colliders, tier, kit = null) {
     const plantGreenMat = new THREE.MeshLambertMaterial({ color: '#589c48', emissive: '#183312', emissiveIntensity: 0.35 });
 
     // Arma un sillón acolchado de dos cuerpos donde el personaje puede sentarse y descansar.
+    const sofaHD = kit?.sofa ? [withAO(sofaFabric), withAO(cushionMat)] : null;
     const makeSofa = (x, z, rotY, width = 2.2) => {
       const sg = new THREE.Group();
       sg.position.set(x, 0.16, z);
       sg.rotation.y = rotY;
+      if (sofaHD) {
+        // Con kit: estructura, brazos, almohadones y botones en una sola malla (estirada al ancho de este sillón).
+        const hdMesh = new THREE.Mesh(kit.sofa, sofaHD);
+        hdMesh.scale.x = width / 2.2;
+        sg.add(hdMesh);
+      }
       const base = new THREE.Mesh(new THREE.BoxGeometry(width, 0.34, 0.88), sofaFabric);
       base.position.set(0, 0.2, 0);
       const back = new THREE.Mesh(new THREE.BoxGeometry(width, 0.56, 0.24), sofaFabric);
       back.position.set(0, 0.56, -0.32);
       back.rotation.x = -0.08;
-      sg.add(base, back);
+      if (!sofaHD) sg.add(base, back);
       for (const sd of [-1, 1]) {
         const arm = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.52, 0.92), sofaFabric);
         arm.position.set(sd * (width / 2 - 0.1), 0.34, 0.02);
         const armTop = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.12, 0.92, 12).rotateX(Math.PI / 2), cushionMat);
         armTop.position.set(sd * (width / 2 - 0.1), 0.6, 0.02);
-        sg.add(arm, armTop);
+        if (!sofaHD) sg.add(arm, armTop);
       }
       const cw = (width - 0.48) / 2 - 0.03;
       for (const sd of [-0.5, 0.5]) {
@@ -1520,7 +1528,7 @@ export function buildHall(scene, colliders, tier, kit = null) {
         const backC = new THREE.Mesh(new THREE.BoxGeometry(cw, 0.42, 0.16), cushionMat);
         backC.position.set(sd * (cw + 0.04), 0.62, -0.2);
         backC.rotation.x = -0.1;
-        sg.add(seatC, backC);
+        if (!sofaHD) sg.add(seatC, backC);
       }
       scene.add(sg);
       sg.updateMatrixWorld(true);

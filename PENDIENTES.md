@@ -186,7 +186,8 @@ compu, modo demo y sin WebGL pasaron antes del ascensor, y SE también con el as
 - **Ascensores en HD (9/12/2026), hecho** (~12 mil triángulos entre `lift_*`; los dos comparten geometría). Además se arregló
   el `emissiveMap` perdido en Ultra (paredes de madera lavadas).
 - **Faroles y bancos del jardín en HD (9/12/2026), hecho** (farol ~1.250 triángulos, banco ~3.800; ojo: 10 faroles + 6 bancos).
-- Siguiente: resto de los modelos con el mismo kit (cantero/fuente, sillones, pérgola, caballete, muro exterior).
+- **Vitrinas y sillones del salón en HD (9/12/2026), hecho** (vitrina ~2.400 triángulos, sillón ~7.200).
+- Siguiente: resto de los modelos con el mismo kit (cantero/fuente, pérgola, caballete, muro exterior, macetas).
 - Ojo con el recorrido (`scripts/recorrido.mjs`): no cubre Ultra; correrlo con `huellita.quality=ultra`.
 
 **Pedidos nuevos del dueño (24/11), sin empezar — hacer primero:**

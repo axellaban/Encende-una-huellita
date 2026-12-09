@@ -618,7 +618,67 @@ def build_bench():
     return m
 
 
+# ---------- vitrinas y sillones del salón (hall.js) ----------
+def at(m, x=0.0, y=0.0, z=0.0):
+    return m.transformed(lambda v: v + np.array([x, y, z], np.float32))
+
+
+def build_vitrine():
+    """Mueble de las vitrinas (3 columnas x 4 filas de cuadritos): cuerpo, zócalo y cornisa escalonados, divisores y
+    estantes. Mismas medidas que `makeWallVitrine(deg, 3.24, 3.44)`; el frente mira a +z."""
+    w, h, D = 3.24, 3.44, 0.34
+    inner_w, inner_h = w - 0.24, h - 0.28
+    cell_w, cell_h = inner_w / 3, inner_h / 4
+    m = Mesh()
+    m.extend(at(rbox(w + 0.08, h + 0.06, 0.48, 0.015, step=1.0), 0, h / 2, -D / 2 - 0.22))
+    for (ww, hh, dd, y, z) in ((w + 0.14, 0.10, D + 0.10, 0.05, 0.02), (w + 0.08, 0.04, D + 0.06, 0.12, 0.02),
+                               (w + 0.14, 0.05, D + 0.10, h + 0.01, 0.03), (w + 0.22, 0.06, D + 0.16, h + 0.065, 0.03),
+                               (w + 0.30, 0.04, D + 0.20, h + 0.115, 0.03)):
+        m.extend(at(rbox(ww, hh, dd, 0.012, step=1.2), 0, y, z))
+    for c in range(4):
+        m.extend(at(rbox(0.085, h, D, 0.012, step=1.2), -inner_w / 2 + c * cell_w, h / 2, 0))
+    for r_ in range(5):
+        m.extend(at(rbox(w, 0.075, D, 0.012, step=1.2), 0, 0.14 + r_ * cell_h, 0))
+    return m
+
+
+def build_sofa():
+    """Sillón de dos cuerpos (ancho 2.2; la app lo estira en x para los otros anchos): estructura, brazos con
+    rollo, almohadones de asiento y respaldo con botones, y dos almohadoncitos. Primero la tela (estructura) y
+    después los almohadones (`split`). Apoyado en y=0 del grupo del sillón (que ya está a 0.16 del piso)."""
+    w = 2.2
+    m = Mesh()
+    m.extend(at(rbox(w, 0.34, 0.88, 0.07, step=0.7), 0, 0.2, 0))
+    m.extend(place(rbox(w, 0.56, 0.24, 0.07, step=0.7), -0.08, (0, 0.56, -0.32)))
+    for sd in (-1, 1):
+        m.extend(at(rbox(0.24, 0.52, 0.92, 0.07, step=0.7), sd * (w / 2 - 0.1), 0.34, 0.02))
+    for fx in (-1, 1):  # patitas torneadas
+        for fz in (-1, 1):
+            m.extend(at(lathe([(0, 0), (0.03, 0), (0.035, 0.05), (0.025, 0.1), (0.04, 0.14), (0, 0.14)], sides=8), fx * (w / 2 - 0.12), 0.0, fz * 0.36))
+    m.split = len(m.f)
+    for sd in (-1, 1):
+        roll = lathe([(0, -0.46), (0.1, -0.46), (0.12, -0.42), (0.12, 0.42), (0.1, 0.46), (0, 0.46)], sides=14)
+        roll = roll.transformed(lambda v: np.stack([v[:, 0], v[:, 2], v[:, 1]], 1))  # el eje pasa de y a z
+        roll.f = roll.f[:, ::-1].copy()  # (el cambio de ejes invierte el sentido de las caras)
+        m.extend(at(roll, sd * (w / 2 - 0.1), 0.6, 0.02))
+    cw = (w - 0.48) / 2 - 0.03
+    for sd in (-0.5, 0.5):
+        m.extend(at(rbox(cw, 0.14, 0.68, 0.05, step=0.5), sd * (cw + 0.04), 0.41, 0.06))
+        back = place(rbox(cw, 0.42, 0.16, 0.05, step=0.5), -0.1, (sd * (cw + 0.04), 0.62, -0.2))
+        m.extend(back)
+        for bx in (-0.25, 0.25):  # botones
+            for by in (-0.08, 0.1):
+                m.extend(place(sphere((0, 0, 0), (0.016, 0.016, 0.012), nu=8, nv=5), 0, (sd * (cw + 0.04) + bx * cw, 0.62 + by, -0.11)))
+    for sd, ry in ((-1, 0.35), (1, -0.4)):
+        p_ = rbox(0.3, 0.3, 0.1, 0.04, step=0.5)
+        p_ = rot_y(place(p_, -0.35, (0, 0, 0)), ry)
+        m.extend(at(p_, sd * (w / 2 - 0.42), 0.62, -0.05))
+    return m
+
+
 PIECES = {
+    'vitrine': build_vitrine,
+    'sofa': build_sofa,
     'street_lamp': build_street_lamp,
     'bench': build_bench,
     'lift_front': build_lift_front,
@@ -784,7 +844,7 @@ def preview(parts):
         size = float(max(hi - lo)) * 1.15
         cam = sc.camera
         cam.data.ortho_scale = size
-        if n.startswith(('lift', 'bench')):
+        if n.startswith(('lift', 'bench', 'sofa', 'vitrine')):
             from mathutils import Matrix, Vector
             eye = Vector((c[0] + size * 0.55, c[1] + size * 0.2, c[2] + size * 1.1))
             f = (Vector(c.tolist()) - eye).normalized()
