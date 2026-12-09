@@ -279,11 +279,10 @@ const MARIGOLD_LAYERS = [
 let ultraFlowers = false;
 export function setUltraFlowers(v) { ultraFlowers = !!v; }
 const MARIGOLD_LAYERS_HD = [
-  [14, 0.92, 0.18, 0.2, -0.22],
-  [12, 0.82, 0.5, 0.15, -0.1],
-  [10, 0.7, 0.85, 0.1, 0.02],
-  [8, 0.56, 1.2, 0.06, 0.14],
-  [5, 0.38, 1.45, 0.02, 0.26],
+  [12, 0.92, 0.18, 0.2, -0.22],
+  [10, 0.8, 0.55, 0.14, -0.08],
+  [7, 0.64, 0.95, 0.08, 0.06],
+  [4, 0.42, 1.35, 0.03, 0.2],
 ];
 function marigoldGeometryHD(r, color, rnd) {
   const pos = [];
@@ -435,12 +434,28 @@ export function marigoldCluster(points, { r = 0.1, rnd = Math.random, colors = [
 // Un material por color y dibujo, compartido por todas las hileras.
 const picadoMats = new Map();
 function picadoMaterial(color, variant) {
-  const k = `${color}:${variant % 4}`;
+  const k = `${color}:${variant % 4}${ultraFlowers ? 'u' : ''}`;
   if (!picadoMats.has(k)) {
-    picadoMats.set(k, new THREE.MeshLambertMaterial({
+    const mat = new THREE.MeshLambertMaterial({
       map: papelPicadoMask(variant), color, transparent: true, alphaTest: 0.5, side: THREE.DoubleSide,
       emissive: color, emissiveIntensity: 0.4,
-    }));
+    });
+    if (ultraFlowers) {
+      // Ultra: papel de china. Se ve la fibra, se transluce con la luz de atrás y los bordes recortados brillan un poquito.
+      mat.onBeforeCompile = (sh) => {
+        sh.fragmentShader = sh.fragmentShader.replace(
+          '#include <emissivemap_fragment>',
+          `#include <emissivemap_fragment>
+           vec2 pf = gl_FragCoord.xy * 0.9;
+           float fibre = 0.5 + 0.5 * sin(pf.x * 1.7 + sin(pf.y * 0.43) * 2.0) * sin(pf.y * 1.3 + sin(pf.x * 0.37) * 2.0);
+           float back = gl_FrontFacing ? 0.0 : 1.0;
+           totalEmissiveRadiance += diffuseColor.rgb * (0.16 * fibre + back * 0.55);
+           diffuseColor.rgb *= 0.92 + 0.12 * fibre;`,
+        );
+      };
+      mat.customProgramCacheKey = () => 'picado-papel-u1';
+    }
+    picadoMats.set(k, mat);
   }
   return picadoMats.get(k);
 }

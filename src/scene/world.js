@@ -863,9 +863,8 @@ export function buildWorld(scene, tier, kit = null) {
       g.rotateY(rotY);
       return g.toNonIndexed();
     };
-    // Ultra: hojas con 6 filas (curvas de verdad, punta fina) en vez de 3 y un campo de viento compartido.
-    const makeBladeHD = (w, hScale, leanX, leanZ, rotY) => {
-      const rows = 6;
+    // Ultra: hojas con 5 filas (curvas de verdad, punta fina) en vez de 3 y un campo de viento compartido.
+    const makeBladeHD = (w, hScale, leanX, leanZ, rotY, rows = 5) => {
       const pos = [];
       const cols = [];
       const base = new THREE.Color('#1a2e15');
@@ -900,7 +899,7 @@ export function buildWorld(scene, tier, kit = null) {
         makeBladeHD(0.05, 1.0, 0.02, 0.1, 0),
         makeBladeHD(0.042, 0.82, -0.06, 0.14, 1.15),
         makeBladeHD(0.042, 0.9, 0.06, -0.12, -1.05),
-        makeBladeHD(0.036, 0.62, 0.02, 0.09, 2.3),
+        makeBladeHD(0.036, 0.62, 0.02, 0.09, 2.3, 4),
       ])
       : mergeGeometries([
         makeBlade(0.052, 1.0, 0.0, 0.08, 0),

@@ -6,7 +6,7 @@ const LEGACY_AUTO = 'huellita.quality.auto';
 export const TIERS = {
   // Sólo escritorio y a elección (Opciones → Calidad): Alta más lo que hornea Blender (src/ultra/, blender/):
   // superficies con relieve y brillo, cielo ambiente y un pase de color. Nunca se elige solo.
-  ultra: { label: 'Ultra', ultra: true, shadowSize: 2048, maxPixelRatio: 2.25, bloom: true, grass: 28000, flowers: 1100, lights: 8, bulbsPerStrand: 22, fireflies: 440 },
+  ultra: { label: 'Ultra', ultra: true, shadowSize: 2048, maxPixelRatio: 2.25, bloom: true, grass: 24000, flowers: 1000, lights: 8, bulbsPerStrand: 22, fireflies: 440 },
   high: { label: 'Alta', maxPixelRatio: 2.25, bloom: true, grass: 18000, flowers: 800, lights: 6, bulbsPerStrand: 18, fireflies: 320 },
   mid: { label: 'Media', maxPixelRatio: 1.75, bloom: true, grass: 11000, flowers: 500, lights: 4, bulbsPerStrand: 14, fireflies: 220 },
   low: { label: 'Ahorro', maxPixelRatio: 1.35, bloom: false, grass: 6000, flowers: 240, lights: 2, bulbsPerStrand: 9, fireflies: 120 },

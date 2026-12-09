@@ -57,7 +57,8 @@ export function createAO(scene, camera, width, height) {
   pass._overrideVisibility = function () {
     scene.traverse((o) => {
       if (!o.visible) return;
-      if (o.isPoints || o.isLine || o.isLine2 || o.isSprite || (o.isMesh && seeThrough(o.material))) {
+      // Pasto, flores y hojitas (miles de instancias finas) no aportan sombras de contacto y cuestan casi la mitad de este pase.
+      if (o.isPoints || o.isLine || o.isLine2 || o.isSprite || (o.isInstancedMesh && o.count >= 250) || (o.isMesh && seeThrough(o.material))) {
         o.visible = false;
         cache.push(o);
       }
