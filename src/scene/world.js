@@ -1531,10 +1531,16 @@ export function buildWorld(scene, tier, kit = null) {
          float w1 = sin(vWPos.x * 1.8 + vWPos.z * 1.4 - uTime * 2.2) * 0.5 + 0.5;
          float w2 = cos(vWPos.x * 3.1 - vWPos.z * 2.7 + uTime * 1.7) * 0.5 + 0.5;
          float bio = smoothstep(0.65, 0.98, w1 * w2);
+         ${tier.ultra ? `// Ultra: arruguitas que el viento empuja y destellos que titilan.
+         float w3 = sin(dot(vWPos.xz, vec2(0.82, 0.57)) * 5.0 - uTime * 1.6 + sin(vWPos.z * 3.0) * 1.5) * 0.5 + 0.5;
+         bio = max(bio, smoothstep(0.86, 1.0, w3) * 0.5);
+         vec2 gl = floor(vWPos.xz * 7.0);
+         float gh = fract(sin(dot(gl, vec2(12.9898, 78.233))) * 43758.5453);
+         bio += step(0.97, gh) * (0.5 + 0.5 * sin(uTime * 3.0 + gh * 90.0)) * 0.6;` : ''}
          diffuseColor.rgb = mix(vec3(0.03, 0.16, 0.28), vec3(0.18, 1.15, 1.75), bio * 0.75 + 0.12);`,
       );
     };
-    waterDiscMat.customProgramCacheKey = () => 'open-water-bio-1';
+    waterDiscMat.customProgramCacheKey = () => (tier.ultra ? 'open-water-bio-u1' : 'open-water-bio-1');
     const openWater = new THREE.InstancedMesh(waterDiscGeo, waterDiscMat, MAX_WATER);
     openWater.frustumCulled = false;
     openWater.renderOrder = 1;

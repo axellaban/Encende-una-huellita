@@ -512,6 +512,12 @@ function box(w, h, d, x, y, z, uvScale = 0) {
   return g.translate(x, y, z).toNonIndexed();
 }
 
+// Ultra: materiales de las macetas horneadas (copias con vertexColors: llevan la oclusión en el color).
+const potHDCache = {};
+const potHDMat = (kind) => (potHDCache[kind] ??= kind === 'cream'
+  ? new THREE.MeshLambertMaterial({ color: '#fbefd9', emissive: '#3a2a1a', emissiveIntensity: 0.6, vertexColors: true })
+  : new THREE.MeshLambertMaterial({ map: talaveraTexture(), vertexColors: true }));
+
 // `kit` (nivel Ultra, sólo escritorio): piezas horneadas en Blender con la oclusión en el color de los vértices
 // (blender/bake_models.py → src/ultra/ultra.js). Sin kit todo queda como siempre.
 export function buildHall(scene, colliders, tier, kit = null) {
@@ -1091,8 +1097,12 @@ export function buildHall(scene, colliders, tier, kit = null) {
         for (const sd of [-1, 1]) {
           const ep = new THREE.Group();
           ep.position.set(sd * (HW - 0.28), 0.16, 0.52);
-          const pot = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.12, 0.28, 12), creamMat);
-          pot.position.y = 0.14;
+          // Ultra: la maceta horneada (0,3 de radio y 0,55 de alto) achicada al tamaño de esta.
+          const pot = kit?.pot
+            ? new THREE.Mesh(kit.pot, potHDMat('cream'))
+            : new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.12, 0.28, 12), creamMat);
+          if (kit?.pot) pot.scale.set(0.53, 0.51, 0.53);
+          else pot.position.y = 0.14;
           ep.add(pot);
           for (let l = 0; l < 7; l++) {
             const la = (l / 7) * Math.PI * 2;
@@ -1846,8 +1856,11 @@ export function buildHall(scene, colliders, tier, kit = null) {
     const reed = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(archPts), 60, 0.045, 6, false), new THREE.MeshLambertMaterial({ color: '#4a6a2e', emissive: '#14200a' }));
     easel.add(reed, marigoldCluster(pts, { r: 0.09, rnd: r }));
     for (const s of [-1, 1]) {
-      const pot = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.15, 0.34, 14), new THREE.MeshLambertMaterial({ map: talaveraTexture() }));
-      pot.position.set(s * 1.3, 0.17, 0.45);
+      const pot = kit?.pot
+        ? new THREE.Mesh(kit.pot, potHDMat('talavera'))
+        : new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.15, 0.34, 14), new THREE.MeshLambertMaterial({ map: talaveraTexture() }));
+      if (kit?.pot) pot.scale.set(0.667, 0.62, 0.667);
+      pot.position.set(s * 1.3, kit?.pot ? 0 : 0.17, 0.45);
       easel.add(pot);
     }
   }

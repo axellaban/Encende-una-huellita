@@ -196,7 +196,8 @@ compu, modo demo y sin WebGL pasaron antes del ascensor, y SE también con el as
   Falta: los discos de agua del camino, hojitas en las copas del valle; medir FPS en placas reales (hojitas ~30 mil tarjetas, pasto ~20 triángulos por mata).
 - **Muro del salón, fuente, mesa baja y macetas en HD (9/12/2026), hecho** (cornisa, zócalo/barandas, listones y plinto exteriores; fuente ~3.900 triángulos).
 - `scripts/recorrido.mjs` ya cubre Ultra: `... recorrido.mjs http://localhost:8787 ultra` (lento: tiempos x4; no va en la lista por defecto).
-- Siguiente: lo que se vaya viendo en una placa real (FPS), macetas del altar y de la plazoleta, hojitas en las copas del valle.
+- Macetas del altar y de las entradas de pasillo con `kit.pot` escalada; discos de agua del camino con arruguitas y destellos (Ultra).
+- Siguiente: lo que se vaya viendo en una placa real (FPS) y hojitas en las copas del valle abierto.
 - Ojo con el recorrido (`scripts/recorrido.mjs`): no cubre Ultra; correrlo con `huellita.quality=ultra`.
 
 **Pedidos nuevos del dueño (24/11), sin empezar — hacer primero:**
