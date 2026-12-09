@@ -46,3 +46,10 @@ depurador de Facebook (<https://developers.facebook.com/tools/debug/>): tiene qu
 
 - Upstash → **Usage**: mirar comandos por día (el plan gratis da 500.000/mes; ver P3 en `PENDIENTES.md`).
 - Si se pasan los límites: plan pago de Upstash o pasar fotos y voces a Vercel Blob (P3).
+
+## 6. Probar el nivel Ultra en una compu con placa de video
+
+Abrí el sitio en escritorio → menú → Opciones → Calidad gráfica → **Ultra** (la página se recarga). Fijate:
+que se mueva fluido (si no, avisá: se puede aliviar o apagar la oclusión ambiental), que la madera, el piso y el
+camino tengan relieve y que el oro de la ofrenda brille. Si anda bien en tu compu, se puede dejar que los
+escritorios potentes arranquen en Ultra solos (`AUTO_ULTRA` en `src/quality.js`).

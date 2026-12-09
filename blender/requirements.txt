@@ -1,0 +1,4 @@
+# Para regenerar los recursos del nivel "Ultra" (public/ultra/): python -m venv .venv && .venv/bin/pip install -r blender/requirements.txt
+bpy
+numpy
+pillow

@@ -108,6 +108,17 @@ Node 22. Sin dependencias de servidor (sólo `three` y `vite`).
     `carry`, `rest`, `roll`, `greet`, `follow`, `explore`…), la pelota con física, huellitas de luz y
     chispitas. `setPack(memorials)` elige quiénes juegan en el Prado; `walk(m, from)` saca a pasear.
     Cómo se ve cada uno sale de `m.look` (`server/looks.js`) o, si no hay, de un hash de su id.
+  - **Nivel Ultra** (sólo escritorio, `src/ultra/ultra.js` + `blender/`): cuarto escalón de `quality.js`
+    (`TIERS.ultra`). Hoy **no se elige solo** (`AUTO_ULTRA = false` en `quality.js`: nadie midió los FPS en una
+    placa real); se prende en Opciones → Calidad → Ultra, y el botón no existe en celular. Se carga con
+    `import()` dinámico, así que el celular no baja nada. Qué suma sobre "Alta": (1) superficies horneadas en
+    Blender (madera, pintada, piso, piedra, talavera, suelo) con relieve, brillo y oclusión: `textures.js` dibuja
+    esos canvas más grandes y les multiplica el detalle (`setSurfacePack`), y `applySurfaces` cambia los
+    Lambert marcados con `userData.surface` por Standard; (2) cielo HDR horneado como luz y reflejos
+    (`scene.environment`); (3) oclusión ambiental GTAO (`CleanGTAO`, ignora sprites y transparencias) y un pase
+    de color final (viñeta + tonos); (4) más pasto/flores/luces y sombras del sol a 2048. Si el paquete no
+    carga, queda como "Alta". Las superficies nuevas creadas **después** de armar el jardín (p. ej. al cambiar
+    de piso) no se mejoran. Cómo regenerar el paquete: `blender/README.md`.
   - `src/api.js`: cliente HTTP + **modo demo** (localStorage) si no hay base de datos.
   - **Compartir** (`src/share.js`, `server/page.js`): cada huellita vive en `/h/<id>` (los links viejos
     `#h/<id>` siguen andando). El servidor devuelve la app con título, texto e imagen de esa huellita
@@ -155,7 +166,8 @@ Node 22. Sin dependencias de servidor (sólo `three` y `vite`).
   que lo use tiene que ser `side: THREE.DoubleSide` (si no, de atrás desaparecen pétalos). Las guirnaldas
   y arcos van sobre un carrizo (un tubo) para que las flores no parezcan flotar.
 - Todo lo visible se genera en canvas/geometría: no hay modelos ni imágenes externas salvo las fotos
-  de `public/huellitas/` y los íconos de `public/`.
+  de `public/huellitas/`, los íconos de `public/` y **el paquete del nivel Ultra** (`public/ultra/`, horneado
+  con Blender desde `blender/`; sólo escritorio, ver abajo).
 - CSS: tema vino en paneles (`dialog.modal`, `.sheet`) vía variables; los "papeles" (notas, libro,
   diario, estampita) son claros con tinta oscura. `[hidden]` siempre gana (`display:none !important`).
 

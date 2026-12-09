@@ -8,16 +8,56 @@ function canvas(w, h) {
   return [c, c.getContext('2d')];
 }
 
-function toTexture(c, { repeat } = {}) {
+function toTexture(c, { repeat, surface } = {}) {
+  if (surface) applyDetail(c, surface);
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace;
-  t.anisotropy = 4;
+  t.anisotropy = surface && PACK ? 8 : 4;
   if (repeat) {
     t.wrapS = t.wrapT = THREE.RepeatWrapping;
     t.repeat.set(repeat[0], repeat[1]);
   }
+  // Para que el nivel Ultra sepa qué superficie es y le ponga relieve y brillo (ver src/ultra/ultra.js).
+  if (surface) t.userData.surface = surface;
   return t;
 }
+
+// ---------- Nivel Ultra (sólo escritorio): superficies con detalle horneado en Blender ----------
+// Sin el paquete (`PACK` vacío) todo esto no hace nada y las texturas son las de siempre.
+// Con él, los canvas de las superficies se dibujan a más resolución (SURFACE_SCALE) y se les multiplica
+// encima el claro/oscuro horneado (veta, juntas, desgaste). El relieve y el brillo los agrega ultra.js.
+let PACK = null;
+const SURFACE_SCALE = { planks: 2, paint: 2, deck: 4, stone: 4, tile: 4, ground: 4 };
+const surfaceCanvases = new Map();
+export function setSurfacePack(pack) { PACK = pack; }
+export const surfaceScale = (surface) => (PACK ? SURFACE_SCALE[surface] || 1 : 1);
+
+// Un canvas de una superficie, con las coordenadas lógicas de siempre (se dibuja igual y sale más nítido).
+function surfaceCanvas(surface, w, h) {
+  const k = surfaceScale(surface);
+  const [c, g] = canvas(w * k, h * k);
+  if (k !== 1) g.scale(k, k);
+  return [c, g];
+}
+function applyDetail(c, surface) {
+  const d = PACK?.[surface]?.d;
+  if (!d || c.__detail) return;
+  c.__detail = true;
+  const g = c.getContext('2d');
+  g.save();
+  g.setTransform(1, 0, 0, 1, 0, 0);
+  g.globalCompositeOperation = 'multiply';
+  g.drawImage(d, 0, 0, c.width, c.height);
+  g.restore();
+}
+// Mismo dibujo para el mismo color: en Ultra los canvas son grandes y la madera se repite mucho.
+function cachedSurface(surface, key, draw) {
+  if (!PACK) return draw();
+  const k = `${surface}:${key}`;
+  if (!surfaceCanvases.has(k)) surfaceCanvases.set(k, draw());
+  return surfaceCanvases.get(k);
+}
+export { surfaceCanvas, toTexture as surfaceTexture };
 
 const EMOJI = { perro: '🐶', gato: '🐱', otro: '🐾' };
 
@@ -156,30 +196,41 @@ function noise(g, w, h, colors, n, size) {
 }
 
 export function grassTexture() {
-  const [c, g] = canvas(256, 256);
-  g.fillStyle = '#4d6b3c';
-  g.fillRect(0, 0, 256, 256);
-  noise(g, 256, 256, ['#56763f', '#45603a', '#5c7d45', '#3f5a34'], 1800, 4);
-  return toTexture(c, { repeat: [40, 40] });
+  const c = cachedSurface('ground', 'pasto', () => {
+    const [c, g] = surfaceCanvas('ground', 256, 256);
+    g.fillStyle = '#4d6b3c';
+    g.fillRect(0, 0, 256, 256);
+    noise(g, 256, 256, ['#56763f', '#45603a', '#5c7d45', '#3f5a34'], 1800, 4);
+    return c;
+  });
+  return toTexture(c, { repeat: [40, 40], surface: 'ground' });
 }
 
 export function woodTexture(base = '#6b4630') {
-  const [c, g] = canvas(256, 256);
-  g.fillStyle = base;
-  g.fillRect(0, 0, 256, 256);
-  for (let x = 0; x < 256; x += 32) {
-    g.fillStyle = 'rgba(0,0,0,0.22)';
-    g.fillRect(x, 0, 2, 256);
-    for (let i = 0; i < 12; i++) {
-      g.fillStyle = `rgba(${Math.random() < 0.5 ? '255,220,180' : '30,15,5'},0.06)`;
-      g.fillRect(x + 3 + Math.random() * 26, 0, 1 + Math.random() * 2, 256);
+  const c = cachedSurface('planks', base, () => {
+    const [c, g] = surfaceCanvas('planks', 256, 256);
+    g.fillStyle = base;
+    g.fillRect(0, 0, 256, 256);
+    for (let x = 0; x < 256; x += 32) {
+      g.fillStyle = 'rgba(0,0,0,0.22)';
+      g.fillRect(x, 0, 2, 256);
+      for (let i = 0; i < 12; i++) {
+        g.fillStyle = `rgba(${Math.random() < 0.5 ? '255,220,180' : '30,15,5'},0.06)`;
+        g.fillRect(x + 3 + Math.random() * 26, 0, 1 + Math.random() * 2, 256);
+      }
     }
-  }
-  return toTexture(c, { repeat: [1, 1] });
+    return c;
+  });
+  return toTexture(c, { repeat: [1, 1], surface: 'planks' });
 }
 
 export function stoneTexture() {
-  const [c, g] = canvas(256, 256);
+  const c = cachedSurface('stone', 'piedra', drawStone);
+  return toTexture(c, { repeat: [1, 6], surface: 'stone' });
+}
+
+function drawStone() {
+  const [c, g] = surfaceCanvas('stone', 256, 256);
   g.fillStyle = '#7a7068';
   g.fillRect(0, 0, 256, 256);
   const s = 64;
@@ -192,21 +243,24 @@ export function stoneTexture() {
       g.fill();
     }
   }
-  return toTexture(c, { repeat: [1, 6] });
+  return c;
 }
 
 export function floorTexture() {
-  const [c, g] = canvas(256, 256);
-  g.fillStyle = '#8a6448';
-  g.fillRect(0, 0, 256, 256);
-  for (let y = 0; y < 256; y += 32) {
-    g.fillStyle = 'rgba(0,0,0,0.2)';
-    g.fillRect(0, y, 256, 2);
-    const off = (y / 32) % 2 ? 64 : 0;
-    for (let x = off; x < 256 + 128; x += 128) g.fillRect(x, y, 2, 32);
-  }
-  noise(g, 256, 256, ['rgba(255,220,180,0.05)', 'rgba(0,0,0,0.05)'], 600, 3);
-  return toTexture(c, { repeat: [6, 6] });
+  const c = cachedSurface('deck', 'salon', () => {
+    const [c, g] = surfaceCanvas('deck', 256, 256);
+    g.fillStyle = '#8a6448';
+    g.fillRect(0, 0, 256, 256);
+    for (let y = 0; y < 256; y += 32) {
+      g.fillStyle = 'rgba(0,0,0,0.2)';
+      g.fillRect(0, y, 256, 2);
+      const off = (y / 32) % 2 ? 64 : 0;
+      for (let x = off; x < 256 + 128; x += 128) g.fillRect(x, y, 2, 32);
+    }
+    noise(g, 256, 256, ['rgba(255,220,180,0.05)', 'rgba(0,0,0,0.05)'], 600, 3);
+    return c;
+  });
+  return toTexture(c, { repeat: [6, 6], surface: 'deck' });
 }
 
 let blobTex;

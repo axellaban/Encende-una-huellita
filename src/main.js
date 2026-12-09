@@ -86,7 +86,7 @@ import { GUIDE_STEPS, renderGuide } from './guide.js';
 }
 import { portraitCanvas } from './scene/textures.js';
 import { setMusic, setSounds, isMusicOn, isSoundsOn, sparkle, tick, pauseAll, ding, setRiver, setMood, step, boop, clink, liftDoors, liftHum } from './audio.js';
-import { TIERS, pickTier, savedQuality, saveQuality, createAdaptiveResolution, reducedMotion } from './quality.js';
+import { TIERS, isMobile, pickTier, savedQuality, saveQuality, createAdaptiveResolution, reducedMotion } from './quality.js';
 import { FEATURED } from '../server/seed.js';
 
 const $ = (s) => document.querySelector(s);
@@ -172,6 +172,7 @@ let me; // tu personaje
 let captureNext = null; // modo foto
 let heaven = null; // el cielo que cambia con el piso
 let bloomPass = null;
+let ultra = null; // { mod, pack, env } si el nivel Ultra cargó bien
 let composer = null;
 let adaptive = null;
 let watercolor = null; // estilo acuarela (pase final)
@@ -185,7 +186,7 @@ function setupRenderer() {
   // Si el celular se queda sin memoria gráfica, el lienzo queda negro: recargamos un escalón más abajo.
   renderer.domElement.addEventListener('webglcontextlost', (e) => {
     e.preventDefault();
-    const next = tierName === 'high' ? 'mid' : 'low';
+    const next = tierName === 'ultra' ? 'high' : tierName === 'high' ? 'mid' : 'low';
     saveQuality(next);
     toast('✨ Ajustamos la calidad para que ande mejor en tu equipo…');
     setTimeout(() => location.reload(), 1200);
@@ -194,11 +195,13 @@ function setupRenderer() {
   renderer.toneMappingExposure = 1.12;
   adaptive = createAdaptiveResolution(renderer, (r) => { composer?.setPixelRatio(r); sizeWatercolor(); }, { max: tier.maxPixelRatio, min: tierName === 'low' ? 0.7 : 0.85 });
   if (tier.bloom) {
-    const rt = new THREE.WebGLRenderTarget(innerWidth, innerHeight, { type: THREE.HalfFloatType, samples: tierName === 'high' ? 4 : 2 });
+    const rt = new THREE.WebGLRenderTarget(innerWidth, innerHeight, { type: THREE.HalfFloatType, samples: tier.shadows ? 4 : 2 });
     composer = new EffectComposer(renderer, rt);
     composer.setPixelRatio(adaptive.ratio);
     composer.setSize(innerWidth, innerHeight);
     composer.addPass(new RenderPass(scene, camera));
+    // Ultra: oclusión ambiental sobre la escena ya dibujada (antes del bloom, en luz lineal).
+    if (ultra) composer.addPass(ultra.mod.createAO(scene, camera, innerWidth, innerHeight));
     // Un solo píxel NaN o infinito alcanza para que el bloom ponga toda la pantalla en negro: se limpia acá.
     composer.addPass(new ShaderPass({
       uniforms: { tDiffuse: { value: null } },
@@ -213,6 +216,7 @@ function setupRenderer() {
     bloomPass = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.5, 0.45, 0.9);
     composer.addPass(bloomPass);
     composer.addPass(new OutputPass());
+    if (ultra) composer.addPass(ultra.mod.createGrade());
     // Acuarela: el último pase, en el color final de la pantalla.
     watercolor = createWatercolorPass(watercolorOn() ? 1 : 0);
     composer.addPass(watercolor.pass);
@@ -284,6 +288,14 @@ async function buildScene() {
     Promise.all(['700 40px Caveat', '400 40px "Young Serif"', '800 30px Nunito'].map((f) => document.fonts?.load(f))).catch(() => {}),
     new Promise((r) => setTimeout(r, 2500)),
   ]);
+  // Ultra: el paquete horneado en Blender se baja y se enchufa ANTES de armar el jardín (ver src/ultra/ultra.js).
+  if (tier.ultra) {
+    try {
+      const mod = await import('./ultra/ultra.js');
+      const loaded = await mod.loadPack();
+      if (loaded) ultra = { mod, ...loaded };
+    } catch { /* sin paquete: queda como "Alta" */ }
+  }
   setupRenderer();
   world = buildWorld(scene, tier);
   hall = buildHall(scene, world.colliders, tier);
@@ -300,13 +312,18 @@ async function buildScene() {
   scene.add(me.group);
   spirits = createSpirits(scene, { blocked: controls.blocked, tier });
   heaven = createHeaven(scene, world, { renderer, bloom: bloomPass, tier });
+  if (ultra) {
+    // Relieve y brillo en las superficies horneadas, y el cielo como ambiente.
+    ultra.mod.applySurfaces(scene, ultra, renderer);
+    ultra.mod.applyEnvironment(scene, renderer, ultra);
+  }
   // Sombras de día en los pisos del cielo (sólo calidad alta): el sol proyecta tu sombra y la de los
   // espíritus sobre el piso del salón. La luz sigue a tu personaje (así alcanza un mapa chico).
-  if (tierName === 'high') {
+  if (tier.shadows) {
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     const L = world.moonLight;
-    L.shadow.mapSize.set(1024, 1024);
+    L.shadow.mapSize.set(tier.shadowSize, tier.shadowSize);
     Object.assign(L.shadow.camera, { left: -14, right: 14, top: 14, bottom: -14, near: 1, far: 150 });
     L.shadow.camera.updateProjectionMatrix();
     L.shadow.bias = -0.0008;
@@ -1447,6 +1464,7 @@ function openMenu() {
   $('#opt-watercolor').disabled = !watercolor;
   const q = savedQuality();
   $$('#opt-quality button').forEach((b) => b.classList.toggle('on', b.dataset.q === q));
+  $('#q-ultra').hidden = isMobile(); // Ultra es sólo para escritorio
   $('#menu').showModal();
 }
 $('#opt-music').onchange = (e) => { setMusic(e.target.checked); syncMusicBtn(); store.set('huellita.music', e.target.checked ? '1' : '0'); };

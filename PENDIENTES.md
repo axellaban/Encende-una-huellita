@@ -36,6 +36,15 @@ compu, modo demo y sin WebGL pasaron antes del ascensor, y SE también con el as
    la pose de brazos abiertos en `character.js` (pasarle `gliding` en `me.update`), estela de viento,
    un "puf" al aterrizar y probarlo.
 
+**Nivel Ultra con Blender (9/12/2026), hecho, falta medirlo en una placa real:**
+- Superficies PBR, cielo HDR, GTAO y pase de color sólo en escritorio (`AGENTS.md` → "Nivel Ultra",
+  `blender/README.md`). Probado con capturas (swiftshader) y 24 tests; **sin medir FPS**.
+- Para probarlo: Opciones → Calidad → Ultra, en una compu con placa de video. Si anda fluido, poner
+  `AUTO_ULTRA = true` en `src/quality.js`. Si no, bajar `grass`/`samples` de GTAO o apagarlo (`createAO`).
+- Siguiente paso acordado: ofrenda de Luca y muro de marcos en HD con luz horneada (lightmaps), después puente,
+  ascensor y el resto de los modelos (glTF + Draco, sólo escritorio). Está sin empezar.
+- Ojo con el recorrido (`scripts/recorrido.mjs`): no cubre Ultra; correrlo con `huellita.quality=ultra`.
+
 **Pedidos nuevos del dueño (24/11), sin empezar — hacer primero:**
 4. **Luca sólo en el piso 1.** Hoy su ofrenda (el `easel` de `hall.js`, con el retrato, la estampita, las
    velas, el arco y el marco "hoy en la ofrenda") se ve en los 99 pisos. Plan:

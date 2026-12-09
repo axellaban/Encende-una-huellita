@@ -1,0 +1,35 @@
+# Blender → nivel "Ultra" (sólo escritorio)
+
+Lo que se ve en el jardín sigue generándose con código. Esta carpeta es el **taller** que hornea, con Blender
+(Cycles, por CPU), lo que el nivel Ultra suma encima en escritorio. Los resultados quedan en `public/ultra/`
+y **van commiteados**: para jugar con la app no hace falta Blender.
+
+## Regenerar
+
+```bash
+python -m venv .venv && .venv/bin/pip install -r blender/requirements.txt   # bpy trae Blender adentro (~350 MB)
+.venv/bin/python blender/bake_surfaces.py            # las 6 superficies (~3 min); o una sola: ... bake_surfaces.py stone
+.venv/bin/python blender/bake_env.py                 # el cielo ambiente (segundos)
+```
+
+## Qué hay
+
+| Archivo | Qué hace |
+|---|---|
+| `bake_surfaces.py` | Arma con geometría real (tablas, adoquines y azulejos con bisel, repetidos alrededor para que encastren) madera, madera pintada, piso del salón, piedra, talavera y suelo. Renderiza desde arriba color, rugosidad, altura y oclusión ambiental, y de la altura saca las normales. |
+| `bake_env.py` | Cielo de crepúsculo violeta con resplandor de cempasúchil, como HDR equirectangular. Lo usan los reflejos del oro y el brillo de los materiales. |
+| `common.py` | Ayudas de escena, nodos y numpy. |
+
+Salida en `public/ultra/`: `<clave>.n.webp` (normales), `<clave>.orm.webp` (R oclusión, G rugosidad, B metal),
+`<clave>.d.webp` (claro/oscuro que se multiplica sobre el color), `env.hdr` y `manifest.json`.
+
+## Cómo calza con la app
+
+- El **color** sigue dibujándose en canvas (`src/scene/textures.js`, `muertos.js`); Blender pone el relieve, el
+  brillo y el claro/oscuro. Por eso la disposición de `bake_surfaces.py` (8 tablas de 32 px, adoquines de 64×32,
+  etc.) **tiene que calzar con la del canvas**: si cambiás una, cambiá la otra.
+- En Ultra, `textures.js` dibuja esos canvas a más resolución y les multiplica el `.d.webp`; después
+  `src/ultra/ultra.js` cambia los materiales Lambert por Standard con normales y ORM. Cada textura de canvas
+  se marca con `userData.surface` (`planks`, `paint`, `deck`, `stone`, `tile`, `ground`).
+- Para sumar una superficie: una función `layout_*` y una entrada en `SURFACES`, sumarle `surface:` en la
+  textura de canvas y su escala en `SURFACE_SCALE` de `textures.js`.

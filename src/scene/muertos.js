@@ -3,6 +3,7 @@
 // Todo dibujado/generado acá, sin modelos ni imágenes de terceros.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { surfaceCanvas, surfaceTexture } from './textures.js';
 
 export const PALETTE = {
   cempasuchil: '#ff9a1f',
@@ -113,7 +114,7 @@ let talaTex;
 // Azulejo de talavera.
 export function talaveraTexture() {
   if (talaTex) return talaTex;
-  const [c, g] = canvas(128, 128);
+  const [c, g] = surfaceCanvas('tile', 128, 128);
   g.fillStyle = '#f7f0e2';
   g.fillRect(0, 0, 128, 128);
   g.strokeStyle = '#1d4fa8';
@@ -129,7 +130,7 @@ export function talaveraTexture() {
   for (const [x, y] of [[8, 8], [120, 8], [8, 120], [120, 120]]) {
     g.beginPath(); g.arc(x, y, 12, 0, Math.PI * 2); g.fill();
   }
-  talaTex = tex(c, [1, 1]);
+  talaTex = surfaceTexture(c, { repeat: [1, 1], surface: 'tile' });
   return talaTex;
 }
 
@@ -191,7 +192,7 @@ const paintCache = new Map();
 // Madera pintada de colores con un friso de talavera abajo.
 export function paintedWallTexture(color) {
   if (paintCache.has(color)) return paintCache.get(color);
-  const [c, g] = canvas(256, 256);
+  const [c, g] = surfaceCanvas('paint', 256, 256);
   g.fillStyle = color;
   g.fillRect(0, 0, 256, 256);
   for (let x = 0; x < 256; x += 32) {
@@ -207,7 +208,7 @@ export function paintedWallTexture(color) {
     g.fillStyle = `rgba(255,240,220,${Math.random() * 0.05})`;
     g.fillRect(Math.random() * 256, Math.random() * 256, 4 + Math.random() * 10, 2);
   }
-  const t = tex(c);
+  const t = surfaceTexture(c, { surface: 'paint' });
   paintCache.set(color, t);
   return t;
 }
