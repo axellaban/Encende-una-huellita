@@ -667,7 +667,7 @@ export function buildWorld(scene, tier, kit = null) {
   scene.add(moon);
 
   // ---------- luces generales ----------
-  const hemi = new THREE.HemisphereLight('#a184d8', '#2c2414', 1.3);
+  const hemi = new THREE.HemisphereLight('#a184d8', tier.ultra ? '#523119' : '#2c2414', 1.3);
   scene.add(hemi);
   const moonLight = new THREE.DirectionalLight('#c3c4ff', 0.6);
   moonLight.position.set(-30, 50, -40);
