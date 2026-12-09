@@ -2,34 +2,39 @@
 <html lang="es">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content" />
     <title>Encendé una huellita · un jardín para recordar a tu mascota</title>
     <meta name="description" content="Un jardín memorial en 3D, gratis y sin registro, para recordar a tu perro, gato o cualquier mascota. Poné su foto en el muro, encendé una vela, dejá flores y firmá el libro de visitas." />
+    <link rel="canonical" href="https://encende-una-huellita.vercel.app/" />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Encendé una huellita" />
+    <meta property="og:locale" content="es_AR" />
+    <meta property="og:title" content="Encendé una huellita 🕯️ Un jardín de luz para recordar a tu mascota" />
+    <meta property="og:description" content="Poné su foto, encendé una vela y dejale flores. Gratis, sin registrarte, en un minuto 🐾" />
+    <meta property="og:url" content="https://encende-una-huellita.vercel.app/" />
+    <meta property="og:image" content="https://encende-una-huellita.vercel.app/og.jpg?v=2" />
+    <meta property="og:image:secure_url" content="https://encende-una-huellita.vercel.app/og.jpg?v=2" />
+    <meta property="og:image:type" content="image/jpeg" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="El jardín de las huellitas: un memorial de luz para las mascotas que amamos" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="Encendé una huellita 🕯️ Un jardín de luz para recordar a tu mascota" />
+    <meta name="twitter:description" content="Poné su foto, encendé una vela y dejale flores. Gratis, sin registrarte, en un minuto 🐾" />
+    <meta name="twitter:image" content="https://encende-una-huellita.vercel.app/og.jpg?v=2" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content" />
     <meta name="theme-color" content="#1c0f2c" />
     <meta name="color-scheme" content="dark" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <meta name="apple-mobile-web-app-title" content="Huellita" />
-    <meta property="og:type" content="website" />
-    <meta property="og:title" content="Encendé una huellita" />
-    <meta property="og:description" content="Un jardín en 3D para recordar a las mascotas que amamos. Encendé una vela 🕯️" />
-    <meta property="og:url" content="https://encende-una-huellita.vercel.app/" />
-    <meta property="og:image" content="https://encende-una-huellita.vercel.app/og.jpg" />
-    <meta property="og:image:alt" content="El camino de pétalos hacia la ofrenda del jardín, al atardecer" />
-    <meta name="twitter:image" content="https://encende-una-huellita.vercel.app/og.jpg" />
-    <link rel="canonical" href="https://encende-una-huellita.vercel.app/" />
-    <meta property="og:image:width" content="1200" />
-    <meta property="og:image:height" content="630" />
-    <meta property="og:locale" content="es_AR" />
-    <meta name="twitter:card" content="summary_large_image" />
     <link rel="icon" href="/logo.svg" type="image/svg+xml" />
     <link rel="icon" href="/icon-192.png" type="image/png" sizes="192x192" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <link rel="manifest" href="/manifest.webmanifest" />
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link href="https://fonts.googleapis.com/css2?family=Caveat:wght@500;700&family=Cormorant+Garamond:ital,wght@0,500;0,600;0,700;1,500;1,600&family=DM+Sans:opsz,wght@9..40,400;9..40,500;9..40,600;9..40,700;9..40,800&family=Nunito:wght@600;700;800&family=Young+Serif&display=swap" rel="stylesheet" />
+    <!-- Tipografías propias (src/fonts.css). Nunito sólo la usan los carteles del 3D: precargada, está lista
+         cuando se arma el jardín (las demás aparecen en la pantalla de inicio y se piden solas). -->
+    <link rel="preload" href="/src/fonts/nunito-latin.woff2" as="font" type="font/woff2" crossorigin />
   </head>
   <body class="intro">
     <canvas id="scene" aria-label="Jardín memorial en 3D. Usá el botón Huellitas para ver la lista."></canvas>
@@ -45,7 +50,6 @@
           </button>
         </div>
         <nav class="chips filters desk" aria-label="Explorar">
-          <button class="chip featured-chip" data-featured>🕯️ Visitar a <span class="featured-name">Luca</span></button>
           <button class="chip today-chip" data-today>✨ Hoy <b class="today-count">0/4</b></button>
           <button class="chip" data-list="all">🐾 Todas las huellitas</button>
           <button class="chip" data-list="waiting">🌙 Esperando una vela</button>
@@ -55,6 +59,7 @@
         <button class="bday" id="bday" hidden></button>
       </div>
       <div class="top-right">
+        <button class="chip desk" id="top-me-chip" title="Cambiar tu nombre y personaje"><span class="avatar" id="top-me-initial">·</span><span id="top-me-name">…</span>&nbsp;✏️</button>
         <button class="btn primary desk" id="add-btn">＋ Sumar a mi mascota</button>
         <button class="btn ghost round" id="music-btn" aria-pressed="false" aria-label="Música">
           <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="currentColor" d="M9 18.5A2.5 2.5 0 1 1 6.5 16c.53 0 1.02.17 1.42.45V5.6l11-2.2v12.1A2.5 2.5 0 1 1 16.5 13c.53 0 1.02.17 1.42.45V6.27L9.92 7.87V18.5H9z"/></svg>
@@ -89,10 +94,12 @@
     <!-- paseo con el espíritu de tu mascota -->
     <div class="walk-hud" id="walk-hud" hidden>
       <button class="walk-who" id="walk-who" aria-label="Ver su lugar"><img id="walk-photo" alt="" /><span><small>Paseando con</small><b id="walk-name"></b></span></button>
+      <button class="walk-act" id="walk-treat" aria-label="Darle un mimo o premio" title="Darle un mimo">🦴</button>
       <button class="walk-act" id="walk-photo-btn" aria-label="Sacar una foto juntos">📸</button>
       <button class="walk-act" id="walk-call" aria-label="Llamarlo">📣</button>
       <button class="walk-act x-act" id="walk-stop" aria-label="Terminar el paseo">✕</button>
     </div>
+    <button class="return-hall" id="return-hall" hidden aria-label="Volver al salón">🏛️ <span>Volver al salón</span> <b id="return-dist"></b></button>
     <div class="confetti" id="confetti" aria-hidden="true"></div>
 
     <div class="hint" id="hint"><span class="hand">👆</span><span id="hint-text">Tocá el piso para caminar · Arrastrá para mirar</span></div>
@@ -115,7 +122,34 @@
     <!-- ---------- entrada ---------- -->
     <div class="splash" id="splash">
       <div class="picado-strip" aria-hidden="true"></div>
-      <div class="candle-css" aria-hidden="true"><i></i></div>
+      <div class="candle-css" aria-hidden="true">
+        <span class="candle-aura"></span>
+        <svg class="candle-art" viewBox="0 0 100 130" width="100" height="130">
+          <defs>
+            <linearGradient id="votive-glass" x1="0" y1="0" x2="1" y2=".2"><stop stop-color="#9c3d24" /><stop offset=".24" stop-color="#e18a46" /><stop offset=".5" stop-color="#f7bf73" /><stop offset=".78" stop-color="#b85428" /><stop offset="1" stop-color="#76263c" /></linearGradient>
+            <linearGradient id="votive-gold"><stop stop-color="#a9581f" /><stop offset=".45" stop-color="#fff0b0" /><stop offset="1" stop-color="#d68129" /></linearGradient>
+            <linearGradient id="votive-fire" x1="0" y1="1" x2=".3" y2="0"><stop stop-color="#ff772b" /><stop offset=".55" stop-color="#ffce57" /><stop offset="1" stop-color="#fff3bf" /></linearGradient>
+            <radialGradient id="votive-wax"><stop stop-color="#fff9d8" /><stop offset="1" stop-color="#e7b56e" /></radialGradient>
+          </defs>
+          <ellipse cx="50" cy="119" rx="36" ry="7" fill="#ffb44b" opacity=".13" />
+          <path d="M24 58h52l-4 51c-1 12-43 12-44 0Z" fill="url(#votive-glass)" stroke="#ffc471" stroke-width="1.2" />
+          <path d="m31 65 3 40" stroke="#fff1c5" stroke-width="3" opacity=".4" stroke-linecap="round" />
+          <path d="m69 67-2 34" stroke="#ffd99a" stroke-width="1.3" opacity=".3" />
+          <ellipse cx="50" cy="59" rx="26" ry="7" fill="url(#votive-gold)" />
+          <ellipse cx="50" cy="58" rx="22" ry="4.5" fill="url(#votive-wax)" />
+          <path d="M50 57q-3-5 0-10" fill="none" stroke="#5c3028" stroke-width="2.2" stroke-linecap="round" />
+          <g class="candle-fire">
+            <path d="M50 10c2 14 13 20 13 31a13 13 0 0 1-26 0c0-12 11-19 13-31Z" fill="url(#votive-fire)" />
+            <path d="M50 29c1 8 6 11 6 17a6 6 0 0 1-12 0c0-7 5-10 6-17Z" fill="#fff8d9" />
+          </g>
+          <g fill="none" stroke="#ffe1a1" stroke-width=".8" opacity=".8"><path d="m31 74 4-3 4 3 4-3 7 3 7-3 4 3 4-3 4 3M31 103l4 3 4-3 4 3 7-3 7 3 4-3 4 3 4-3" /><ellipse cx="50" cy="88" rx="12" ry="13" /></g>
+          <g fill="#ffe1a1"><path d="M50 86c-3-5-8 0-6 3l-2 3c0 5 16 5 16 0l-2-3c2-3-3-8-6-3Z" /><ellipse cx="43" cy="83" rx="2" ry="3" transform="rotate(-25 43 83)" /><ellipse cx="48" cy="80" rx="2" ry="3" /><ellipse cx="53" cy="80" rx="2" ry="3" /><ellipse cx="58" cy="83" rx="2" ry="3" transform="rotate(25 58 83)" /></g>
+          <path d="M28 109q22 9 44 0l-1 6q-21 9-42 0Z" fill="url(#votive-gold)" />
+          <g fill="#ef891b" stroke="#ffc144" stroke-width="1"><path d="m17 110-7-4 2 8-6 5 8 1 4 7 4-7 8-1-6-5 2-8-7 4-1-8Z" /><path d="m81 112-6-4 1 7-5 4 7 1 3 6 4-6 7-1-5-4 1-7-6 4-1-7Z" /></g>
+          <g fill="#ffd35e"><circle cx="18" cy="116" r="4" /><circle cx="81" cy="117" r="3.5" /></g>
+        </svg>
+        <span class="candle-embers"><i></i><i></i><i></i><i></i><i></i></span>
+      </div>
       <div class="splash-pet" id="splash-pet" hidden>
         <div class="splash-frame"><img id="splash-photo" alt="" /></div>
         <p class="splash-invite" id="splash-invite"></p>
@@ -124,8 +158,36 @@
       </div>
       <h1>Encendé una huellita</h1>
       <p class="splash-quote">Mientras los recordemos, siguen con nosotros.<br /><span>Seguí los pétalos hasta su ofrenda.</span></p>
-      <button class="btn primary big" id="enter" disabled><span id="enter-label">Preparando el jardín…</span></button>
-      <p class="splash-sub">Con sonido 🔊 · Gratis y sin registro</p>
+      <p class="splash-night" id="splash-night" hidden></p>
+      <div class="splash-loading" id="garden-loading" role="status" aria-live="polite" aria-atomic="true">
+        <div class="loading-heading">
+          <svg class="loading-hourglass" viewBox="0 0 32 40" width="28" height="35" aria-hidden="true">
+            <path d="M6 3h20M6 37h20M8 4v6c0 5 8 7 8 10s-8 5-8 10v6M24 4v6c0 5-8 7-8 10s8 5 8 10v6" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" />
+            <path d="M11 9h10c0 4-5 5-5 8 0-3-5-4-5-8Zm5 15 6 9H10Z" fill="currentColor" opacity=".8" />
+          </svg>
+          <strong id="loading-label">Preparando el jardín…</strong>
+        </div>
+        <p>Esto puede demorar unos momentos.<br />Te avisamos cuando esté listo para entrar.</p>
+        <div class="loading-track" aria-hidden="true"><i></i></div>
+      </div>
+      <button class="btn primary big enchanted-enter" id="enter" disabled hidden>
+        <span class="enter-petals" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i></span>
+        <span class="enter-candle" aria-hidden="true">
+          <svg viewBox="0 0 48 56" width="38" height="45">
+            <g fill="#f9a125" stroke="#ffcb57" stroke-width="1">
+              <ellipse cx="24" cy="35" rx="7" ry="15" /><ellipse cx="24" cy="35" rx="7" ry="15" transform="rotate(45 24 35)" /><ellipse cx="24" cy="35" rx="7" ry="15" transform="rotate(90 24 35)" /><ellipse cx="24" cy="35" rx="7" ry="15" transform="rotate(135 24 35)" />
+            </g>
+            <rect x="18" y="28" width="12" height="21" rx="3" fill="#fff0c9" />
+            <path class="enter-flame" d="M24 5c-1 6-7 10-7 15a7 7 0 0 0 14 0c0-5-4-10-7-15Z" fill="#ffd775" />
+            <path d="M24 15c-2 3-3 5-3 7a3 3 0 0 0 6 0c0-2-1-4-3-7Z" fill="#fff9df" />
+          </svg>
+        </span>
+        <span class="enter-copy"><span id="enter-label">Entrar al jardín</span><small class="enter-note" aria-hidden="true">Un camino de luz te espera</small></span>
+        <span class="enter-arrow" aria-hidden="true">✦</span>
+        <span class="enter-picado" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>
+      </button>
+      <p id="connection-error" class="splash-sub" role="alert" hidden></p>
+      <button id="backup-demo" class="btn soft" hidden>Guardar una copia de mis recuerdos</button>
     </div>
 
     <!-- ---------- sin WebGL ---------- -->
@@ -147,7 +209,7 @@
         <li><span>🖼️</span><div><b>Dale un lugar.</b> Tocá un marco libre para sumar a tu mascota.</div></li>
         <li><span>🐾</span><div><b>Sacalo a pasear.</b> Su espíritu te acompaña y juega en el Prado.</div></li>
       </ul>
-      <button class="btn primary wide" data-close data-then="featured">🕯️ Conocer a <span class="featured-name">Luca</span></button>
+      <button class="btn primary wide" data-close data-then="featured">🕯️ Visitar una huellita</button>
       <button class="btn soft wide" data-close data-then="add">🐾 Darle un lugar a mi mascota</button>
       <button class="btn soft wide" data-close data-then="guide">🕯️ La sexta etapa del duelo</button>
       <button class="btn link wide" data-close>Explorar el jardín</button>
@@ -199,6 +261,46 @@
     </dialog>
 
     <!-- ---------- ficha de una huellita ---------- -->
+    <!-- el libro del piso 99: "La sexta etapa", página por página -->
+    <dialog class="tome" id="tome" aria-label="La sexta etapa">
+      <button class="x" data-close aria-label="Cerrar el libro">✕</button>
+      <div class="tome-book" id="tome-book">
+        <article class="tome-page" id="tome-page" aria-live="polite"></article>
+      </div>
+      <nav class="tome-nav">
+        <button id="tome-prev" aria-label="Página anterior">‹</button>
+        <span id="tome-count"></span>
+        <button id="tome-next" aria-label="Página siguiente">›</button>
+      </nav>
+    </dialog>
+
+    <!-- modo obituario: la huellita a pantalla completa (el nicho en 3D, sus datos y los gestos abajo) -->
+    <section class="obit" id="obit" hidden aria-label="Obituario">
+      <header class="obit-head">
+        <button class="obit-back" id="obit-back" aria-label="Volver al jardín">‹</button>
+        <div class="obit-title">
+          <h2 id="obit-name"></h2>
+          <p class="obit-years" id="obit-years"></p>
+          <p class="obit-msg" id="obit-msg"></p>
+          <button class="obit-lit" id="obit-lit" hidden></button>
+          <p class="obit-visits" id="obit-visits" hidden></p>
+        </div>
+        <button class="obit-photo" id="obit-photo" aria-label="Sacar una foto">📷</button>
+      </header>
+      <button class="obit-nav prev" id="obit-prev" aria-label="Huellita anterior">‹</button>
+      <button class="obit-nav next" id="obit-next" aria-label="Huellita siguiente">›</button>
+      <p class="obit-hint" id="obit-hint" hidden></p>
+      <nav class="obit-dock" id="obit-dock" aria-label="Gestos">
+        <button data-do="candle" class="main"><i>🕯️</i><b data-n="candles"></b><span>Vela</span></button>
+        <button data-do="flower"><i>🌸</i><b data-n="flowers"></b><span>Flor</span></button>
+        <button data-do="gift"><i>🎁</i><b data-n="gifts"></b><span>Regalito</span></button>
+        <button data-do="hug"><i>🫂</i><span>Abrazo</span></button>
+        <button data-do="book"><i>📖</i><b data-n="guestbookCount"></b><span>Libro</span></button>
+        <button data-do="share"><i>💌</i><span>Compartir</span></button>
+        <button data-do="keep"><i>🖼️</i><span>Recuerdo</span></button>
+        <button data-do="more"><i>✨</i><span>Su historia</span></button>
+      </nav>
+    </section>
     <aside class="sheet" id="sheet" hidden aria-label="Huellita" aria-modal="false">
       <div class="sheet-grab" id="sheet-grab"><span></span></div>
       <button class="x" id="sheet-x" aria-label="Cerrar">✕</button>
@@ -212,10 +314,11 @@
             <button class="voice-btn" id="s-voice" hidden>🔊 Escuchar su voz</button>
           </div>
         </div>
+        <p class="msg" id="s-msg"></p>
         <div class="counts">
-          <span><i>🕯️</i><b id="s-candles">0</b> velas</span>
-          <span><i>🌸</i><b id="s-flowers">0</b> flores</span>
-          <span><i>📖</i><b id="s-gb">0</b> firmas</span>
+          <span><i>🕯️</i><b id="s-candles">0</b> <span data-one="vela" data-many="velas">velas</span></span>
+          <span><i>🌸</i><b id="s-flowers">0</b> <span data-one="flor" data-many="flores">flores</span></span>
+          <span><i>📖</i><b id="s-gb">0</b> <span data-one="firma" data-many="firmas">firmas</span></span>
         </div>
         <div class="actions">
           <button class="btn primary candle-btn" id="s-candle"><span class="flame-ic">🕯️</span><span id="s-candle-label">Encender una vela</span></button>
@@ -229,11 +332,11 @@
           </div>
         </div>
         <div class="gathering" id="s-gathering" hidden></div>
+        <div class="candles-who" id="s-candles-who" hidden></div>
         <div class="eternal" id="s-eternal"></div>
         <div class="glow-card" id="s-glow" hidden></div>
         <div class="shelf-row" id="s-shelf" hidden></div>
         <div class="gifts-row" id="s-gifts" hidden></div>
-        <p class="msg" id="s-msg"></p>
         <figure class="estampita" id="s-card" hidden><img alt="" /></figure>
         <button class="btn pass-btn wide" id="s-pass" hidden><span>✨</span><span id="s-pass-label">Pasá la luz</span></button>
         <button class="btn walk-btn wide" id="s-walk" hidden><span class="paw">🐾</span><span id="s-walk-label">Sacar a pasear</span></button>
@@ -249,6 +352,7 @@
             <button data-tool="gathering"><i>🗓️</i>Encuentro</button>
             <button data-tool="invite"><i>👨‍👩‍👧</i>Invitar</button>
             <button data-tool="diary"><i>📖</i>Escribir</button>
+            <button data-tool="gb-toggle" id="tool-gb-toggle"><i>🔒</i><span id="tool-gb-label">Cerrar libro</span></button>
           </div>
           <input type="file" accept="image/*" id="extra-photo-input" class="sr" />
         </section>
@@ -259,6 +363,7 @@
         </section>
         <section class="guestbook">
           <h3>Libro de visitas</h3>
+          <p class="tiny" id="gb-closed-msg" hidden>🔒 La familia cerró el libro de visitas.</p>
           <form id="gb-form">
             <textarea name="text" maxlength="280" rows="2" required placeholder="¿Le dejás unas palabras a su familia?"></textarea>
             <div class="ideas" id="gb-ideas"></div>
@@ -270,6 +375,7 @@
           <ul id="gb-list"></ul>
         </section>
         <button class="btn link danger" id="s-delete" hidden>Quitar esta huellita del muro</button>
+        <button class="btn link subtle" id="s-report" hidden>🚩 Denunciar u ocultar esta huellita</button>
       </div>
     </aside>
 
@@ -295,7 +401,7 @@
       <button class="x" data-close aria-label="Cerrar">✕</button>
       <p class="eyebrow">Ascensor</p>
       <h2>¿A qué <em>piso</em>?</h2>
-      <p class="sub">99 pisos, del jardín al cielo. Cuanto más alto, más luz. Cada piso tiene lugar para 90 huellitas.</p>
+      <p class="sub">99 pisos, del jardín al cielo. Cuanto más alto, más luz. Cada piso tiene lugar para 270 huellitas.</p>
       <p class="floor-here" id="floor-here"></p>
       <div class="floor-list" id="floor-list"></div>
     </dialog>
@@ -304,13 +410,13 @@
     <dialog class="modal hub" id="hub" aria-label="Menú">
       <div class="hub-grab" aria-hidden="true"><span></span></div>
       <div class="hub-head">
-        <button class="chip" id="me-chip" title="Así te ven los demás"><span class="avatar" id="me-initial">·</span><span id="me-name">…</span></button>
+        <button class="chip" id="me-chip" title="Cambiar tu nombre y personaje"><span class="avatar" id="me-initial">·</span><span id="me-name">…</span>&nbsp;✏️</button>
         <span class="chip here-chip"><i class="dot"></i><b id="here">1</b>&nbsp;<span>acá ahora</span></span>
         <button class="chip round-chip" id="hub-music" aria-pressed="false" aria-label="Música">🎵</button>
       </div>
       <div class="hub-grid">
         <button data-list="all"><span class="ic">🐾</span><span>Huellitas</span></button>
-        <button data-featured><span class="ic">🕯️</span><span class="featured-name">Luca</span></button>
+        <button data-featured><span class="ic">🕯️</span><span>Visitar</span></button>
         <button data-today><span class="ic">✨<i class="badge today-count">0/4</i></span><span>Hoy</span></button>
         <button class="hub-add" data-then="add"><span class="ic">＋</span><span>Sumar mascota</span></button>
         <button data-then="floors"><span class="ic">🛗</span><span>Piso <b class="floor-num">1</b></span></button>
@@ -326,6 +432,7 @@
         <button data-then="comfort"><span>💌</span>Consuelo</button>
       </div>
       <div class="hub-links">
+        <button data-then="me">👤 Mi nombre y personaje</button>
         <button data-list="waiting">🌙 Esperando una vela</button>
         <button data-list="birthday">🎂 Cumpleaños</button>
         <button data-then="help">💡 Cómo funciona</button>
@@ -350,6 +457,15 @@
             <button data-q="high">Alta</button>
             <button data-q="mid">Media</button>
             <button data-q="low">Ahorro</button>
+          </div>
+          <small class="quality-status" id="quality-status">Auto empieza en Alta y se ajusta sólo si hace falta.</small>
+        </div>
+        <div class="quality">
+          <span>🌙 Cielo del jardín</span>
+          <div class="seg" id="opt-sky">
+            <button data-sky="night">Noche</button>
+            <button data-sky="sunset">Atardecer</button>
+            <button data-sky="meteors">Estrellas</button>
           </div>
         </div>
         <label class="toggle"><span>🙈 Modo tranquilo (ocultar visitantes)</span><input type="checkbox" id="opt-quiet" /><i></i></label>
@@ -405,7 +521,7 @@
     </dialog>
 
     <!-- ---------- herramientas de la familia ---------- -->
-    <dialog class="modal" id="edit">
+    <dialog class="modal full-mobile" id="edit">
       <button class="x" data-close aria-label="Cerrar">✕</button>
       <h2>✏️ Editar</h2>
       <p class="sub">Cambiá la foto o las palabras. Sólo la familia puede hacerlo.</p>
@@ -470,11 +586,20 @@
     <!-- ---------- farolillo, consuelo y compartir ---------- -->
     <dialog class="modal small-modal" id="me-dialog">
       <button class="x" data-close aria-label="Cerrar">✕</button>
-      <p class="eyebrow">Así te ven los demás</p>
+      <p class="eyebrow">Tu personaje</p>
       <h2><span id="me-dialog-name"></span></h2>
-      <p class="sub">Elegí el color de tu sarape, qué llevás en la cabeza y tu peinado. Los demás visitantes te ven así.</p>
+      <p class="sub">Poné tu nombre y elegí tu ropa, color, qué llevás en la cabeza y tu peinado. Así te ven los demás en el jardín.</p>
+      <label class="field">Tu nombre
+        <input type="text" id="me-name-input" maxlength="30" placeholder="Tu nombre o apodo…" autocomplete="nickname" />
+      </label>
       <div class="look">
-        <fieldset class="look-row"><legend>Tu sarape</legend><div id="me-hues" class="look-inline"></div></fieldset>
+        <fieldset class="look-row"><legend>Tu color</legend><div id="me-hues" class="look-inline"></div></fieldset>
+        <fieldset class="look-row"><legend>Tu ropa</legend>
+          <label><input type="radio" name="me-outfit" value="0" /><span>🧣 Sarape</span></label>
+          <label><input type="radio" name="me-outfit" value="1" /><span>🧶 Con rebozo</span></label>
+          <label><input type="radio" name="me-outfit" value="2" /><span>🧥 Poncho</span></label>
+          <label><input type="radio" name="me-outfit" value="3" /><span>🦺 Chaleco</span></label>
+        </fieldset>
         <fieldset class="look-row"><legend>En la cabeza</legend>
           <label><input type="radio" name="me-head" value="crown" /><span>🌼 Corona de flores</span></label>
           <label><input type="radio" name="me-head" value="hat" /><span>👒 Sombrero</span></label>
@@ -520,8 +645,8 @@
       <button class="x" data-close aria-label="Cerrar">✕</button>
       <h2>📸 Tu <em>foto</em></h2>
       <p class="sub" id="photo-dialog-sub">Un recuerdo de tu visita al jardín.</p>
-      <img class="photo-polaroid" id="photo-preview" alt="Tu foto en el jardín" />
-      <button class="btn primary wide" id="photo-share">💌 Compartir en historias</button>
+      <img class="photo-polaroid" id="polaroid-preview" alt="Tu foto en el jardín" />
+      <div class="share-row"><button class="btn primary" id="photo-share">💌 Compartir</button><button class="btn soft" id="photo-save">⬇️ Guardar</button></div>
       <button class="btn soft wide" id="photo-again">🔄 Sacar otra</button>
     </dialog>
     <div class="flash" id="flash" hidden aria-hidden="true"></div>
@@ -532,16 +657,18 @@
       <h2>Su <em>estampita</em></h2>
       <p class="sub">Para guardar, imprimir o compartir en tus historias.</p>
       <div class="keep-img"><img id="keep-img" alt="Estampita de recuerdo" /><p id="keep-wait">Pintándola…</p></div>
-      <div class="keep-acts"><a class="btn soft" id="keep-save" download="recuerdo.png">⬇️ Guardar</a><button class="btn primary" id="keep-share">💌 Compartir</button></div>
+      <div class="keep-acts"><button class="btn soft" id="keep-save">⬇️ Guardar</button><button class="btn soft" id="keep-qr" aria-pressed="false">📱 Con QR</button><button class="btn primary" id="keep-share">💌 Compartir</button></div>
     </dialog>
 
     <dialog class="modal small-modal" id="share">
       <button class="x" data-close aria-label="Cerrar">✕</button>
       <h2>💌 Compartir</h2>
       <p class="sub" id="share-sub">Tus amigos pueden tocar el enlace y encender una vela en segundos.</p>
-      <canvas id="share-preview" width="1080" height="1920"></canvas>
-      <button class="btn primary wide" id="share-image">📸 Compartir como imagen (historias)</button>
-      <button class="btn soft wide" id="share-link">🔗 Enviar el enlace</button>
+      <canvas id="share-preview" width="1080" height="1920" hidden></canvas>
+      <div class="share-card"><img id="share-img" alt="Tarjeta para compartir en historias" hidden /><p id="share-wait">Pintándola…</p></div>
+      <a class="btn wa wide" id="share-wa" href="#" target="_blank" rel="noopener"><span aria-hidden="true">💬</span> Enviar por WhatsApp</a>
+      <div class="share-row"><button class="btn primary" id="share-image">📸 Compartir</button><button class="btn soft" id="share-save">⬇️ Guardar</button></div>
+      <button class="btn soft wide" id="share-link">🔗 Compartir el enlace</button>
     </dialog>
 
     <!-- transición del ascensor -->

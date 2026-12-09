@@ -87,8 +87,9 @@ ofrenda, encendé una vela, dejá flores y firmá su libro de visitas.
   su ficha, la repisa con cada regalito y cuántos le dejaron.
 - **Farolitos de papel calado** en guirnaldas sobre el camino y colgando de la pérgola del salón,
   canteros, un estanque y pétalos que se levantan al caminar.
-- **Intro de película**: la cámara baja desde la Vía Láctea, pasa sobre el salón y cruza el río hasta
-  quedar detrás tuyo, con dos leyendas. La música cambia con el lugar (vals en el jardín, campanitas en
+- **Intro de película**: la cámara baja desde la Vía Láctea, pasa sobre el salón, llega al río y vuelve
+  por el puente bajo el arcoíris hasta quedar detrás tuyo, frente a la ofrenda, con dos leyendas.
+  Si salteás la intro, empezás en ese mismo lugar. La música cambia con el lugar (vals en el jardín, campanitas en
   el salón, mayor y luminosa en el cielo) y los pasos suenan distinto en piedra, pasto, madera o nube.
 - **Recuerdo**: una estampita con la foto bajo un arco dorado, el nombre, las fechas y las palabras de
   la familia, para guardar, imprimir o compartir.
@@ -159,11 +160,18 @@ tarjeta para historias, farolillo que se va volando y palabras de consuelo.
   la arrastrás para abrirla entera o hacia abajo para cerrarla.
 - Formularios a pantalla completa con el botón siempre visible, campos de 16 px (sin zoom en iPhone),
   áreas seguras del notch respetadas, vibración al encender una vela y modo horizontal.
-- **Calidad automática**: detecta el dispositivo (alta / media / ahorro) y ajusta la resolución en
-  vivo según los cuadros por segundo. Se puede cambiar a mano en *Más → Calidad gráfica*.
+- **Calidad automática**: empieza en Alta en todos los equipos. Primero ajusta la resolución y sólo
+  pasa a Media si el jardín sigue lento de forma sostenida, sin recargar la página. La carga y los
+  fallos gráficos puntuales no bajan la calidad; cada nueva visita vuelve a empezar en Alta. Ahorro se
+  ofrece como último recurso y requiere elegirlo. La selección manual en *Opciones → Calidad gráfica*
+  se conserva y se respeta.
 - Se puede agregar a la pantalla de inicio como app.
 
 ## Publicarlo en Vercel
+
+La producción de este repositorio ya está conectada a Upstash y publica desde `main` con Node 22.
+La base está vinculada sólo a Production; las previews conservan el modo demo. Estas instrucciones
+sirven para un proyecto nuevo:
 
 1. En Vercel: **Add New → Project** e importá este repositorio. No hace falta tocar nada:
    `vercel.json` ya configura el build (Vite → `dist/`) y la API (`api/handler.js`).
@@ -175,10 +183,11 @@ tarjeta para historias, farolillo que se va volando y palabras de consuelo.
 Sin el paso 2 el sitio funciona igual en **modo demo**: cada visitante ve sólo lo que suma en su
 propio navegador (aparece un aviso abajo). Con Upstash conectado, todo es compartido y en vivo.
 
-**Antes de conectar una base a un sitio que ya se usó en modo demo:** los recuerdos de esos
-navegadores no se importan automáticamente. No borres sus datos; el rescate está pendiente en
-`PENDIENTES.md`. El permiso de edición también se guarda en el navegador: conservá el enlace de
-familia para poder entrar desde otro dispositivo.
+**Si ya usaste el sitio en modo demo:** volvé a entrar desde ese mismo navegador. El jardín recupera
+automáticamente sus huellitas, fotos, voz, diarios, libros, regalitos y notas en la base compartida,
+conservando el acceso familiar y una copia original en el dispositivo. Si se corta la conexión,
+podés reintentar sin duplicados o guardar una copia. Conservá el enlace de familia para poder
+editar desde otro dispositivo; todavía no hay inicio de sesión ni recuperación por email.
 
 La base conserva el historial de diarios, mensajes, regalitos, notas y gestos sin borrar los
 anteriores cuando llegan nuevos. La interfaz muestra los más recientes; consultar los anteriores
@@ -260,6 +269,7 @@ lab/gifts.html          Los 36 regalitos en 3D juntos (sólo en desarrollo)
 | Método y ruta | Qué hace |
 | --- | --- |
 | `GET /api/health` | Si hay base de datos conectada |
+| `POST /api/import` | Recupera por lotes los recuerdos del modo demo, con recibos para reintentar y permisos familiares nuevos |
 | `GET /api/memorials` | Todas las huellitas y totales |
 | `POST /api/memorials` | Crea una (`name`, `species`, `photo` como data URL, `birthday`/`passedDay` en `MM-DD`, `message`, `slot`, `look` = `{fur, ears, size, pattern}`). Devuelve `editToken` |
 | `GET /api/memorials/:id` | Una huellita con su libro de visitas |
@@ -292,5 +302,6 @@ La investigación inicial, hecha con [REA](https://github.com/morluto/rea), est�
 
 ## Pendientes
 
-Lo que falta, priorizado, está en [`PENDIENTES.md`](PENDIENTES.md). Lo más urgente: conectar Upstash en
-Vercel (hoy el sitio publicado está en modo demo), moderación mínima y probarlo en teléfonos reales.
+Lo que falta, priorizado, está en [`PENDIENTES.md`](PENDIENTES.md). Lo más urgente: moderación mínima,
+recuperación de acceso por email y probarlo en teléfonos reales. Producción ya usa Upstash y rescata
+los recuerdos del modo demo al volver a visitar desde el navegador que los creó.

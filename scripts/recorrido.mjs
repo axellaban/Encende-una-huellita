@@ -16,6 +16,7 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const URL0 = process.argv[2] || 'http://localhost:8787';
 const ONLY = (process.argv[3] || 'celular,se,acostado,compu,demo,sinwebgl').split(',');
 const GL = ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'];
+const CHROME = process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : {};
 const PHOTO = path.join(ROOT, 'public/huellitas/luca-2.jpg');
 
 let fails = 0;
@@ -42,7 +43,15 @@ const toastText = (p) => text(p, '#toast');
 const toastIs = (p, re, ms = 9000) => p.waitForFunction((src) => new RegExp(src, 'i').test(document.querySelector('#toast')?.textContent || ''), re.source, { timeout: ms }).then(() => true, () => false);
 // Clic "de verdad" (que el elemento esté visible y no tapado); si falla, cuenta como error.
 async function tap(p, tag, sel, label = sel) {
-  try { await p.click(sel, { timeout: 15000 }); return true; } catch (e) {
+  try { await p.click(sel, { timeout: 15000 }); return true; } catch (e0) {
+    // Con el emulador a ~1 cuadro por segundo, Playwright a veces no llega a ver el botón "quieto"
+    // (sigue animándose la escena detrás). Si nada lo tapa, se reintenta forzando el clic.
+    if (!/intercepts|not visible|outside of the viewport/.test(e0.message)) {
+      // A veces el clic llegó igual (el botón cerraba un diálogo y ya no está): eso cuenta como tocado.
+      if (!(await p.isVisible(sel).catch(() => false))) return true;
+      try { await p.click(sel, { timeout: 5000, force: true }); return true; } catch { /* sigue abajo */ }
+    }
+    const e = e0;
     check(tag, `tocar ${label}`, false, e.message.split('\n').slice(0, 8).filter((l) => /intercepts|not visible|outside|Timeout/.test(l)).pop() || e.message.split('\n')[0]);
     if (SHOTS) await p.screenshot({ path: path.join(SHOTS, `recorrido-fallo-${++shotN}.png`) });
     return false;
@@ -71,13 +80,16 @@ async function enter(p, { welcomed = true } = {}) {
 async function context(b, dev, { welcomed = true, demo = false } = {}) {
   const ctx = await b.newContext(dev === 'compu' ? { viewport: { width: 1280, height: 800 } } : { ...devices[dev] });
   await ctx.addInitScript(([w]) => {
-    localStorage.setItem('huellita.quality', 'low');
+    localStorage.setItem('huellita.quality.v3', 'low');
     if (w) localStorage.setItem('huellita.welcomed', '1');
   }, [welcomed]);
   if (demo) await ctx.route('**/api/health', (r) => r.fulfill({ contentType: 'application/json', body: JSON.stringify({ ok: false }) }));
   const p = await ctx.newPage();
   const errs = [];
   p.on('pageerror', (e) => { errs.push((e.stack || e.message).split('\n').slice(0, 3).join(' ')); if (process.env.RECORRIDO_DEBUG && errs.length < 2) console.log('  ⚠ error de JS:', e.stack); });
+  // En el celular las texturas fijas sueltan su lienzo al subirse (scene/release.js): si alguna se vuelve a
+  // subir, queda de un color. Cuenta como error.
+  p.on('console', (m) => { if (m.text().includes('textura soltada vuelta a subir')) errs.push(m.text()); });
   p.on('dialog', (d) => d.accept());
   return { ctx, p, errs };
 }
@@ -99,23 +111,35 @@ async function full(b, tag, dev) {
   const touch = dev !== 'compu';
   await enter(p, { welcomed: false });
   check(tag, 'entrar y bienvenida', await isOpen(p, '#help'));
+  // Carga: los shaders de la escena y de los pases de la imagen se precompilan contra el mismo destino que usa
+  // cada cuadro (`precompile` y `precompilePasses` en main.js). El primer cuadro sólo compila lo poco que trae la
+  // lista (2 en el celular); si son muchos más, algo quedó afuera o apuntando a otro lado (pasó: 74 de más;
+  // después, los 11 de los pases).
+  const marks = await p.evaluate(() => Object.fromEntries(performance.getEntriesByType('mark').filter((m) => m.name.startsWith('huellita:')).map((m) => [m.name.slice(9), m.detail?.programs ?? 0])));
+  const extra = (marks['primer-cuadro'] ?? 0) - (marks.shaders ?? 0);
+  check(tag, 'shaders precompilados (el primer cuadro no recompila)', marks.shaders > 0 && extra <= 8, `al precompilar ${marks.shaders}, en el primer cuadro +${extra}`);
   await wait(p, 1200);
   await tap(p, tag, '#help [data-then="featured"]', 'Conocer a Luca');
   await wait(p, 6000);
   check(tag, 'visitar a Luca', (await visible(p, '#sheet')) && (await text(p, '#s-name')) === 'Luca');
+  // Modo obituario: Luca a pantalla completa, con su nombre, sus visitas y los gestos abajo.
+  const visitsOk = await p.waitForFunction(() => /visita/.test(document.querySelector('#obit-visits')?.textContent || ''), null, { timeout: 10000 }).then(() => true, () => false);
+  check(tag, 'obituario a pantalla completa (nombre, visitas y gestos)', (await visible(p, '#obit')) && (await text(p, '#obit-name')) === 'Luca' && visitsOk && (await visible(p, '#obit-dock')));
 
   // Vela (y que no sume dos veces), flor, abrazo, regalito, libro.
   // Relativo a lo que había (si se corren varios dispositivos seguidos, comparten los datos).
   const c0 = Number(await text(p, '#s-candles'));
-  await tap(p, tag, '#s-candle', 'vela');
+  await tap(p, tag, '#obit-dock [data-do="candle"]', 'vela');
   await wait(p, 1500);
   const c1 = await text(p, '#s-candles');
   await p.evaluate(() => document.querySelector('#s-candle').click());
   await wait(p, 1500);
   check(tag, 'vela (una sola por día)', Number(c1) === c0 + 1 && (await text(p, '#s-candles')) === c1, `velas ${c0} → ${c1} → ${await text(p, '#s-candles')}`);
+  const f0 = Number(await text(p, '#s-flowers'));
   await p.evaluate(() => document.querySelector('#s-flower').click());
-  await wait(p, 1500);
-  check(tag, 'flor', (await text(p, '#s-flowers')) === '1');
+  // Espera a que llegue la respuesta (en el emulador lento puede tardar más de un segundo y medio).
+  await p.waitForFunction((n) => Number(document.querySelector('#s-flowers')?.textContent) === n, f0 + 1, { timeout: 9000 }).catch(() => {});
+  check(tag, 'flor', Number(await text(p, '#s-flowers')) === f0 + 1, `flores ${f0} → ${await text(p, '#s-flowers')}`);
   await p.evaluate(() => document.querySelector('#s-hug').click());
   await wait(p, 1500);
   check(tag, 'abrazo', await toastIs(p, /abrazo/));
@@ -125,6 +149,13 @@ async function full(b, tag, dev) {
   await p.evaluate(() => document.querySelector('#gift-grid button')?.click());
   await wait(p, 2500);
   check(tag, 'regalito dejado', (await toastIs(p, /regalito|ya tiene tu/)) && !(await isOpen(p, '#gifts')), await toastText(p));
+  await p.evaluate(() => document.querySelector('#s-shelf .shelf-item')?.click());
+  await wait(p, 600);
+  check(tag, 'repisa: tocar regalito muestra quién lo dejó', await toastIs(p, /le dej/), await toastText(p));
+  // "Libro" en la barra del obituario abre la ficha completa en el libro de visitas.
+  await tap(p, tag, '#obit-dock [data-do="book"]', 'libro');
+  await wait(p, 1500);
+  check(tag, 'obituario → libro abre la ficha completa', (await p.evaluate(() => document.querySelector('#obit').hidden)) && (await visible(p, '#gb-form')));
   await p.fill('#gb-form textarea', 'Qué lindo eras, Luca 🤍');
   await p.evaluate(() => document.querySelector('#gb-form').requestSubmit());
   await wait(p, 1500);
@@ -132,13 +163,26 @@ async function full(b, tag, dev) {
   await p.evaluate(() => document.querySelector('#s-share').click());
   await wait(p, 800);
   check(tag, 'compartir', await isOpen(p, '#share'));
+  // La tarjeta para historias queda lista (imagen JPEG) y el botón de WhatsApp lleva el link de Luca.
+  const shareReady = await p.waitForFunction(() => {
+    const img = document.querySelector('#share-img');
+    return img && !img.hidden && img.naturalWidth === 1080;
+  }, null, { timeout: 20000 }).then(() => true, () => false);
+  const wa = await p.evaluate(() => document.querySelector('#share-wa')?.href || '');
+  check(tag, 'compartir: imagen lista y WhatsApp', shareReady && /^https:\/\/wa\.me\/\?text=/.test(wa) && decodeURIComponent(wa).includes('/h/luca'), wa.slice(0, 60));
   await closeTop(p);
   await p.evaluate(() => document.querySelector('#s-keep').click());
   await wait(p, 3000);
-  check(tag, 'recuerdo (estampita)', await isOpen(p, '#keepsake'));
+  await p.evaluate(() => document.querySelector('#keep-qr')?.click());
+  await wait(p, 1200);
+  check(tag, 'recuerdo (estampita con QR)', (await isOpen(p, '#keepsake')) && (await p.evaluate(() => document.querySelector('#keep-qr')?.getAttribute('aria-pressed') === 'true')));
   await closeTop(p);
   await p.evaluate(() => document.querySelector('#sheet-x').click());
+  await wait(p, 900);
+  check(tag, 'cerrar la ficha vuelve al obituario', await p.evaluate(() => !document.querySelector('#obit').hidden));
+  await p.evaluate(() => document.querySelector('#obit-back').click());
   await wait(p, 2500);
+  check(tag, '"‹" vuelve al jardín', await p.evaluate(() => document.querySelector('#obit').hidden && !document.body.classList.contains('sheet-open')));
 
   // Sumar una mascota con foto y "cómo era".
   await hub(p, tag, '[data-then="add"]', 'Sumar mascota');
@@ -147,18 +191,34 @@ async function full(b, tag, dev) {
   await p.setInputFiles('#photo-input', PHOTO);
   await wait(p, 1500);
   await p.fill('#add-form input[name="name"]', 'Nieve');
-  await p.evaluate(() => { document.querySelector('#add-form input[name="species"][value="gato"]').click(); const r = document.querySelectorAll('#add-look input[type="radio"]'); r[r.length - 1]?.click(); });
+  await p.evaluate(() => {
+    document.querySelector('#add-form input[name="species"][value="gato"]').click();
+    document.querySelector('#add-look input[name="look-vibe"][value="saltarin"]')?.click();
+    document.querySelector('#add-look input[name="look-fur"][value="blanco"]')?.click();
+    document.querySelector('#add-look input[name="look-pattern"][value="spots"]')?.click();
+    document.querySelector('#add-look input[name="look-fur2"][value="negro"]')?.click();
+    document.querySelector('#add-look input[name="look-coat"][value="fluffy"]')?.click();
+    document.querySelector('#add-look input[name="look-eyes"][value="odd"]')?.click();
+  });
   await p.evaluate(() => document.querySelector('#add-form').requestSubmit());
   await wait(p, 8000);
   check(tag, 'sumar mascota con foto', (await visible(p, '#sheet')) && (await text(p, '#s-name')) === 'Nieve', await text(p, '#s-name'));
 
-  // Editar y diario (herramientas de la familia).
+  // Editar, agradecer velas, cerrar/abrir libro y diario (herramientas de la familia).
   await p.evaluate(() => document.querySelector('[data-tool="edit"]').click());
   await wait(p, 800);
   await p.fill('#edit-form input[name="name"]', 'Nievecita');
   await p.evaluate(() => document.querySelector('#edit-form').requestSubmit());
   await wait(p, 2500);
   check(tag, 'editar', (await text(p, '#s-name')) === 'Nievecita');
+  await p.evaluate(() => document.querySelector('#s-thanks-btn')?.click());
+  await wait(p, 1500);
+  check(tag, 'agradecer las velas', await toastIs(p, /agradecimiento/));
+  await p.evaluate(() => document.querySelector('#tool-gb-toggle')?.click());
+  const closedOk = await p.waitForFunction(() => !document.querySelector('#gb-closed-msg').hidden && document.querySelector('#gb-form').hidden, null, { timeout: 9000 }).then(() => true, () => false);
+  await p.evaluate(() => document.querySelector('#tool-gb-toggle')?.click());
+  const reopenOk = await p.waitForFunction(() => !document.querySelector('#gb-form').hidden, null, { timeout: 9000 }).then(() => true, () => false);
+  check(tag, 'cerrar y reabrir libro de visitas', closedOk && reopenOk);
   await p.evaluate(() => document.querySelector('[data-tool="diary"]').click());
   await wait(p, 800);
   await p.fill('#diary-form textarea', 'Dormía al sol todas las tardes.');
@@ -209,15 +269,39 @@ async function full(b, tag, dev) {
   await hub(p, tag, '[data-then="meadow"]', 'Prado');
   await wait(p, 6000);
   check(tag, 'menú → Prado', await p.evaluate(() => { const P = window.__huellita.controls.player.pos; return Math.hypot(P.x - 24, P.z - 20) < 14; }));
+  // Vitrinas del salón: frente a un cuadrito con foto, el botón de acción ofrece su nombre y abre su
+  // obituario ahí mismo (sin llevarte a su nicho).
+  const cell = await p.evaluate(() => {
+    const H = window.__huellita;
+    const c = H.hall.debugCells().find((k) => k.kind === 'spot' && k.y < 2.4 && Math.hypot(k.nx, k.nz) > 0.5);
+    if (!c) return null;
+    const n = Math.hypot(c.nx, c.nz);
+    H.controls.placePlayer(new H.THREE.Vector3(c.x + (c.nx / n) * 1.6, 0, c.z + (c.nz / n) * 1.6), new H.THREE.Vector3(c.x, 0, c.z));
+    H.controls.snapFollow();
+    return c;
+  });
+  const cellName = cell?.id;
+  const actOk = cellName && await p.waitForFunction(() => document.querySelector('#act-btn')?.dataset.kind === 'visit', null, { timeout: 15000 }).then(() => true, () => false);
+  if (actOk) await p.evaluate(() => document.querySelector('#act-btn').click());
+  const cellSheet = actOk && await p.waitForFunction(() => !document.querySelector('#sheet').hidden && document.querySelector('#s-name').textContent.length > 0, null, { timeout: 15000 }).then(() => true, () => false);
+  // Sigue al lado del cuadrito (no lo mandó a su nicho).
+  const near = cell && await p.evaluate((c) => { const P = window.__huellita.controls.player.pos; return Math.hypot(P.x - c.x, P.z - c.z) < 3; }, cell);
+  check(tag, 'vitrina: cuadrito → obituario ahí mismo', !!(cellSheet && near), `${cellName} → ${await text(p, '#s-name')}`);
+  // Las flechas del obituario pasan a la huellita de al lado.
+  const before = await text(p, '#obit-name');
+  await p.evaluate(() => document.querySelector('#obit-next').click());
+  const moved = await p.waitForFunction((n) => (document.querySelector('#obit-name')?.textContent || n) !== n, before, { timeout: 10000 }).then(() => true, () => false);
+  check(tag, 'obituario: flecha a la huellita de al lado', moved, `${before} → ${await text(p, '#obit-name')}`);
+  await p.evaluate(() => document.querySelector('#obit-back').click());
+  await wait(p, 1500);
   await p.evaluate(() => { const H = window.__huellita; H.controls.placePlayer(new H.THREE.Vector3(12, 0, 30), new H.THREE.Vector3(30, 0, 30)); H.controls.snapFollow(); });
-  await wait(p, 2500);
+  // Con SwiftShader el reloj de la escena avanza más despacio que el reloj real.
+  await p.waitForFunction(() => !document.body.classList.contains('moving'), null, { timeout: 20000 });
   if ((await p.evaluate(() => document.querySelector('#act-btn').dataset.kind)) === 'gestures') await tap(p, tag, '#act-btn', 'gestos');
   else await tap(p, tag, '#emote-btn', 'gestos');
-  await wait(p, 600);
-  const trayOpen = await visible(p, '#emote-tray');
-  await p.evaluate(() => document.querySelector('#sayings button')?.click());
-  await wait(p, 600);
-  check(tag, 'gestos y frases', trayOpen && (await p.locator('.self-say').count()) >= 1);
+  const trayOpen = await p.waitForSelector('#emote-tray', { state: 'visible', timeout: 10000 }).then(() => true, () => false);
+  const said = await p.evaluate(() => { document.querySelector('#sayings button')?.click(); return !!document.querySelector('.self-say'); });
+  check(tag, 'gestos y frases', trayOpen && said);
 
   // Guía, frasco, farolillo, consuelo, "Así te ven los demás".
   await hub(p, tag, '[data-guide]', 'La sexta etapa');
@@ -248,7 +332,19 @@ async function full(b, tag, dev) {
   await closeTop(p);
   await hub(p, tag, '#me-chip', 'Así te ven los demás');
   await wait(p, 700);
-  check(tag, '"Así te ven los demás"', await isOpen(p, '#me-dialog'));
+  await p.fill('#me-name-input', 'Valentina');
+  await p.evaluate(() => document.querySelector('input[name="me-outfit"][value="2"]')?.click());
+  await wait(p, 300);
+  check(tag, '"Así te ven los demás": nombre y ropa', (await isOpen(p, '#me-dialog')) && (await text(p, '#me-name')) === 'Valentina' && (await p.evaluate(() => Math.floor(Number(localStorage.getItem('huellita.hue')) / 360) === 2)));
+  await closeTop(p);
+  await hub(p, tag, '[data-then="photo"]', 'Foto');
+  await p.waitForFunction(() => document.querySelector('#photo-dialog')?.open, null, { timeout: 25000 }).catch(() => {});
+  // La polaroid ya viene preparada como JPEG (blob:) para guardarla o compartirla sin demora.
+  await p.waitForFunction(() => document.querySelector('#polaroid-preview')?.naturalWidth > 0, null, { timeout: 15000 }).catch(() => {});
+  check(tag, 'modo foto (polaroid)', (await isOpen(p, '#photo-dialog')) && (await p.evaluate(() => {
+    const img = document.querySelector('#polaroid-preview');
+    return /^(blob:|data:image\/jpeg)/.test(img?.getAttribute('src') || '') && img.naturalWidth > 0;
+  })));
   await closeTop(p);
 
   // Pisos: el ascensor (caminás hasta la puerta, entrás, la botonera; al cerrarla salís caminando).
@@ -265,7 +361,17 @@ async function full(b, tag, dev) {
   check(tag, 'ascensor: cerrar la botonera y salir caminando', await p.evaluate(() => !document.body.classList.contains('riding')));
   await p.evaluate(() => window.__huellita.goFloor(5));
   await wait(p, 2500);
-  check(tag, 'ir a otro piso (directo)', (await text(p, '.floor-num')) === '6');
+  check(tag, 'ir a otro piso (directo) con 2 ascensores y espíritus', (await text(p, '.floor-num')) === '6' && (await p.evaluate(() => window.__huellita.elevator.lifts.length === 2 && window.__huellita.spirits.pack.length >= 6)));
+  // El libro del piso 99: el botón de acción ofrece leerlo, se abre y se pasa de página.
+  await p.evaluate(() => { const H = window.__huellita; H.goFloor(98); H.controls.placePlayer(new H.THREE.Vector3(0.3, 0, -3.2), new H.THREE.Vector3(0, 0, -5.8)); H.controls.snapFollow(); });
+  const bookAct = await p.waitForFunction(() => document.querySelector('#act-btn')?.dataset.kind === 'book', null, { timeout: 15000 }).then(() => true, () => false);
+  if (bookAct) await p.evaluate(() => document.querySelector('#act-btn').click());
+  await wait(p, 1200);
+  const page1 = await text(p, '#tome-count');
+  await p.evaluate(() => document.querySelector('#tome-next').click());
+  await wait(p, 1500);
+  check(tag, 'piso 99: leer el libro de la sexta etapa', bookAct && (await isOpen(p, '#tome')) && page1.startsWith('1 de') && (await text(p, '#tome-count')).startsWith('2 de'), `${page1} → ${await text(p, '#tome-count')}`);
+  await closeTop(p);
   await p.evaluate(() => window.__huellita.goFloor(0));
   await wait(p, 2500);
   await hub(p, tag, '[data-list="all"]', 'Huellitas');
@@ -297,7 +403,7 @@ async function demo(b) {
 
 async function noGL() {
   const tag = 'sin WebGL';
-  const b = await chromium.launch({ args: ['--disable-webgl', '--disable-webgl2'] });
+  const b = await chromium.launch({ ...CHROME, args: ['--disable-webgl', '--disable-webgl2'] });
   const ctx = await b.newContext({ ...devices['iPhone 13'] });
   await ctx.addInitScript(() => localStorage.setItem('huellita.welcomed', '1'));
   const p = await ctx.newPage();
@@ -314,7 +420,7 @@ async function noGL() {
   await b.close();
 }
 
-const b = await chromium.launch({ args: GL });
+const b = await chromium.launch({ ...CHROME, args: GL });
 if (ONLY.includes('celular')) await full(b, 'celular', 'iPhone 13');
 if (ONLY.includes('se')) await full(b, 'iPhone SE', 'iPhone SE');
 if (ONLY.includes('acostado')) await full(b, 'acostado', 'iPhone 13 landscape');

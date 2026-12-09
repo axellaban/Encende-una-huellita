@@ -3,7 +3,7 @@
 > **Empezá por acá.** Después leé [`PENDIENTES.md`](PENDIENTES.md) (arriba de todo, "🧭 Plan": qué falta, en orden),
 > [`README.md`](README.md) (qué hace la app), [`MONETIZACION.md`](MONETIZACION.md) (qué será pago)
 > y [`docs/investigacion-rea.md`](docs/investigacion-rea.md) (relevamiento del sitio de referencia).
-> Lo que sólo se puede hacer en los paneles web (Vercel, Upstash) o en teléfonos reales:
+> Configuración de cuentas (paneles web, CLI o conectores) y pruebas en teléfonos reales:
 > [`docs/tareas-con-computadora.md`](docs/tareas-con-computadora.md).
 
 ## Qué es
@@ -18,15 +18,18 @@ textos y arte propios. La huellita destacada del centro es **Luca**, el perro de
 - Habla español rioplatense (vos, tocá, encendé). **Toda la interfaz y los textos van en ese registro.**
 - Quiere ver los avances desplegados: **mergear a `main` cuando algo esté listo y probado**.
   El trabajo se hace en una rama y después se empuja también a `main`.
-- **Ojo: hoy Vercel publica como producción la rama `claude/ecstatic-gates-rt74m2`, no `main`**
-  (verificado el 23/11/2026: `main` se construía pero el sitio seguía en la versión vieja). Después de
-  mergear a `main`, empujá `main` también a esa rama con avance rápido
-  (`git push origin origin/main:refs/heads/claude/ecstatic-gates-rt74m2`) y verificá que
-  `https://encende-una-huellita.vercel.app/` cargue el mismo `assets/index-*.js` que `npm run build`.
-  Se arregla del todo en Vercel → Settings → Environments → Production Branch = `main`.
-- **Ojo también: producción está en modo demo.** `/api/health` responde `ok:false` porque falta conectar
-  Upstash en Vercel (revisado al cierre del 23/11/2026). Lo que se suma en el sitio publicado queda sólo
-  en el navegador de cada visitante; no le prometas al dueño que "ya lo ven todos" hasta conectarlo.
+- **Producción publica `main`** (corregido el 23/11/2026). Ya no hace falta empujar a
+  `claude/ecstatic-gates-rt74m2`. Vercel está configurado con Node 22, igual que `package.json`.
+- **Upstash ya está conectado en producción**: `/api/health` responde `{"ok":true,"storage":"upstash"}`.
+  Base `encende-una-huellita`, región `iad1`, plan Free; eviction y autoUpgrade desactivados para
+  no borrar recuerdos al llenar la base ni cambiar de plan automáticamente. Las variables
+  `KV_REST_API_URL`/`KV_REST_API_TOKEN` están sólo en Production; las previews siguen en modo demo.
+  Fotos, voz, diario, libro, velas, flores, regalitos y presencia ya se verificaron con la base real.
+  **Los datos del modo demo se recuperan al volver a entrar desde el mismo navegador** (`src/migrate.js`
+  → `POST /api/import` → `server/migration.js`). El original queda como respaldo. La clave privada
+  `huellita.import.v1` permite reintentar sin duplicar y conservar el permiso de edición: no borrarla
+  para probar un reintento. Si falla la conexión, la entrada ofrece reintentar y descargar una copia.
+  `.env*` y `.vercel` no se suben a Git.
 - Prioridad absoluta: **experiencia en el celular** (mobile-first, que se sienta como un juego amable).
 - Es un proyecto con carga emocional (Luca murió hace poco). Tono cálido, nunca frívolo.
 - Decisiones ya tomadas que **no hay que revertir**:
@@ -43,7 +46,7 @@ textos y arte propios. La huellita destacada del centro es **Luca**, el perro de
 npm install
 npm run build && npm start   # http://localhost:8787 (datos en data/kv.json)
 npm run dev                  # Vite con recarga (5173) + API (8787)
-npm test                     # 23 tests de API: servidor local Y función de Vercel con Upstash simulado
+npm test                     # API local/Vercel, conservación y reintentos del rescate
 ```
 
 Node 22. Sin dependencias de servidor (sólo `three` y `vite`).
@@ -93,7 +96,29 @@ Node 22. Sin dependencias de servidor (sólo `three` y `vite`).
     cielo de `world.js`. `watercolor.js`: el pase final de acuarela (Opciones → Estilo acuarela).
   - `src/floors.js`: nombres propios de los 99 pisos y de los 10 pasillos (no usar los del original).
   - Muro: cada lugar ocupado es una ventanita con postigos (un solo `InstancedMesh`, `updateShutters`).
-  - `heaven.js`: los pisos hacia el cielo (mar de nubes, nubes de algodón, sol, rayos). `elevator.js`:
+  - **Modo obituario** (`#obit` en `index.html`, `setObit`/`fillObit`/`obitShot` en `main.js`): abrir una
+    huellita la muestra a pantalla completa: el nicho en 3D encuadrado entre la cabecera (nombre, años,
+    palabras de la familia, quiénes le encendieron velas, visitas) y la barra de gestos con contadores;
+    flechas ‹ › a la huellita de al lado (orden del muro). La ficha de siempre (`#sheet`) queda abierta pero
+    guardada fuera de la pantalla (`setSheet('obit')`), así todos sus botones siguen andando: la barra los
+    toca por adentro. "Su historia" o "Libro" la muestran (`obitExpand`); su cruz vuelve al obituario
+    (`backToObit`) y "‹" vuelve al jardín. Sin WebGL se abre la ficha completa. Visitas:
+    `POST /api/memorials/:id/visit` (una por persona por día, `visits`/`visitsToday`, límite propio).
+  - **Vitrinas del salón, cuadros de la boca de cada pasillo y atriles** (`hall.js`, `render()` →
+    `themedLists`/`paintCell`): **sólo huellitas de verdad**, nunca mascotas inventadas. Cada vitrina tiene
+    un tema con su cartel (Siempre en nuestro corazón = más velas, Recién llegadas, Esperando una vela,
+    Las recordamos este mes, Perritos, Gatitos); los cuadros de las bocas muestran a quienes están en ese
+    pasillo. Lo que sobra es "lugar libre" (`vacantCellTexture`, `userData.kind = 'add'` → `addFromCell`).
+    **Tocar cualquier cuadrito con foto abre su obituario ahí mismo** (`visitHere(m, mesh)` en `main.js`:
+    la cámara encuadra ese cuadrito, no te lleva al nicho) y el botón de acción lo ofrece si lo tenés
+    adelante (`hall.nearestCell`).
+  - **El libro del piso 99** (`src/scene/tome.js`, `createTome`): atril de madera torneada con un libro
+    enorme abierto (páginas pintadas en canvas, tapas bordó con esquinas doradas, cinta, dos velas y polvo
+    de luz), frente a la fuente; sólo se ve en el último piso (`setFloor(98)`). Tocarlo o el botón de
+    acción ("📖 Leer el libro") abre `#tome`: "La sexta etapa" página por página (portada, los pasos de
+    `GUIDE_STEPS` con sus dibujos `ART` de `guide.js`, y un cierre que lleva a la guía interactiva), con
+    vuelta de hoja y deslizar con el dedo (`openTome`/`turnTome` en `main.js`).
+  - `heaven.js`: los pisos hacia el cielo (mar de nubes, nubes de algodón, sol, rayos; se arman al subir). `elevator.js`:
     la torre: planta baja con el hueco de la puerta y la cabina con interior (descansa en la planta baja
     de cada piso; `setFloor(n)` sólo cambia el indicador). La escena del viaje está en `main.js`
     (`callElevator` → camina a la puerta y entra; `rideTo(f)` → sube o baja de verdad por la torre con
@@ -106,30 +131,128 @@ Node 22. Sin dependencias de servidor (sólo `three` y `vite`).
     (`want.sit/lie/bow/rear/sniff/carry/tilt` y `trigger('jump'|'roll'|'shake')`). `spirits.js` es el
     cerebro: estados por espíritu (`idle`, `wander`, `zoomies`, `chase`, `bow`, `wrestle`, `ball`,
     `carry`, `rest`, `roll`, `greet`, `follow`, `explore`…), la pelota con física, huellitas de luz y
-    chispitas. `setPack(memorials)` elige quiénes juegan en el Prado; `walk(m, from)` saca a pasear.
+    chispitas. `setPack(memorials)` elige quiénes juegan; `walk(m, from)` saca a pasear.
+    En el jardín se reparten por zonas (`zoneForIndex`): el Prado (`meadow`), la plazoleta de después del
+    Puente del Arcoíris (`plaza`), claros del campo (`field`, cada uno con su `d.home` en `fieldHomes`) y
+    el césped (`lawn`); `field` y `lawn` te acompañan al mundo abierto. Cuántos: 16 / 12 / 8 según la
+    calidad: Alta / Media / Ahorro (`maxPack`). Los que están a más de 38 m de la cámara se animan ~8 veces por segundo (LOD).
     Cómo se ve cada uno sale de `m.look` (`server/looks.js`) o, si no hay, de un hash de su id.
   - **Nivel Ultra** (sólo escritorio, `src/ultra/ultra.js` + `blender/`): cuarto escalón de `quality.js`
-    (`TIERS.ultra`). Hoy **no se elige solo** (`AUTO_ULTRA = false` en `quality.js`: nadie midió los FPS en una
-    placa real); se prende en Opciones → Calidad → Ultra, y el botón no existe en celular. Se carga con
-    `import()` dinámico, así que el celular no baja nada. Qué suma sobre "Alta": (1) superficies horneadas en
-    Blender (madera, pintada, piso, piedra, talavera, suelo) con relieve, brillo y oclusión: `textures.js` dibuja
-    esos canvas más grandes y les multiplica el detalle (`setSurfacePack`), y `applySurfaces` cambia los
-    Lambert marcados con `userData.surface` por Standard; (2) cielo HDR horneado como luz y reflejos
-    (`scene.environment`); (3) oclusión ambiental GTAO (`CleanGTAO`, ignora sprites y transparencias) y un pase
-    de color final (viñeta + tonos); (4) más pasto/flores/luces y sombras del sol a 2048. Si el paquete no
-    carga, queda como "Alta". Las superficies nuevas creadas **después** de armar el jardín (p. ej. al cambiar
-    de piso) no se mejoran. Cómo regenerar el paquete: `blender/README.md`.
+    (`TIERS.ultra`), con el mismo comportamiento que Alta (sombras, sombras de contacto, MSAA) más extras. **En
+    escritorio con equipo decente arranca solo** (`ultraCapable()`: 8+ núcleos, 8+ GB y una placa que no sea por
+    software ni Intel HD/UHD; se elige otra en Opciones → Calidad, y en celular no existe). Se carga con
+    `import()` dinámico, así que el celular no baja nada. Qué suma: (1) superficies horneadas en Blender
+    (madera, pintada, piso, piedra, talavera, suelo) con relieve, brillo y oclusión: `textures.js` dibuja esos
+    canvas más grandes y les multiplica el detalle (`setSurfacePack`), y `applySurfaces` cambia los Lambert
+    marcados con `userData.surface` por Standard; (2) cielo HDR horneado como luz y reflejos
+    (`scene.environment`); (3) un pase de color final (viñeta + tonos); (4) más pasto/flores/luces y sombras
+    del sol a 2048. Si el paquete no carga, queda como "Alta". Las superficies nuevas creadas **después** de
+    armar el jardín (p. ej. al cambiar de piso) no se mejoran. Cómo regenerar el paquete: `blender/README.md`.
   - `src/api.js`: cliente HTTP + **modo demo** (localStorage) si no hay base de datos.
+    Una vez usado el jardín compartido, un corte de internet ofrece reintentar y no abre otro jardín
+    privado. `src/migrate.js` recupera huellitas, fotos, voz, diarios, libros, regalos, notas y gestos
+    locales por lotes; remapea los permisos, preferencias y el progreso del día. El servidor usa un
+    script Redis para guardar cada registro junto con su recibo, incluso si se pierde la respuesta.
   - **Compartir** (`src/share.js`, `server/page.js`): cada huellita vive en `/h/<id>` (los links viejos
     `#h/<id>` siguen andando). El servidor devuelve la app con título, texto e imagen de esa huellita
     (Vercel: rewrite `/h/:id` → `api/handler.js?page=:id`, que lee `dist/index.html` incluido con
     `functions.includeFiles`, o lo pide a sí mismo, o devuelve una página mínima que redirige).
     La imagen: `og` de las destacadas (`public/huellitas/luca-og.jpg`), la tarjeta que sube la familia
-    (`drawOgCard`, 1200x630) o su foto. Invitar: `?de=<nombre>&l=<código>`; la primera vela de quien
-    llega suma al código (`hu:ref:<código>`). `src/photo.js`: polaroid del modo foto (captura del
-    canvas en el mismo cuadro en que se dibuja, `captureNext` en el ciclo).
+    (`drawOgCard`, 1200x630, liviana: < 280 KB) o su foto. **`OG_VERSION`** (`share.js`): al cambiar el
+    diseño de la tarjeta, subila en uno y quien cuida cada huellita la vuelve a subir sola al abrirla
+    (cambia el `?v=` y WhatsApp toma la nueva). Las etiquetas van al principio del `<head>`
+    (`injectMeta` saca las viejas y pone las nuevas, con `og:site_name`, tipo y medidas si se saben).
+    La función de Vercel responde `HEAD` (antes 405: algunos robots de vista previa preguntan así).
+    Si cambiás `public/og.jpg` o `luca-og.jpg`, subí el `?v=` en `index.html`, `page.js` y `seed.js`.
+    Invitar: `?de=<nombre>&l=<código>`; la primera vela de quien llega suma al código (`hu:ref:<código>`).
+    El texto que acompaña cada link sale de `inviteText()` en `main.js`; "Enviar por WhatsApp" usa `wa.me`.
+    **Guardar y compartir imágenes** (`src/saveimg.js`): en iPhone "Guardar" abre la hoja de compartir
+    *sin texto* (si no, iOS esconde "Guardar imagen") y si no se puede, se pide mantener apretada la
+    imagen; en la compu y Android es una descarga de verdad (el `<a>` va adentro del `<dialog>` abierto,
+    afuera queda inerte). Las imágenes se pintan y comprimen **antes** del toque (`keepBlob`,
+    `shareBlob`, `lastPhoto.blob`): `navigator.share` falla si pasa mucho entre el toque y la llamada.
+    Todo en JPEG. **Fotos con franjas** (`src/photoTrim.js`): `contentRect`/`drawCover` recortan las
+    bandas negras o blancas de las capturas de pantalla al subir, en el 3D, en la ficha y en las tarjetas.
+    `src/photo.js`: polaroid del modo foto (captura del canvas en el mismo cuadro en que se dibuja,
+    `captureNext` en el ciclo).
   - `src/game.js` (gestos del día, racha, Glow guardado), `src/guide.js` (la sexta etapa),
-    `src/quality.js` (calidad por dispositivo + resolución adaptativa), `src/audio.js` (todo sintetizado).
+    `src/quality.js` (calidad + resolución adaptativa), `src/audio.js` (todo sintetizado).
+    **Bordes suaves**: con bloom el lienzo va sin antialias; en la compu en Alta hay MSAA 4x en el composer y en
+    el resto (celulares, Media) un pase FXAA después de `OutputPass`. Nada de MSAA ni SMAA en el celular (se
+    comen memoria gráfica y el iPhone cierra la pestaña: el 3/12 dejó de cargar en iPhone).
+    **Sombras de contacto** (`src/scene/ao.js`, GTAO de three.js): sólo en la compu en Alta, justo después del
+    `RenderPass`. Vuelve a dibujar la escena para sacar profundidad y normales; deja afuera lo transparente,
+    lo aditivo, los sprites, puntos y líneas (si no, cada halo de luz deja una mancha), y su mezcla no oscurece
+    lo que brilla (velas, faroles: si no, se apaga el bloom). Si la calidad baja a Media, se apaga (`aoPass.enabled`).
+    **Calidad: Alta por defecto.** Lo que elige la persona en Opciones queda en `huellita.quality.v3`.
+    Auto arranca siempre en Alta; se elimina la antigua penalización `huellita.quality.auto`.
+    La carga, intro, menús, viajes y pérdidas de contexto no cuentan para cambiar de calidad, **pero la
+    resolución se ajusta siempre** (intro, vuelos, obituario, menús; sólo se ignoran cuadros sueltos de
+    más de 0,5 s): con la resolución congelada la intro de 22 s iba a resolución completa en el celular.
+    Primero se ajusta la resolución. Después de estabilizar 8 s, sólo tres ventanas seguidas de 2 s a menos de 24 FPS,
+    con la resolución ya al mínimo, pasan a Media **en la misma sesión y sin recargar**: menos pasto,
+    flores, luciérnagas, luces y espíritus, y sin sombras de día; se conserva el bloom. **Nada que obligue a
+    recompilar**: las luces sobrantes van a intensidad 0 (esconderlas cambiaba la cantidad de luces y
+    recompilaba todos los materiales de golpe: 1,5 s de pantalla congelada en el emulador, peor en iPhone). La próxima
+    visita vuelve a Alta. Si Media tampoco alcanza, se ofrece Ahorro, nunca se activa solo. Una
+    calidad elegida a mano no se cambia automáticamente. Pruebas en `src/quality.test.js`.
+    Si el 3D se pierde (`webglcontextlost`), la escena se recupera con
+    `webglcontextrestored` en la misma página, conservando al personaje y sin reiniciar la entrada.
+    Mientras se recupera, no se dibuja ni se permite entrar. Si tarda más de 12 s, se ofrece un
+    reintento manual: **no volver a recargar automáticamente** (provocaba cargas repetidas al aparecer
+    el botón de entrada). Recuperar el contexto no cambia ni guarda otra calidad.
+    **Excepción acotada (iPhone sin memoria)**: si se pierde con la página a la vista y no vuelve en 4 s, se
+    recarga **un escalón más abajo sólo por esa visita** (`stepDownForSession`, `sessionStorage`
+    `huellita.quality.session`): como mucho dos veces (Alta → Media → Ahorro). La próxima visita (otra
+    pestaña) vuelve a Alta. La calidad elegida a mano nunca se toca.
+    **Pestaña caída (iPhone sin memoria)**: Safari cierra la pestaña sin avisar y la recarga ("Se volvió a
+    cargar la página debido a que ocurrió un problema"). `huellita.quality.alive` (sessionStorage) se marca
+    al cargar y al volver a verse (`bootAlive`) y se borra al ocultarse o cerrarse normal (`bootOk`, también en
+    `pagehide`): si `pickTier` la encuentra puesta, la carga anterior murió y esta va un escalón más abajo, y
+    **ese teléfono lo recuerda 7 días** (`huellita.quality.crash` en localStorage; elegir calidad a mano lo borra).
+    **Perdido de fondo** (volvés de otra app): al volver se esperan 3 s a que Safari lo devuelva; si no, se
+    recarga en la misma calidad (Safari a veces no lo devuelve y el jardín quedaba congelado). Si ya se
+    recargó solo hace menos de 30 s (`huellita.gl.reloadAt`), no recarga otra vez: ofrece reintentar.
+    **Memoria en el celular** (el iPhone cuenta la memoria gráfica de la pestaña y la cierra si se pasa; el
+    3/12 un iPhone 14 no llegaba a entrar). Lo que se hizo, medido con Chromium en tamaño iPhone: de ~1,13 GB
+    a ~0,8 GB. No lo deshagas: (1) los espíritus van **con índice** (`petRig.js`; desarmados eran 5 veces
+    más vértices, ~50 MB); (2) el papel picado son **4 texturas blancas teñidas por el material**
+    (`papelPicadoMask`; eran 28, una por color); (3) **una sola textura por foto** en todo el salón
+    (`petTexture` en `hall.js`; antes hasta 6 copias por huellita) y en el celular a 576x720;
+    (4) **en el celular, el lienzo de cada textura fija se suelta apenas se sube** (`scene/release.js`,
+    `releaseAfterUpload`; ~140 MB): sólo para dibujos que no se redibujan ni se clonan (talavera, piedra y
+    tablas del piso se clonan: no). Si un cartel se redibuja con las tipografías, se suelta después
+    (`release: 'fonts'`). Una textura soltada que se vuelve a subir queda de un color y avisa en la consola
+    (`textura soltada vuelta a subir`). Por eso, si vuelve el contexto gráfico (`webglcontextrestored`) y hay
+    lienzos soltados, se recarga la página. La miniatura de los fondos sale de `backgroundThumb`, no de la textura;
+    (5) con bloom, el lienzo va sin buffer de profundidad (`depth: !tier.bloom`).
+  - **Carga** (4/12/2026; WebKit en tamaño iPhone: de ~5,5 s a ~4 s hasta "Entrar"). No lo deshagas:
+    (1) **Tipografías propias** en `src/fonts/` + `src/fonts.css` (las mismas que Google entrega a iPhone,
+    Android y Mac, licencia OFL; un archivo por idioma con `unicode-range`). Sin la hoja de Google no hay otro
+    dominio que bloquee el primer dibujo; Nunito (sólo la usan los carteles del 3D) va precargada en
+    `index.html`. La CSP ya no permite fonts.googleapis/gstatic (`vercel.json` y `server/index.js`, iguales).
+    (2) **Arranque en paralelo** (el final de `main.js`): `connect()` y `buildScene()` arrancan juntos, y la lista
+    y las velas de la noche se piden apenas conecta (`refresh(listing)`). `buildScene` cede el hilo entre etapas
+    (`breathe()`), y si la conexión falla (`bootFailed`) se corta ahí o se apaga el ciclo. Las tipografías se
+    esperan recién antes del salón (el mundo no tiene letras).
+    (3) **Shaders**: `precompile()` compila contra el buffer del composer. Con bloom la escena se dibuja ahí
+    sin tono ni sRGB, que son otras variantes de cada shader: compilando contra la pantalla se armaban 74
+    programas inútiles (167 en vez de 93) y el primer cuadro compilaba los de verdad de a uno, con la página
+    congelada. El ciclo de dibujo arranca **después** de compilar (`KHR_parallel_shader_compile`: Safari y
+    Chrome los compilan en paralelo). Los pases de la imagen (limpieza, bloom, tono, FXAA; 11 en el celular)
+    también: `precompilePasses()` hace un ensayo del composer con `renderer.render` cambiado por uno que sólo
+    anota qué material va a qué destino, y los compila junto con la escena (el primer cuadro compilaba 13, ahora
+    sólo lo poco que trae la lista). No probar "frenar el primer cuadro hasta tener todo": se midió y entra más
+    tarde. `checkShaderErrors` sólo en desarrollo. El recorrido avisa si el primer cuadro compila más de 8.
+    (4) **Texturas**: `warmTextures()` las sube de a tandas mientras se compilan los shaders (el primer cuadro
+    subía ~140 juntas). Sólo las de lo visible: al terminar la intro hay las mismas que antes.
+    (5) **El cielo de los pisos altos** (mar de nubes, nubes, sol, rayos, halo y el valle) se arma recién al
+    subir: `heaven.prepare()` lo arma y precompila mientras elegís el piso en el ascensor (`prepareUp`);
+    `setFloor(f > 0)` lo arma si hace falta (p. ej. `H.goFloor`). Misma semilla: sale igual que antes.
+    (6) `lumpy()` (matas y copas de árboles) copia un icosaedro unido ya armado: 4 veces más rápido, mismas
+    formas. Marcas de tiempo `huellita:*` (`performance.getEntriesByType('mark')`, con cuántos programas y
+    texturas había): mundo, tipografias, salon, conectado, armado, texturas, shaders, huellitas, entrar,
+    primer-cuadro.
 - **Backend**: `server/core.js` (rutas, independiente del runtime) + `server/store.js` (lógica sobre
   comandos Redis) + `server/kv/` (cliente REST de Upstash y emulador de Redis en memoria/archivo).
   - Local: `server/index.js`. Vercel: `api/handler.js` (todas las `/api/*` llegan por el rewrite de `vercel.json`).
@@ -162,6 +285,8 @@ Node 22. Sin dependencias de servidor (sólo `three` y `vite`).
   `a < b` (si hace falta al revés: `1.0 - smoothstep(b, a, x)`), y cuidado con `atan(0,0)` y `normalize(0)`.
   Un solo píxel NaN lo desparrama el bloom por toda la pantalla; hay un pase que los limpia antes del
   bloom en `setupRenderer()`, pero no hay que depender de él.
+- Icosaedros, dodecaedros y demás `PolyhedronGeometry` ya vienen **sin índice**: no les pongas `.toNonIndexed()`
+  (three devuelve la misma geometría y avisa en la consola por cada una; eran 375 avisos en cada carga).
 - El cempasúchil (`marigoldGeometry` en `muertos.js`) son pétalos sueltos en capas: cualquier material
   que lo use tiene que ser `side: THREE.DoubleSide` (si no, de atrás desaparecen pétalos). Las guirnaldas
   y arcos van sobre un carrizo (un tubo) para que las flores no parezcan flotar.
@@ -193,10 +318,12 @@ En el contenedor hay Chromium + Playwright preinstalados. Patrón usado en todo 
 const { chromium, devices } = require('playwright'); // NODE_PATH=$(npm root -g)
 const b = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
 const ctx = await b.newContext({ ...devices['iPhone 13'] }); // celular
-// localStorage: 'huellita.quality' = 'low' acelera; 'huellita.welcomed' = '1' salta la bienvenida.
+// localStorage: 'huellita.quality.v3' = 'low' acelera (la clave vieja 'huellita.quality' ya no hace nada);
+// 'huellita.welcomed' = '1' salta la bienvenida.
 // Entrar: await p.click('#enter'), luego un clic en el canvas salta la intro.
 // Con ?debug en la URL: window.__huellita = { controls, camera, THREE, spirits, me, startWalk }:
 //   H.controls.placePlayer(new H.THREE.Vector3(x, 0, z), new H.THREE.Vector3(tx, 0, tz)); H.controls.snapFollow();
+// H.renderer permite pausar el dibujo en pruebas de dos sesiones sin detener los latidos.
 //   H.startWalk('luca')   // sacar a pasear a Luca
 ```
 

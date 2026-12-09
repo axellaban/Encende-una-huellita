@@ -1,3 +1,4 @@
+import { inject } from '@vercel/analytics';
 import * as THREE from 'three';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
@@ -5,10 +6,18 @@ import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPa
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { createWatercolorPass } from './scene/watercolor.js';
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
+import { FXAAPass } from 'three/examples/jsm/postprocessing/FXAAPass.js';
+import { createAO } from './scene/ao.js';
+import { releaseCanvases, canvasesReleased } from './scene/release.js';
 import { floorName } from './floors.js';
+import './fonts.css';
 import './styles.css';
+
+// Initialize Vercel Web Analytics
+inject();
 import { connect, myTokens } from './api.js';
-import { buildWorld, SPAWN, HALL_CENTER, ELEVATOR_POS, uTime, creekZ, CREEK_HALF, onPath, insideHall, onBridge } from './scene/world.js';
+import { downloadDemoBackup } from './migrate.js';
+import { buildWorld, SPAWN, HALL_CENTER, uTime, creekZ, CREEK_HALF, onPath, insideHall, inCorridor, onBridge, inWater, groundY } from './scene/world.js';
 import { buildHall, SLOTS_PER_FLOOR, EASEL_POS } from './scene/hall.js';
 import { createControls } from './scene/controls.js';
 import { createLanterns } from './scene/lanterns.js';
@@ -20,16 +29,20 @@ import { createHeaven, FLOORS } from './scene/heaven.js';
 import { createCharacter } from './scene/character.js';
 import { createOfferFx } from './scene/gifts3d.js';
 import { createSparkles } from './scene/sparkles.js';
-import { FURS, EARS, SIZES, SNOUTS } from '../server/looks.js';
-import { arrival, viaRef, myRef, shareUrl, uploadOgCard, drawOgCard, drawKeepsake } from './share.js';
+import { createMist } from './scene/mist.js';
+import { FURS, PATTERNS, COATS, EARS, TAILS, EYES, SIZES, SNOUTS, PERSONALITIES } from '../server/looks.js';
+import { arrival, viaRef, myRef, shareUrl, uploadOgCard, drawOgCard, drawKeepsake, OG_VERSION } from './share.js';
+import { contentRect, drawCover } from './photoTrim.js';
+import { createTome } from './scene/tome.js';
+import { canvasBlob, saveImage, shareImage, copyText, whatsappUrl, isIOS } from './saveimg.js';
 import { polaroid } from './photo.js';
 // Cómo llegó esta persona (link de una huellita, invitación de alguien). Se lee antes de tocar la URL.
 const ARRIVAL = arrival();
 import { createGame } from './game.js';
 import { GIFTS, SAYINGS, EMOTES, STAGES, stageOf } from '../server/glow.js';
 import { BACKGROUNDS } from '../server/plans.js';
-import { papelPicadoTexture, backgroundTexture, PICADO_COLORS } from './scene/muertos.js';
-import { GUIDE_STEPS, renderGuide } from './guide.js';
+import { papelPicadoTexture, backgroundThumb, PICADO_COLORS } from './scene/muertos.js';
+import { GUIDE_STEPS, ART, renderGuide } from './guide.js';
 
 // Tira de papel picado para paneles y entrada: banderitas pastel con caritas de calavera.
 {
@@ -85,8 +98,8 @@ import { GUIDE_STEPS, renderGuide } from './guide.js';
   void PICADO_COLORS;
 }
 import { portraitCanvas } from './scene/textures.js';
-import { setMusic, setSounds, isMusicOn, isSoundsOn, sparkle, tick, pauseAll, ding, setRiver, setMood, step, boop, clink, liftDoors, liftHum } from './audio.js';
-import { TIERS, isMobile, pickTier, savedQuality, saveQuality, createAdaptiveResolution, reducedMotion } from './quality.js';
+import { setMusic, setSounds, isMusicOn, isSoundsOn, sparkle, tick, pauseAll, ding, setRiver, setMood, step, boop, clink, liftDoors, liftHum, petVoice } from './audio.js';
+import { TIERS, isMobile, pickTier, savedQuality, saveQuality, stepDownForSession, bootOk, bootAlive, createQualityMonitor, createAdaptiveResolution, reducedMotion } from './quality.js';
 import { FEATURED } from '../server/seed.js';
 
 const $ = (s) => document.querySelector(s);
@@ -103,6 +116,8 @@ const mqLand = matchMedia('(pointer: coarse) and (max-height: 540px) and (orient
 const bottomSheet = () => mqMobile.matches && !mqLand.matches;
 const coarse = matchMedia('(pointer: coarse)').matches;
 const reduced = reducedMotion();
+// En el celular, los lienzos de las texturas fijas se sueltan apenas se suben (scene/release.js).
+releaseCanvases(coarse);
 
 // ---------- quién visita ----------
 const ADJ = ['Suave', 'Serena', 'Tibia', 'Estrellada', 'Tranquila', 'Dorada', 'Clara', 'Calma', 'Lunar', 'Dulce'];
@@ -116,8 +131,15 @@ const visitor = {
   sid: remember('huellita.sid', () => Math.random().toString(36).slice(2) + Date.now().toString(36)),
   name: remember('huellita.name', () => `${pick(NOUN)} ${pick(ADJ)}`),
 };
-$('#me-name').textContent = visitor.name;
-$('#me-initial').textContent = visitor.name[0];
+function syncVisitorChips() {
+  const init = (visitor.name || '·')[0].toUpperCase();
+  if ($('#me-name')) $('#me-name').textContent = visitor.name;
+  if ($('#me-initial')) $('#me-initial').textContent = init;
+  if ($('#top-me-name')) $('#top-me-name').textContent = visitor.name;
+  if ($('#top-me-initial')) $('#top-me-initial').textContent = init;
+  if ($('#me-dialog-name')) $('#me-dialog-name').textContent = visitor.name;
+}
+syncVisitorChips();
 // El color del sarape; si es impar lleva sombrero y si es par, corona de flores (así lo ven los demás).
 let visitorHue = Number(remember('huellita.hue', () => String(Math.floor(Math.random() * 360))));
 const game = createGame();
@@ -141,10 +163,22 @@ if (!featuredDef) $$('[data-featured]').forEach((el) => el.remove());
 // ---------- escena ----------
 const tierName = pickTier();
 const tier = TIERS[tierName];
+const highTier = tierName === 'high' || tierName === 'ultra'; // Ultra es Alta con extras
+// Una carga que se cierra normal (recargar, irse, pasar a otra app) o que ya anduvo 15 s en el jardín
+// no cuenta como caída (ver pickTier: si el iPhone cierra la pestaña cargando, la próxima baja un escalón).
+// Marca de "pestaña viva" (quality.js): si el iPhone la cierra sin avisar, la próxima carga lo nota.
+addEventListener('pagehide', bootOk);
+addEventListener('pageshow', () => { if (!document.hidden) bootAlive(); });
+document.addEventListener('visibilitychange', () => { if (document.hidden) bootOk(); else bootAlive(); });
+let activeTierName = tierName;
 const canvas = $('#scene');
 let renderer = null;
 try {
-  renderer = new THREE.WebGLRenderer({ canvas, antialias: !tier.bloom, powerPreference: 'high-performance', stencil: false });
+  // Con bloom todo se dibuja en los buffers del composer: el lienzo no necesita su propio buffer de profundidad.
+  renderer = new THREE.WebGLRenderer({ canvas, antialias: !tier.bloom, depth: !tier.bloom, powerPreference: 'high-performance', stencil: false });
+  // Revisar cada shader pide al navegador 4 respuestas que lo frenan hasta que termina de compilarlo
+  // (~90 shaders al entrar). En desarrollo sí, para ver los errores; publicado, no.
+  renderer.debug.checkShaderErrors = !!import.meta.env.DEV;
 } catch {
   renderer = null;
 }
@@ -154,6 +188,8 @@ const camera = new THREE.PerspectiveCamera(60, innerWidth / innerHeight, 0.05, 9
 const INTRO_FROM = new THREE.Vector3(24, 26, 80);
 const INTRO_LOOK = new THREE.Vector3(HALL_CENTER.x, 1, HALL_CENTER.z);
 const ENTRY_LOOK = new THREE.Vector3(EASEL_POS.x, 2.6, EASEL_POS.z);
+// El personaje empieza en el camino de pétalos, frente a la ofrenda.
+const ENTRY_POS = new THREE.Vector3(EASEL_POS.x, 0, EASEL_POS.z + 4.8);
 camera.position.copy(INTRO_FROM);
 
 let world;
@@ -167,41 +203,167 @@ const sunDir = new THREE.Vector3();
 let cozy;
 let avatars;
 let elevator;
+let tome3d; // el atril con el libro del piso 99 (scene/tome.js)
 let spirits;
 let me; // tu personaje
 let captureNext = null; // modo foto
 let heaven = null; // el cielo que cambia con el piso
+let mist = null; // la bruma en capas del jardín (mist.js)
+let glideFx = 0; // para la estela de viento al planear
 let bloomPass = null;
-let ultra = null; // { mod, pack, env } si el nivel Ultra cargó bien
+let aoPass = null; // sombras de contacto (sólo compu en Alta o Ultra)
+let ultra = null; // { mod, pack, env } si el nivel Ultra cargó bien (src/ultra/ultra.js)
 let composer = null;
 let adaptive = null;
 let watercolor = null; // estilo acuarela (pase final)
+let entryReady = false;
+let graphicsLost = false;
+let graphicsRetry = false;
+let graphicsTimer = null;
+let skipPerformanceFrame = false;
+const qualityMonitor = createQualityMonitor({
+  automatic: savedQuality() === 'auto',
+  tier: tierName === 'ultra' ? 'high' : tierName, // Ultra baja igual que Alta
+  onMedium: () => {
+    activeTierName = 'mid';
+    world.setQuality(TIERS.mid);
+    spirits.setQuality(TIERS.mid);
+    renderer.shadowMap.enabled = false;
+    sunShadows = null;
+    if (aoPass) aoPass.enabled = false;
+    scene.traverse((o) => { if (o.isLight && o.shadow) { o.shadow.map?.dispose(); o.shadow.map = null; } });
+    adaptive.setLimits({ max: TIERS.mid.maxPixelRatio, min: 1 });
+    syncQualityStatus();
+    toast('✨ Ajustamos algunos detalles para que el jardín se mueva mejor.');
+  },
+  onLowOffer: () => toast('Si el jardín sigue lento, podés probar el modo Ahorro.', {
+    label: 'Usar Ahorro',
+    fn: () => { saveQuality('low'); location.reload(); },
+  }),
+});
+document.addEventListener('visibilitychange', () => { qualityMonitor.reset(); skipPerformanceFrame = true; });
+
+function syncQualityStatus() {
+  $('#quality-status').textContent = savedQuality() === 'auto'
+    ? `Auto · ${TIERS[activeTierName].label}. Empieza en lo mejor que tu equipo aguanta y se ajusta sólo si hace falta.`
+    : `Calidad ${TIERS[activeTierName].label} elegida por vos.`;
+}
 // Apagada por defecto (en el celular se veía sucia); se prende en Opciones.
 const watercolorOn = () => store.get('huellita.watercolor') === '1';
+
+function showEntryReady() {
+  graphicsRetry = false;
+  $('#splash').classList.remove('connection-issue');
+  $('#connection-error').hidden = true;
+  $('#enter-label').textContent = 'Entrar al jardín';
+  personalizeSplash();
+  $('#garden-loading').hidden = true;
+  $('#enter').disabled = false;
+  $('#enter').hidden = false;
+}
 
 function setupRenderer() {
   renderer.setSize(innerWidth, innerHeight);
   lastW = innerWidth;
   lastH = innerHeight;
-  // Si el celular se queda sin memoria gráfica, el lienzo queda negro: recargamos un escalón más abajo.
+  // El navegador puede soltar el contexto gráfico al cargar o al volver de otra app. Three lo
+  // restaura: no recargar toda la página (reiniciaba la bienvenida y podía entrar en un bucle).
+  const reload = (msg) => {
+    bootOk();
+    try { sessionStorage.setItem('huellita.gl.reloadAt', String(Date.now())); } catch { /* nada */ }
+    if ($('#splash') && !$('#splash').classList.contains('out')) $('#loading-label').textContent = msg;
+    else toast(msg);
+    setTimeout(() => location.reload(), 700);
+  };
+  // ¿Recargamos solos hace muy poco? Entonces no otra vez (que no quede recargando en bucle).
+  const reloadedRecently = () => {
+    try { return Date.now() - Number(sessionStorage.getItem('huellita.gl.reloadAt') || 0) < 30_000; } catch { return false; }
+  };
+  let lowered = false;
+  const giveUp = () => {
+    if (!graphicsLost) return;
+    if (lowered) return reload('✨ Ajustando el jardín a tu equipo…');
+    if ($('#splash') && !$('#splash').classList.contains('out')) {
+      graphicsRetry = true;
+      $('#garden-loading').hidden = true;
+      $('#splash').classList.add('connection-issue');
+      $('#connection-error').textContent = 'El jardín en 3D necesita un nuevo intento. Tus recuerdos siguen guardados.';
+      $('#connection-error').hidden = false;
+      $('#enter-label').textContent = 'Volver a intentar';
+      $('#enter').disabled = false;
+      $('#enter').hidden = false;
+    } else toast('El jardín en 3D necesita un nuevo intento.', { label: 'Volver a intentar', fn: () => location.reload() });
+  };
   renderer.domElement.addEventListener('webglcontextlost', (e) => {
     e.preventDefault();
-    const next = tierName === 'ultra' ? 'high' : tierName === 'high' ? 'mid' : 'low';
-    saveQuality(next);
-    toast('✨ Ajustamos la calidad para que ande mejor en tu equipo…');
-    setTimeout(() => location.reload(), 1200);
-  }, { once: true });
+    graphicsLost = true;
+    // Con el jardín a la vista casi siempre es falta de memoria gráfica: si el navegador no lo devuelve
+    // enseguida, recargamos un escalón más abajo (sólo esta visita; como mucho dos veces: Alta → Media →
+    // Ahorro). En Ahorro, o si fue de fondo, se espera a que vuelva solo y si no se ofrece reintentar.
+    lowered = !document.hidden && stepDownForSession(tierName) !== tierName;
+    qualityMonitor.reset();
+    clearTimeout(graphicsTimer);
+    const splash = $('#splash');
+    if (splash && !splash.classList.contains('out')) {
+      $('#enter').disabled = true;
+      $('#enter').hidden = true;
+      $('#loading-label').textContent = 'Reencendiendo el jardín…';
+      $('#garden-loading').hidden = false;
+    }
+    if (!document.hidden) {
+      graphicsTimer = setTimeout(giveUp, lowered ? 4_000 : 12_000);
+      return;
+    }
+    // Se perdió de fondo (el iPhone le saca la memoria gráfica a la pestaña cuando vas a otra app): al volver
+    // le damos 3 s para que vuelva solo; si no, recargamos en la misma calidad (Safari a veces no lo devuelve
+    // nunca y el jardín quedaba congelado).
+    const back = () => {
+      if (document.hidden) return;
+      document.removeEventListener('visibilitychange', back);
+      if (!graphicsLost) return;
+      graphicsTimer = setTimeout(() => {
+        if (!graphicsLost) return;
+        if (reloadedRecently()) giveUp();
+        else reload('✨ Volviendo a encender el jardín…');
+      }, 3_000);
+    };
+    document.addEventListener('visibilitychange', back);
+  });
+  renderer.domElement.addEventListener('webglcontextrestored', () => {
+    // En el celular las texturas fijas ya soltaron su lienzo (scene/release.js) y no se pueden volver a
+    // subir: el jardín quedaría con manchas. Se recarga (en la calidad que haya quedado para esta visita).
+    if (canvasesReleased()) {
+      clearTimeout(graphicsTimer);
+      if (reloadedRecently()) giveUp();
+      else reload('✨ Volviendo a encender el jardín…');
+      return;
+    }
+    graphicsLost = false;
+    qualityMonitor.reset();
+    skipPerformanceFrame = true;
+    clearTimeout(graphicsTimer);
+    sizeDirty = true;
+    // Recrear las sombras que el navegador liberó junto con el contexto.
+    scene.traverse((o) => { if (o.isLight && o.shadow) { o.shadow.map?.dispose(); o.shadow.map = null; o.shadow.needsUpdate = true; } });
+    if (entryReady && $('#splash') && !$('#splash').classList.contains('out')) showEntryReady();
+  });
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.12;
-  adaptive = createAdaptiveResolution(renderer, (r) => { composer?.setPixelRatio(r); sizeWatercolor(); }, { max: tier.maxPixelRatio, min: tierName === 'low' ? 0.7 : 0.85 });
+  renderer.toneMappingExposure = 1.16;
+  const maxRatio = coarse ? Math.min(tier.maxPixelRatio, 1.85) : tier.maxPixelRatio;
+  const minRatio = highTier ? Math.min(window.devicePixelRatio || 1, coarse ? 1.25 : 1.75) : tierName === 'mid' ? 1.0 : 0.75;
+  adaptive = createAdaptiveResolution(renderer, (r) => { composer?.setPixelRatio(r); sizeWatercolor(); }, { max: maxRatio, min: minRatio });
   if (tier.bloom) {
-    const rt = new THREE.WebGLRenderTarget(innerWidth, innerHeight, { type: THREE.HalfFloatType, samples: tier.shadows ? 4 : 2 });
+    // En celulares evitamos MSAA 4x sobre HalfFloatType (consume ~150 MB de VRAM y hace que iOS recargue la pestaña).
+    const rt = new THREE.WebGLRenderTarget(innerWidth, innerHeight, { type: THREE.HalfFloatType, samples: (!coarse && highTier) ? 4 : 0 });
     composer = new EffectComposer(renderer, rt);
     composer.setPixelRatio(adaptive.ratio);
     composer.setSize(innerWidth, innerHeight);
     composer.addPass(new RenderPass(scene, camera));
-    // Ultra: oclusión ambiental sobre la escena ya dibujada (antes del bloom, en luz lineal).
-    if (ultra) composer.addPass(ultra.mod.createAO(scene, camera, innerWidth, innerHeight));
+    // Sombras de contacto: sólo en la compu en Alta (en el celular cuesta demasiado).
+    if (!coarse && highTier) {
+      aoPass = createAO(scene, camera, innerWidth, innerHeight);
+      composer.addPass(aoPass);
+    }
     // Un solo píxel NaN o infinito alcanza para que el bloom ponga toda la pantalla en negro: se limpia acá.
     composer.addPass(new ShaderPass({
       uniforms: { tDiffuse: { value: null } },
@@ -213,10 +375,14 @@ function setupRenderer() {
           gl_FragColor = vec4(clamp(c.rgb, 0.0, 64.0), c.a);
         }`,
     }));
-    bloomPass = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.5, 0.45, 0.9);
+    bloomPass = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.52, 0.48, 0.89);
     composer.addPass(bloomPass);
     composer.addPass(new OutputPass());
     if (ultra) composer.addPass(ultra.mod.createGrade());
+    // Bordes suaves: en la compu en Alta ya hay MSAA 4x; en el celular (y en Media) no había nada y los
+    // bordes se veían serruchados. FXAA: no pide memoria extra (SMAA sumaba dos lienzos más y en el
+    // iPhone cada megabyte cuenta).
+    if (!(rt.samples > 0)) composer.addPass(new FXAAPass());
     // Acuarela: el último pase, en el color final de la pantalla.
     watercolor = createWatercolorPass(watercolorOn() ? 1 : 0);
     composer.addPass(watercolor.pass);
@@ -282,9 +448,92 @@ function slotKeyFromHit(obj) {
   return null;
 }
 
+// Marcas de tiempo de la carga (se ven en el panel Rendimiento del navegador y las leen las pruebas).
+const mark = (name) => {
+  try { performance.mark(`huellita:${name}`, { detail: { programs: renderer?.info.programs?.length ?? 0, textures: renderer?.info.memory.textures ?? 0 } }); } catch { /* navegador viejo */ }
+};
+
+// Precompila los shaders de `obj` tal como se van a usar en cada cuadro. Con bloom la escena se dibuja en el
+// buffer del composer, sin tono ni sRGB (eso lo hace OutputPass al final), y esas son otras variantes de cada
+// shader: compilando contra la pantalla se armaban 74 programas que nadie usaba y el primer cuadro volvía a
+// compilar los de verdad, de a uno, con la página congelada.
+function precompile(obj, targetScene = null) {
+  const prev = renderer.getRenderTarget();
+  if (composer) renderer.setRenderTarget(composer.readBuffer);
+  try {
+    return renderer.compileAsync(obj, camera, targetScene);
+  } catch {
+    return Promise.resolve();
+  } finally {
+    renderer.setRenderTarget(prev);
+  }
+}
+
+// Los pases de la imagen (limpieza, bloom, tono, FXAA, sombras de contacto) también tienen shaders (11 en el
+// celular) y el primer cuadro los compilaba de a uno, con la página congelada. Un ensayo del composer anota qué
+// dibujaría cada pase, con qué material y en qué destino (eso decide la variante), sin dibujar nada; después se
+// compilan en paralelo con los de la escena. La escena misma la cubre precompile().
+function precompilePasses() {
+  if (!composer) return Promise.resolve();
+  const jobs = [];
+  const draw = renderer.render;
+  const prev = renderer.getRenderTarget();
+  renderer.render = (obj, cam) => {
+    if (!obj.isScene) jobs.push([obj, obj.material, cam, renderer.getRenderTarget()]);
+  };
+  try { composer.render(0); } catch { /* sin ensayo: se compilan en el primer cuadro, como antes */ } finally { renderer.render = draw; }
+  const waits = jobs.map(([obj, material, cam, target]) => {
+    const keep = obj.material;
+    obj.material = material;
+    renderer.setRenderTarget(target);
+    try {
+      return renderer.compileAsync(obj, cam).catch(() => {});
+    } catch {
+      return Promise.resolve();
+    } finally {
+      obj.material = keep;
+    }
+  });
+  renderer.setRenderTarget(prev);
+  return Promise.all(waits);
+}
+
+// El armado del jardín es largo (en el celular, segundos): entre etapas se le devuelve el control al
+// navegador para que la pantalla de inicio siga viva y lleguen las respuestas de la red y las tipografías.
+let bootFailed = false;
+const breathe = async () => {
+  await (globalThis.scheduler?.yield?.() ?? new Promise((r) => {
+    const ch = new MessageChannel();
+    ch.port1.onmessage = () => r();
+    ch.port2.postMessage(0);
+  }));
+  if (bootFailed) throw new Error('arranque cancelado');
+};
+
+// Sube a la placa de video las texturas de lo que está a la vista, de a tandas y mientras se compilan los
+// shaders (en paralelo): el primer cuadro las subía todas juntas (~140) y congelaba la página 1-2 s.
+// Una textura que ya está arriba no se vuelve a subir.
+async function warmTextures(root) {
+  const seen = new Set();
+  const add = (t) => { if (t?.isTexture && !t.isRenderTargetTexture && t.image) seen.add(t); };
+  root.traverseVisible((o) => {
+    const mats = Array.isArray(o.material) ? o.material : o.material ? [o.material] : [];
+    for (const m of mats) {
+      for (const v of Object.values(m)) add(v);
+      if (m.uniforms) for (const u of Object.values(m.uniforms)) add(u?.value);
+    }
+  });
+  let n = 0;
+  for (const t of seen) {
+    renderer.initTexture(t);
+    if (++n % 10 === 0) await breathe();
+  }
+}
+
 async function buildScene() {
-  // Esperar la tipografía para que los carteles del jardín se dibujen con ella.
-  await Promise.race([
+  // Los carteles del jardín se dibujan con la tipografía: se espera (como mucho 2,5 s) recién antes del
+  // salón; el cielo, el pasto y los árboles no tienen letras y se arman mientras tanto.
+  const fonts = Promise.race([
     Promise.all(['700 40px Caveat', '400 40px "Young Serif"', '800 30px Nunito'].map((f) => document.fonts?.load(f))).catch(() => {}),
     new Promise((r) => setTimeout(r, 2500)),
   ]);
@@ -298,64 +547,94 @@ async function buildScene() {
   }
   setupRenderer();
   world = buildWorld(scene, tier);
+  const savedSky = store.get('huellita.sky') || 'night';
+  world.setSkyMood?.(savedSky);
+  mark('mundo');
+  await fonts;
+  mark('tipografias');
+  await breathe();
   hall = buildHall(scene, world.colliders, tier);
+  mark('salon');
+  await breathe();
   lanterns = createLanterns(scene, tier);
   offerFx = createOfferFx(scene);
   if (!reduced) sparkles = createSparkles(scene, tier, renderer.getPixelRatio());
   cozy = createCozy(scene, tier, world.colliders, world.ground);
+  await breathe();
   avatars = createAvatars(scene);
   elevator = createElevator(scene, world.colliders, Math.random);
+  // El libro de "La sexta etapa" en el piso 99, frente a la fuente.
+  tome3d = createTome(scene, world.colliders, EASEL_POS);
   avatars.visible = store.get('huellita.quiet') !== '1';
   controls = createControls(camera, canvas, world.colliders, { reduced });
+  // Al aterrizar de un planeo: un puf de brillitos y un pasito.
+  controls.onLand(() => {
+    const P = controls.player;
+    spirits?.sparkle(new THREE.Vector3(P.pos.x, 0.15, P.pos.z), new THREE.Color(1.6, 1.5, 1.9), 22);
+    step(world.colliders.up ? 'cloud' : 'grass');
+    haptic(8);
+  });
   scene.add(controls.marker);
   me = createCharacter({ hue: visitorHue, light: tierName !== 'low' });
   scene.add(me.group);
   spirits = createSpirits(scene, { blocked: controls.blocked, tier });
+  await breathe();
   heaven = createHeaven(scene, world, { renderer, bloom: bloomPass, tier });
   if (ultra) {
-    // Relieve y brillo en las superficies horneadas, y el cielo como ambiente.
+    // Relieve y brillo en las superficies horneadas, y el cielo como ambiente (antes de precompilar los shaders).
     ultra.mod.applySurfaces(scene, ultra, renderer);
     ultra.mod.applyEnvironment(scene, renderer, ultra);
   }
+  // Bruma en capas sobre el río y a lo lejos (se esconde con el jardín en los pisos del cielo).
+  mist = createMist(world.ground, { tier, reduced });
   // Sombras de día en los pisos del cielo (sólo calidad alta): el sol proyecta tu sombra y la de los
   // espíritus sobre el piso del salón. La luz sigue a tu personaje (así alcanza un mapa chico).
-  if (tier.shadows) {
+  if (highTier) {
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     const L = world.moonLight;
-    L.shadow.mapSize.set(tier.shadowSize, tier.shadowSize);
+    L.shadow.mapSize.set(tier.shadowSize || 1024, tier.shadowSize || 1024);
     Object.assign(L.shadow.camera, { left: -14, right: 14, top: 14, bottom: -14, near: 1, far: 150 });
     L.shadow.camera.updateProjectionMatrix();
     L.shadow.bias = -0.0008;
     L.shadow.normalBias = 0.03;
     scene.add(L.target);
-    world.deck.receiveShadow = true;
+    world.deck.traverse((o) => { if (o.isMesh) o.receiveShadow = true; });
     sunShadows = L;
   }
   spirits.setHand((v) => me.leashHand(v));
   wireSpirits();
-  controls.placePlayer(SPAWN, ENTRY_LOOK);
+  controls.placePlayer(ENTRY_POS, ENTRY_LOOK);
   controls.teleportCamera(INTRO_FROM, INTRO_LOOK);
   controls.onLeaveFocus(() => { if (!sheetEl.hidden) closeSheet(); });
 
   controls.onTap((e) => {
     if (document.body.classList.contains('intro')) return skipIntro();
     if (!sheetEl.hidden) { closeSheet(); return; }
-    const hit = cast(e, [...hall.pickables(), ...cozy.pickables, ...spirits.pickables, elevator.hit, ...world.walkable]);
+    const hit = cast(e, [...hall.pickables(), ...hall.blockers, ...(world.colliders.up ? [] : cozy.pickables), ...spirits.pickables, ...elevator.hits, ...(tome3d?.visible ? [tome3d.hit] : []), ...world.walkable]);
     if (!hit) return;
+    // Un muro: caminar hacia él (no abrir lo que haya del otro lado).
+    if (hit.object.userData.kind === 'wall') { controls.walkTo(hit.point.clone().setY(0)); hideHint(); return; }
     if (hit.object.userData.kind === 'jar') { clink(); return openJar(); }
-    if (hit.object.userData.kind === 'elevator') return callElevator();
+    if (hit.object.userData.kind === 'book') return openTome();
+    if (hit.object.userData.kind === 'sofa') return sitOnSofa(hit.object.userData.sofa);
+    if (hit.object.userData.kind === 'elevator') return callElevator(hit.object.userData.liftIdx);
     if (hit.object.userData.kind === 'spirit') return tapSpirit(spirits.spiritOf(hit.object));
     if (hit.object.userData.kind === 'ball') {
       if (controls.player.pos.distanceTo(spirits.ball.pos.clone().setY(0)) < 4) return throwBall();
       controls.walkTo(spirits.ball.pos.clone().setY(0));
       return;
     }
+    // Un lugar libre de una vitrina: sumar a tu mascota (en ese pasillo, si era el cuadro de su boca).
+    if (hit.object.userData.kind === 'add') return addFromCell(hit.object.userData.corridor);
+    // Un cuadrito de la decoración que todavía no tiene a nadie (mientras carga la lista).
+    if (hit.object.userData.kind === 'decor') { controls.walkTo(hit.point.clone().setY(0)); return; }
     const key = slotKeyFromHit(hit.object);
-    if (key === 'featured') return hall.featured && visit(hall.featured);
+    if (key === 'featured') return hall.featured ? visit(hall.featured) : visitWelcome();
     if (typeof key === 'string' && key.startsWith('spot:')) {
+      // Vitrinas, cuadros de los pasillos y atriles: el obituario se abre ahí mismo, frente al cuadrito.
       const m = memorials.find((x) => x.id === key.slice(5));
-      return m && visit(m);
+      return m && visitHere(m, hit.object);
     }
     if (key !== null) {
       const m = hall.slots[key].memorial;
@@ -367,13 +646,13 @@ async function buildScene() {
     hideHint();
   });
   controls.onHover((e) => {
-    const hit = cast(e, [...hall.pickables(), ...cozy.pickables, ...spirits.pickables, elevator.hit]);
+    const hit = cast(e, [...hall.pickables(), ...hall.blockers, ...(world.colliders.up ? [] : cozy.pickables), ...spirits.pickables, ...elevator.hits, ...(tome3d?.visible ? [tome3d.hit] : [])]);
     const key = hit && hit.distance < 16 ? slotKeyFromHit(hit.object) : null;
     hall.setHover(key);
-    canvas.style.cursor = hit && hit.distance < 16 && (key !== null || hit.object.userData.kind) ? 'pointer' : '';
+    canvas.style.cursor = hit && hit.distance < 16 && (key !== null || (hit.object.userData.kind && hit.object.userData.kind !== 'wall')) ? 'pointer' : '';
   });
   controls.onMove(hideHint);
-  if (new URLSearchParams(location.search).has('debug')) window.__huellita = { controls, camera, scene, THREE, spirits, me, startWalk: (id) => startWalk(memorials.find((m) => m.id === id)),
+  if (new URLSearchParams(location.search).has('debug')) window.__huellita = { controls, camera, scene, renderer, get aoPass() { return aoPass; }, THREE, spirits, elevator, me, hall, qualityMonitor, adaptive, get quality() { return activeTierName; }, startWalk: (id) => startWalk(memorials.find((m) => m.id === id)),
     goFloor: (f) => goFloor(f, true, true),
     ogCard: async (id) => { const m = memorials.find((x) => x.id === id); return (await drawOgCard(m, photoSrc(m))).toDataURL('image/jpeg', 0.88); } };
 
@@ -386,29 +665,64 @@ async function buildScene() {
   let actT = 0;
   let calmT = 0;
   let hudAway = false;
+  let firstFrame = false;
   setupStick();
+  mark('armado');
+  // Compilar los shaders antes de dibujar el primer cuadro. Con KHR_parallel_shader_compile el navegador los
+  // compila todos a la vez sin frenar la página (mientras, llegan la lista y las fotos); si el primer cuadro
+  // se dibujaba antes, cada shader a la vista se compilaba de a uno, con la página congelada.
+  const compiling = Promise.all([precompile(scene), precompilePasses()]);
+  await warmTextures(scene);
+  mark('texturas');
+  try { await compiling; } catch { /* algunos navegadores no lo soportan */ }
+  mark('shaders');
+  if (bootFailed) throw new Error('arranque cancelado');
   renderer.setAnimationLoop(() => {
+    if (graphicsLost) return;
     frameStart();
-    const dt = Math.min(clock.getDelta(), 0.1);
+    const frameDt = clock.getDelta();
+    const dt = Math.min(frameDt, 0.1);
     const t = clock.elapsedTime;
     uTime.value = t;
+    tome3d?.update(t);
     controls.update(dt);
     const P = controls.player;
+    if (!world.colliders.up) world.updateOpen?.(P.pos.x, P.pos.z);
     me.group.position.copy(P.pos);
     me.group.rotation.y = P.heading;
     me.leashing = !!(walking && spirits.companion && spirits.companion.state === 'follow');
-    me.update(dt, { speed: P.speed, turn: P.turn });
+    me.update(dt, { speed: P.speed, turn: P.turn, gliding: controls.gliding });
+    // Planeando: una estela de viento detrás tuyo.
+    if (controls.gliding && !reduced) {
+      glideFx -= dt;
+      if (glideFx < 0) {
+        glideFx = 0.07;
+        _v.set(P.pos.x - Math.sin(P.heading) * 0.5, P.pos.y + 1.0, P.pos.z - Math.cos(P.heading) * 0.5);
+        spirits.sparkle(_v, new THREE.Color(1.3, 1.5, 1.9), 3);
+      }
+    }
     spirits.setPlayer(P.pos, P.heading, P.moving, dt);
     spirits.update(dt, camera.position);
     // Botón de acción según lo que haya cerca, y la interfaz que se desvanece al caminar o mientras
     // vuela la cámara (vuelve medio segundo después de frenar).
     stillFor = P.moving ? 0 : stillFor + dt;
     actT -= dt;
-    if (actT < 0) { actT = 0.3; updateAction(); }
+    if (actT < 0) {
+      actT = 0.3;
+      updateAction();
+      const retBtn = $('#return-hall');
+      if (retBtn) {
+        const distHall = Math.round(Math.hypot(P.pos.x - HALL_CENTER.x, P.pos.z - HALL_CENTER.z));
+        const farOut = !world.colliders.up && Math.hypot(P.pos.x, P.pos.z) > 62;
+        retBtn.hidden = !farOut;
+        if (farOut && $('#return-dist')) $('#return-dist').textContent = `· ${distHall} m`;
+      }
+    }
     const busy = introDone && (P.moving || controls.sticking || controls.flying);
     calmT = busy ? 0.6 : calmT - dt;
     if ((calmT > 0) !== hudAway) { hudAway = calmT > 0; document.body.classList.toggle('moving', hudAway); }
     heaven.update(dt, t);
+    mist?.update(world.fog);
     if (sunShadows) {
       // De día (arriba) hay sombras; de noche, en el jardín, no.
       const day = heaven.k > 0.3;
@@ -429,7 +743,9 @@ async function buildScene() {
         stepT = 1;
         const x = P.pos.x;
         const z = P.pos.z;
-        step(world.colliders.up ? 'cloud' : onBridge(x, z, 0.1) ? 'wood' : onPath(x, z, 0.1) || insideHall(x, z) ? 'stone' : 'grass');
+        const wet = !world.colliders.up && inWater(x, z);
+        if (wet) spirits?.splash(x, z, Math.min(1.25, Math.max(0.6, P.speed / 2.2)));
+        step(world.colliders.up ? 'cloud' : onBridge(x, z, 0.1) ? 'wood' : wet ? 'water' : insideHall(x, z) ? 'wood' : onPath(x, z, 0.1) ? 'stone' : 'grass');
       }
     }
     // Si otro visitante pasa cerca, se saludan.
@@ -457,21 +773,36 @@ async function buildScene() {
       const d = Math.abs(P.pos.z - creekZ(P.pos.x)) - CREEK_HALF;
       setRiver(world.colliders.up ? 0 : Math.max(0, 1 - d / 16) ** 1.6);
     }
+    // Tus pasos sobre el puente (o cerca del agua) y tu mascota encienden el plancton del río.
+    if (!world.colliders.up) {
+      const near = (p) => Math.abs(p.z - creekZ(p.x)) < CREEK_HALF + 1.2;
+      const c = spirits?.companion;
+      cozy.setRiverMovers([
+        near(P.pos) ? { x: P.pos.x, z: P.pos.z, w: P.moving ? 1 : 0.45 } : null,
+        c && c.fade > 0.5 && near(c.pos) ? { x: c.pos.x, z: c.pos.z, w: 0.8 } : null,
+      ]);
+    }
     cozy.animate(t, dt);
     elevator.animate(t, dt);
     avatars.animate(dt, t);
     if (composer) composer.render(dt);
     else renderer.render(scene, camera);
+    if (!firstFrame) { firstFrame = true; mark('primer-cuadro'); }
     // Modo foto: leer el cuadro recién dibujado (antes de que el navegador lo borre).
     if (captureNext) {
       const cb = captureNext;
       captureNext = null;
       try { cb(renderer.domElement.toDataURL('image/jpeg', 0.92)); } catch { cb(null); }
     }
-    adaptive.tick(dt);
+    // Medir sólo el jardín en uso: la preparación, la intro, menús y viajes no califican al equipo.
+    const measuring = !skipPerformanceFrame && introDone && !document.hidden && !controls.flying && !document.body.classList.contains('riding') && sheetEl.hidden && !document.querySelector('dialog[open]');
+    // La resolución, en cambio, se ajusta siempre (es barata y reversible): si no, la intro de 22 s, los
+    // vuelos de cámara y el obituario iban a resolución completa aunque el celular no diera abasto.
+    // Sólo se ignoran los cuadros sueltos muy largos (una pausa, compilar algo) para no bajar por un tirón.
+    adaptive.tick(frameDt, { active: !skipPerformanceFrame && !document.hidden && frameDt < 0.5 });
+    skipPerformanceFrame = false;
+    qualityMonitor.tick(frameDt, { active: measuring, atMinimum: adaptive.atMinimum });
   });
-  // Compilar los shaders antes de entrar evita tirones en el primer movimiento.
-  try { await renderer.compileAsync(scene, camera); } catch { /* algunos navegadores no lo soportan */ }
 }
 
 // ---------- datos ----------
@@ -479,10 +810,30 @@ let api;
 let memorials = [];
 let seq = 0;
 
-async function refresh() {
-  const r = await api.list();
+function hiddenSet(kind) {
+  try {
+    const raw = JSON.parse(store.get('huellita.hidden') || '{}');
+    return new Set(Array.isArray(raw[kind]) ? raw[kind] : []);
+  } catch {
+    return new Set();
+  }
+}
+function hideItem(kind, id) {
+  try {
+    const raw = JSON.parse(store.get('huellita.hidden') || '{}');
+    const set = new Set(Array.isArray(raw[kind]) ? raw[kind] : []);
+    set.add(id);
+    raw[kind] = [...set];
+    store.set('huellita.hidden', JSON.stringify(raw));
+  } catch { /* sin storage */ }
+}
+
+// `pending`: la lista ya pedida al arrancar (mientras se armaba el jardín).
+async function refresh(pending = null) {
+  const r = await (pending || api.list());
   lastFull = Date.now();
-  memorials = r.memorials;
+  const hid = hiddenSet('m');
+  memorials = r.memorials.filter((m) => m.featured || !hid.has(m.id));
   if (walking) {
     const w = memorials.find((m) => m.id === walking.id);
     if (!w) stopWalk();
@@ -495,7 +846,7 @@ async function refresh() {
     } else walking = w;
   }
   hall?.render(memorials);
-  spirits?.setPack(memorials, walking?.id);
+  spirits?.setPack(memorials, walking?.id, currentFloor());
   renderStats(r.stats);
   renderBirthdays();
   renderFloors();
@@ -540,6 +891,28 @@ const floorSky = (f) => {
     : [143 + (134 - 143) * ((k - 0.45) / 0.55), 134 + (195 - 134) * ((k - 0.45) / 0.55), 214 + (242 - 214) * ((k - 0.45) / 0.55)];
   return `rgb(${a.map(Math.round).join(',')})`;
 };
+// El cielo de los pisos altos se arma recién cuando alguien va a subir (heaven.js): mientras elige el piso,
+// con la cámara quieta, y sus shaders se compilan en paralelo para que el viaje no dé tirones.
+let upPrepared = false;
+function prepareUp() {
+  if (upPrepared || !heaven || !renderer) return;
+  upPrepared = true;
+  const group = heaven.prepare();
+  precompile(group, scene).catch(() => {});
+}
+
+// Que se vea el piso donde estás (la lista va del 99 al 1: sin esto, en el piso 1 había que bajar todo).
+// Sólo mueve la lista (scrollIntoView podía desplazar la página entera y correr los toques).
+function showFloorsDialog() {
+  $('#floors').showModal();
+  setTimeout(prepareUp, 60);
+  const list = $('#floor-list');
+  const on = list.querySelector('button.on');
+  if (!on) return;
+  const lr = list.getBoundingClientRect();
+  const br = on.getBoundingClientRect();
+  list.scrollTop += br.top - lr.top - (list.clientHeight - br.height) / 2;
+}
 function renderFloors() {
   const counts = new Array(FLOORS).fill(0);
   for (const m of memorials) { const f = floorOf(m); if (f >= 0 && f < FLOORS) counts[f]++; }
@@ -564,16 +937,17 @@ function renderFloors() {
   $$('.floor-num').forEach((el) => { el.textContent = currentFloor() + 1; });
   const here = $('#floor-here');
   if (here) here.textContent = `Estás en el piso ${currentFloor() + 1} · ${floorName(currentFloor())}`;
+
   elevator?.setFloor(currentFloor());
 }
 
 // ---------- el ascensor, como uno de verdad ----------
-// Llamarlo: tu personaje camina hasta la puerta, suena la campanita y se abren las puertas (adentro,
-// la cabina iluminada). Entra caminando, se da vuelta y aparece la botonera. Al elegir el piso se
-// cierran las puertas y la cámara queda adentro, detrás tuyo, mirando afuera: para subir, la cabina
-// sube de verdad por la torre de vidrio y el jardín queda abajo; para bajar, se la ve descender hacia
-// el piso nuevo. En el medio se cruzan unas nubes (ahí cambia el piso), frena suave, campanita, se
-// abren las puertas y salís caminando. Si cerrás la botonera sin elegir, salís caminando.
+// Está en la pared del salón, entre dos pasillos. Llamarlo: tu personaje camina hasta la puerta,
+// suena la campanita y se abren las puertas metálicas (adentro, la cabina iluminada). Entra caminando,
+// se da vuelta y la cámara entra con vos: queda al fondo de la cabina, detrás tuyo, mirando las
+// puertas, y aparece la botonera. Al elegir el piso se cierran las puertas, el indicador cuenta los
+// pisos, hay un sacudón al arrancar y al frenar, un velo de nubes tapa el cambio de piso, campanita,
+// se abren las puertas en el piso nuevo y salís caminando. Si cerrás la botonera sin elegir, salís.
 let riding = false; // la escena del ascensor está en curso
 let insideLift = false; // tu personaje está adentro de la cabina, con la botonera abierta
 const tween = (dur, fn) => new Promise((res) => {
@@ -639,9 +1013,14 @@ function cloudVeil(on, dur = 0.5) {
 }
 const camPos = new THREE.Vector3();
 const camLook = new THREE.Vector3();
-let shotSide = 0.95;
-function liftCam(drop = 0) {
-  elevator.shot(camPos, camLook, shotSide, drop);
+let liftDrop = 0; // cuánto baja la mirada de la cámara de la cabina (con la botonera abierta)
+// La cámara dentro de la cabina; `shake` es el sacudón del viaje.
+function liftCam(drop = liftDrop, shake = 0) {
+  elevator.insideShot(camPos, camLook, drop);
+  if (shake) {
+    camPos.x += (Math.random() - 0.5) * shake;
+    camPos.y += (Math.random() - 0.5) * shake;
+  }
   controls.teleportCamera(camPos, camLook);
 }
 function liftBegin() {
@@ -658,20 +1037,23 @@ function liftEnd() {
   controls.held = false;
   controls.enabled = true;
   document.body.classList.remove('riding');
-  elevator.setCab(null);
+  elevator.setInside(false);
+  if (me) me.close = false;
   riding = false;
   insideLift = false;
 }
 
-async function callElevator() {
+async function callElevator(liftIdx = null) {
   if (!controls || !elevator || riding) return;
-  if (reduced) { renderFloors(); $('#floors').showModal(); return; }
+  if (typeof liftIdx === 'number') elevator.useIndex(liftIdx);
+  else elevator.useNearest(controls.player.pos);
+  if (reduced) { renderFloors(); showFloorsDialog(); return; }
   liftBegin();
   const P = controls.player;
-  const door = elevator.doorPoint(1.25);
-  // Lejos (desde el menú): aparece cerca del ascensor, mirándolo.
+  const door = elevator.doorPoint(1.1);
+  // Lejos (desde el menú): aparece en el salón, cerca del ascensor más próximo, mirándolo.
   if (Math.hypot(P.pos.x - door.x, P.pos.z - door.z) > 11) {
-    teleportPlayer(elevator.doorPoint(5.5), door);
+    teleportPlayer(elevator.doorPoint(4.2), door);
     controls.snapFollow();
   }
   controls.held = false;
@@ -679,42 +1061,50 @@ async function callElevator() {
   controls.held = true;
   await scriptedWalk(door, 0.35);
   await scriptedTurn(elevator.outHeading + Math.PI, 0.35);
-  // Campanita, se prende el botón y se abren las puertas; la cámara se pone de costado para ver entrar.
+  // Campanita, se prende el botón y se abren las puertas; la cámara se pone de costado para verte entrar.
   ding();
   haptic(8);
-  shotSide = 0.95;
-  elevator.shot(camPos, camLook, shotSide);
-  controls.flyTo(camPos, camLook, null, { duration: 1.1 });
-  const settled = later(1150);
-  await later(350);
+  elevator.shot(camPos, camLook, 0.6);
+  controls.flyTo(camPos, camLook, null, { duration: 1.0 });
+  await later(450);
   elevator.setOpen(true);
   liftDoors();
-  await later(900);
-  // Entra (un escalón y el piso de la cabina) y se da vuelta.
-  const inCab = elevator.cabPoint(0.05);
-  await scriptedWalk(elevator.doorPoint(0.15), 0.55, inCab.y * 0.6);
-  await scriptedWalk(inCab, 0.75, inCab.y);
-  await scriptedTurn(elevator.outHeading, 0.6);
-  await settled;
-  // La botonera tapa la mitad de abajo: la cabina, arriba en la pantalla.
-  await tween(0.6, (k) => liftCam(easeIO(k) * 1.55));
+  await later(850);
+  // Entra (cruza el umbral) y se da vuelta hacia las puertas.
+  elevator.setInside(true);
+  await scriptedWalk(elevator.doorPoint(-0.15), 0.5);
+  await scriptedWalk(elevator.cabPoint(0.45, -0.1), 0.6);
+  await scriptedTurn(elevator.outHeading, 0.55);
+  me.close = true;
+  // La cámara entra con vos (por el medio de la puerta) y se queda al fondo de la cabina.
+  elevator.insideShot(camPos, camLook, 0);
+  controls.flyTo(camPos, camLook, null, { duration: 1.0, path: [elevator.doorPoint(0.9).setY(1.95), elevator.doorPoint(-0.3).setY(2.0)] });
+  await later(1050);
+  // La botonera tapa la mitad de abajo: la puerta y el indicador, arriba en la pantalla.
+  await tween(0.5, (k) => liftCam(easeIO(k) * 0.38));
+  liftDrop = 0.38;
   insideLift = true;
   renderFloors();
-  $('#floors').showModal();
+  showFloorsDialog();
 }
 
 // Salir caminando de la cabina (al llegar, o si no elegiste piso).
 async function leaveLift(fromPanel = false) {
-  const out = elevator.doorPoint(2.1);
-  // Si cerraste la botonera sin elegir, la cámara vuelve a encuadrar la cabina entera.
-  if (fromPanel) await tween(0.5, (k) => liftCam((1 - easeIO(k)) * 1.55));
-  await scriptedWalk(elevator.doorPoint(0.3), 0.7, 0.15);
-  await scriptedWalk(out, 0.65, 0);
-  // Gira hacia el jardín antes de que la cámara lo siga: detrás suyo está la torre y la cámara
-  // pasaría por adentro de la puerta.
-  await scriptedTurn(elevator.outHeading + 1.15, 0.45);
+  if (fromPanel) await tween(0.45, (k) => liftCam((1 - easeIO(k)) * liftDrop));
+  liftDrop = 0;
+  if (elevator.open < 0.5) {
+    elevator.setOpen(true);
+    liftDoors();
+    await later(700);
+  }
+  me.close = false;
+  await scriptedWalk(elevator.doorPoint(-0.1), 0.6);
+  elevator.setInside(false);
+  await scriptedWalk(elevator.doorPoint(1.9), 0.65);
+  // Gira hacia el salón antes de que la cámara lo siga (detrás suyo está la pared del ascensor).
+  await scriptedTurn(elevator.outHeading + (elevator.exitTurn ?? 1.15), 0.45);
   controls.placePlayer(controls.player.pos, null);
-  controls.follow({ duration: 1.1 });
+  controls.follow({ duration: 1.1, path: [elevator.doorPoint(0.6).setY(2.0)] });
   await later(650);
   elevator.setOpen(false);
   liftDoors(true);
@@ -727,77 +1117,49 @@ async function rideTo(f) {
   insideLift = false;
   const from = currentFloor();
   const up = f > from;
-  const P = controls.player;
-  const { CAB_MIN, CAB_MAX } = elevator;
-  const setCab = (y) => {
-    elevator.setCab(y);
-    P.pos.y = elevator.cabPoint(0).y;
-    liftCam();
-  };
   const count = (k) => {
     const n = Math.round(from + (f - from) * k);
     if (n !== count.last) { count.last = n; elevator.showFloor(n + 1, up ? 1 : -1); tick(); }
   };
-  // Se cierran las puertas (la cámara vuelve a encuadrar la cabina entera).
-  shotSide = 0.95;
-  tween(0.6, (k) => liftCam((1 - easeIO(k)) * 1.55));
+  count.last = from;
+  // Se cierran las puertas (la cámara vuelve a mirar derecho las puertas).
+  const d0 = liftDrop;
+  tween(0.6, (k) => liftCam((1 - easeIO(k)) * d0));
+  liftDrop = 0;
   elevator.setOpen(false);
   liftDoors(true);
   haptic(10);
   await later(1000);
-  liftHum(up ? 5.2 : 5.0);
-  if (up) {
-    // Sube por la torre de vidrio: el jardín (o el mar de nubes) queda abajo.
-    const top = CAB_MIN + (CAB_MAX - CAB_MIN) * 0.9;
-    await tween(3.4, (k) => {
-      const e = easeIO(k);
-      shotSide = 0.95 - 1.9 * e;
-      setCab(CAB_MIN + (top - CAB_MIN) * e);
-      count(e * 0.85);
-      if (k > 0.72 && !rideTo.veil) { rideTo.veil = true; cloudVeil(true, 0.7); }
-    });
-    await later(150);
-    goFloor(f, true, true);
-    count(1);
-    // Llega desde abajo, frenando.
-    shotSide = 0.95;
-    setCab(CAB_MIN + 0.55);
-    cloudVeil(false, 0.8);
-    await tween(1.3, (k) => setCab(CAB_MIN + 0.55 * (1 - easeOut(k))));
-  } else {
-    // Baja: un sacudón al arrancar, nubes, y se ve el piso nuevo acercarse desde arriba.
-    await tween(0.6, (k) => { setCab(CAB_MIN + Math.sin(k * Math.PI) * 0.05); count(k * 0.1); });
-    await cloudVeil(true, 0.55);
-    goFloor(f, true, true);
-    const top = CAB_MIN + (CAB_MAX - CAB_MIN) * 0.75;
-    shotSide = -0.95;
-    setCab(top);
-    cloudVeil(false, 0.8);
-    await tween(3.4, (k) => {
-      const e = easeIO(k);
-      shotSide = -0.95 + 1.9 * e;
-      setCab(top + (CAB_MIN - top) * e);
-      count(0.1 + e * 0.9);
-    });
-  }
-  rideTo.veil = false;
-  setCab(CAB_MIN);
+  liftHum(4.8);
+  // Arranca con un sacudón y cuenta los pisos; a mitad de camino, el velo de nubes tapa el cambio.
+  const shakeAt = (k) => (k < 0.1 ? Math.sin((k / 0.1) * Math.PI) * 0.035 : 0.004);
+  await tween(1.6, (k) => { liftCam(0, shakeAt(k * 0.45)); count(easeIO(k) * 0.45); });
+  await cloudVeil(true, 0.35);
+  goFloor(f, true, true);
+  cloudVeil(false, 0.7);
+  await tween(2.0, (k) => {
+    const kk = 0.45 + k * 0.55;
+    liftCam(0, kk > 0.9 ? Math.sin(((kk - 0.9) / 0.1) * Math.PI) * 0.03 : 0.004);
+    count(0.45 + easeOut(k) * 0.55);
+  });
+  liftCam(0);
   elevator.showFloor(f + 1, 0);
-  await later(250);
+  await later(220);
   ding();
   haptic([10, 40, 10]);
   elevator.setOpen(true);
   liftDoors();
   toast(`🛗 Piso ${f + 1} · ${floorName(f)}`);
   await later(900);
-  P.pos.y = elevator.cabPoint(0).y;
   await leaveLift();
 }
 
 function goFloor(f, quiet = false, instant = false) {
   if (!hall || f === hall.floor) return;
   hall.setFloor(f, memorials);
+  tome3d?.setFloor(f);
   heaven?.setFloor(f, instant);
+  spirits?.setFloor(f, memorials, walking?.id);
   renderFloors();
   elevator?.setFloor(f);
   heartbeat();
@@ -807,27 +1169,101 @@ function goFloor(f, quiet = false, instant = false) {
 // ---------- visitar ----------
 let current = null;
 
+function visitWelcome() {
+  closeModals();
+  closeSheet();
+  if (hall && controls) {
+    goFloor(0, true);
+    const distMul = camera.aspect < 0.8 ? 1.08 : camera.aspect < 1.2 ? 1.02 : 0.95;
+    const { stand, target, frame } = hall.viewpoint('featured', 0, distMul);
+    hideHint();
+    placeNear(stand, frame, 1.6, 5.4);
+    controls.flyTo(stand, target, () => hall.pulse('featured'));
+  }
+  toast('🌹 “No era más que un zorro semejante a cien mil otros. Pero yo le hice mi amigo y ahora es único en el mundo.” — El Principito 🤍');
+}
+
 function visit(m) {
   closeModals();
   if (hall && controls) {
     const key = m.slot < 0 ? 'featured' : m.slot % SLOTS_PER_FLOOR;
-    if (m.slot >= 0) goFloor(floorOf(m), true);
-    const sheet = bottomSheet();
-    const shift = sheet ? 0 : key === 'featured' ? 0.9 : 1.1;
+    // La ofrenda de la destacada está sólo en el piso 1.
+    goFloor(m.slot < 0 ? 0 : floorOf(m), true);
     // En pantallas verticales el campo horizontal es angosto: nos paramos más lejos.
     const distMul = camera.aspect < 0.8 ? 1.55 : camera.aspect < 1.2 ? 1.25 : 1;
-    let { stand, target, frame } = hall.viewpoint(key, shift, distMul);
-    if (sheet) {
-      // La hoja tapa la mitad de abajo: el marco tiene que quedar en el cuarto de arriba.
-      target = frame.clone();
-      target.y -= 0.42 * stand.distanceTo(frame) * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
-    }
+    let { stand, target, frame } = hall.viewpoint(key, 0, distMul);
+    // Modo obituario: el nicho entero (con sus puertitas y repisas) llena el espacio que dejan libre
+    // la cabecera de arriba y la barra de gestos de abajo.
+    if (key !== 'featured') ({ stand, target } = obitShot(frame, stand, target, 0.72, 0.6));
     hideHint();
     if (key === 'featured') placeNear(stand, frame, 1.6, 5.4);
-    else placeNear(stand, frame, 0.85);
+    else {
+      placeNear(stand, frame, 0.85);
+      // Camino de chispitas doradas desde el salón hasta su nicho.
+      if (spirits) {
+        const mouth = new THREE.Vector3().lerpVectors(HALL_CENTER, frame, 0.45).setY(0.45);
+        for (let i = 1; i <= 5; i++) {
+          const pt = new THREE.Vector3().lerpVectors(mouth, frame, i / 5);
+          setTimeout(() => spirits?.sparkle(pt, new THREE.Color(1.9, 1.45, 0.65), 8), i * 110);
+        }
+      }
+    }
     controls.flyTo(stand, target, () => hall.pulse(key));
   }
   openSheet(m);
+}
+
+// Abre el obituario de una huellita frente al cuadrito que se tocó (una vitrina, el cuadro de la boca
+// de un pasillo o un atril), sin llevarte hasta su nicho.
+function visitHere(m, obj) {
+  closeModals();
+  if (!hall || !controls || !obj) return visit(m);
+  obj.updateWorldMatrix(true, false);
+  const frame = obj.getWorldPosition(new THREE.Vector3());
+  const normal = new THREE.Vector3(0, 0, 1).transformDirection(obj.matrixWorld).setY(0);
+  const right = new THREE.Vector3(1, 0, 0).transformDirection(obj.matrixWorld).setY(0);
+  if (normal.lengthSq() < 1e-4 || right.lengthSq() < 1e-4) return visit(m);
+  normal.normalize();
+  right.normalize();
+  // Modo obituario: el cuadrito centrado en el espacio libre entre la cabecera y los gestos.
+  const { stand, target } = obitShot(frame, frame.clone().addScaledVector(normal, 2), frame.clone(), 0.42, 0.36);
+  hideHint();
+  placeNear(stand, frame, 0.85, 1.3);
+  controls.flyTo(stand, target, () => spirits?.sparkle(frame.clone().addScaledVector(normal, 0.08), new THREE.Color(1.9, 1.45, 0.65), 10));
+  openSheet(m);
+}
+// Un lugar libre de una vitrina o de la boca de un pasillo: sumar a tu mascota (en ese pasillo si se puede).
+function addFromCell(corridor) {
+  if (corridor === undefined || corridor === null) return addHere();
+  const f = Math.max(0, currentFloor());
+  const used = new Set(memorials.filter((m) => floorOf(m) === f).map((m) => m.slot));
+  for (let block = 0; block < 3; block++) {
+    for (let k = 0; k < 18; k++) {
+      const slot = f * SLOTS_PER_FLOOR + block * 90 + corridor * 18 + k;
+      if (!used.has(slot)) return openAdd(slot);
+    }
+  }
+  return addHere();
+}
+
+// Desde dónde mirar algo de `halfW` de medio ancho y `halfH` de medio alto para que entre en el
+// espacio libre del modo obituario (arriba la cabecera, abajo la barra de gestos), de frente.
+function obitShot(frame, stand0, target0, halfW, halfH) {
+  const n = new THREE.Vector3().subVectors(stand0, target0).setY(0);
+  if (n.lengthSq() < 1e-6) return { stand: stand0, target: target0 };
+  n.normalize();
+  const tv = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
+  const th = tv * camera.aspect;
+  // Libre: ~60 % del alto (la cabecera ocupa un cuarto, la barra un séptimo) y el ancho entero menos las flechas.
+  const freeV = 0.66;
+  const freeH = 0.84;
+  const d = THREE.MathUtils.clamp(Math.max(halfW / (th * freeH), halfH / (tv * freeV)), 1.1, 3.9);
+  // El centro del espacio libre (entre la cabecera y la barra) queda casi en el medio de la pantalla.
+  const target = frame.clone();
+  target.y -= 0.02 * d * tv;
+  const stand = frame.clone().addScaledVector(n, d);
+  stand.y = frame.y + 0.06;
+  return { stand, target };
 }
 
 // Pone a tu personaje parado frente a un marco (o al ascensor), a un costado para no taparlo.
@@ -855,6 +1291,36 @@ function teleportPlayer(spot, facing) {
   controls.placePlayer(spot, facing);
 }
 
+// La foto de la ficha sin las franjas negras o blancas de las capturas de pantalla.
+const cleanPhotos = new Map();
+function cleanPhoto(url) {
+  if (!url || url.startsWith('data:image/png')) return Promise.resolve(url);
+  if (!cleanPhotos.has(url)) {
+    cleanPhotos.set(url, new Promise((res) => {
+      const i = new Image();
+      i.crossOrigin = 'anonymous';
+      i.onload = () => {
+        const r = contentRect(i);
+        if (r.sw >= i.naturalWidth - 1 && r.sh >= i.naturalHeight - 1) return res(url);
+        const c = document.createElement('canvas');
+        c.width = Math.round(r.sw);
+        c.height = Math.round(r.sh);
+        c.getContext('2d').drawImage(i, r.sx, r.sy, r.sw, r.sh, 0, 0, c.width, c.height);
+        c.toBlob((b) => res(b ? URL.createObjectURL(b) : url), 'image/jpeg', 0.9);
+      };
+      i.onerror = () => res(url);
+      i.src = url;
+    }));
+  }
+  return cleanPhotos.get(url);
+}
+function showPhoto(url) {
+  const el = $('#s-photo');
+  el.dataset.src = url || '';
+  el.src = url;
+  cleanPhoto(url).then((u) => { if (u !== url && el.dataset.src === url) el.src = u; });
+}
+
 const photoCache = new Map();
 function photoSrc(m) {
   if (m.photo) return m.photo;
@@ -871,16 +1337,26 @@ const peekY = () => Math.max(0, sheetHeight() - innerHeight * 0.5);
 function setSheet(state) {
   sheetState = state;
   if (!bottomSheet()) return;
-  const y = state === 'full' ? 0 : state === 'peek' ? peekY() : sheetHeight() + 20;
+  const y = state === 'full' ? 0 : state === 'peek' ? peekY() : sheetHeight() + 20; // 'closed' y 'obit': afuera
   sheetEl.style.setProperty('--sheet-y', `${y}px`);
 }
 
-async function openSheet(m) {
+async function openSheet(m, { full = false } = {}) {
+  // Sin 3D no hay nicho que mirar: la ficha completa directamente.
+  if (!hall) full = true;
+  const same = current?.id === m.id;
   current = m;
   const wasHidden = sheetEl.hidden;
   sheetEl.hidden = false;
   document.body.classList.add('sheet-open');
-  if (bottomSheet() && wasHidden) {
+  if (!full) {
+    // Modo obituario: la huellita a pantalla completa; la ficha queda guardada para "Su historia".
+    sheetEl.classList.add('dragging');
+    setSheet('obit');
+    sheetEl.getBoundingClientRect();
+    sheetEl.classList.remove('dragging');
+    setObit(true, m, !same || wasHidden);
+  } else if (bottomSheet() && wasHidden) {
     sheetEl.classList.add('dragging');
     setSheet('closed');
     sheetEl.getBoundingClientRect();
@@ -904,6 +1380,7 @@ async function openSheet(m) {
 function closeSheet() {
   if (sheetEl.hidden) return;
   current = null;
+  setObit(false);
   if (controls?.mode === 'focus') controls.follow();
   document.body.classList.remove('sheet-open');
   history.replaceState(null, '', '/');
@@ -912,6 +1389,118 @@ function closeSheet() {
     setTimeout(() => { if (!current) sheetEl.hidden = true; }, 420);
   } else sheetEl.hidden = true;
 }
+
+// ---------- modo obituario: la huellita a pantalla completa ----------
+// El nicho en 3D bien grande, arriba su nombre, años, las palabras de la familia, quiénes le encendieron
+// una vela y cuántos la visitaron; a los costados, la huellita de al lado; abajo, los gestos con sus
+// contadores. "Su historia" (o el libro) abre la ficha completa de siempre.
+let obit = false;
+let obitHintT = 0;
+const obitEl = $('#obit');
+const nf = (n) => Number(n || 0).toLocaleString('es-AR');
+function setObit(on, m = current, fresh = false) {
+  obit = on;
+  obitEl.hidden = !on;
+  document.body.classList.toggle('obit-mode', on);
+  clearTimeout(obitHintT);
+  if (!on || !m) { $('#obit-hint').hidden = true; return; }
+  fillObit(m);
+  if (fresh) {
+    countVisit(m);
+    // La primera vez del día, una invitación suave a encenderle una vela.
+    const hint = $('#obit-hint');
+    hint.hidden = didToday('c', m.id);
+    hint.textContent = `Tocá 🕯️ para encenderle una vela a ${m.name}`;
+    obitHintT = setTimeout(() => { hint.hidden = true; }, 7000);
+  }
+}
+function fillObit(m) {
+  $('#obit-name').textContent = m.name || '';
+  const y = [m.birthYear, m.passedYear].filter(Boolean);
+  $('#obit-years').textContent = y.length === 2 ? `${y[0]} – ${y[1]}` : y.length ? `🌈 ${y[0]}` : '';
+  $('#obit-msg').textContent = m.message ? `“${m.message}”` : '';
+  // Quiénes le encendieron una vela (los últimos nombres y cuántos más).
+  const lit = $('#obit-lit');
+  const names = [];
+  for (const c of [...(m.candleList || [])].reverse()) {
+    const n = (c.who || '').trim();
+    if (n && !names.includes(n) && n !== 'Alguien') names.push(n);
+    if (names.length === 2) break;
+  }
+  const total = Number(m.candles) || 0;
+  const rest = Math.max(0, total - names.length);
+  lit.hidden = !total;
+  lit.textContent = names.length
+    ? `🕯️ Le encendieron una vela ${names.join(', ')}${rest ? ` y ${nf(rest)} más` : ''} ›`
+    : `🕯️ ${nf(total)} ${total === 1 ? 'vela encendida' : 'velas encendidas'} ›`;
+  if (m.visits) showVisits(m.visits, m.visitsToday);
+  for (const b of $$('#obit-dock [data-n]')) {
+    const n = Number(m[b.dataset.n]) || 0;
+    b.textContent = n ? (n > 999 ? `${Math.floor(n / 1000)}k` : String(n)) : '';
+  }
+  $('#obit-dock [data-do="candle"]').classList.toggle('lit', didToday('c', m.id));
+  const many = obitList().length > 1;
+  $('#obit-prev').hidden = !many;
+  $('#obit-next').hidden = !many;
+}
+function showVisits(total, todayN) {
+  const v = $('#obit-visits');
+  v.hidden = !total;
+  v.textContent = `👣 ${nf(total)} ${total === 1 ? 'visita' : 'visitas'}`;
+  if (todayN) {
+    const b = document.createElement('b');
+    b.textContent = ` · ${nf(todayN)} hoy`;
+    v.append(b);
+  }
+}
+async function countVisit(m) {
+  try {
+    const r = await api.visit?.(m.id, who());
+    if (r && current?.id === m.id) {
+      current.visits = r.visits;
+      current.visitsToday = r.visitsToday;
+      showVisits(r.visits, r.visitsToday);
+    }
+  } catch { /* sin contador, no pasa nada */ }
+}
+// Las huellitas en el orden del muro (para pasar a la de al lado).
+const obitList = () => memorials.filter((x) => x.slot >= 0).sort((a, b) => a.slot - b.slot);
+function obitStep(dir) {
+  const list = obitList();
+  if (!current || list.length < 2) return;
+  const i = Math.max(0, list.findIndex((x) => x.id === current.id));
+  haptic(8);
+  visit(list[(i + dir + list.length) % list.length]);
+}
+// Abrir la ficha completa (su historia, el libro de visitas, quiénes encendieron velas…).
+function obitExpand(scrollTo = null) {
+  if (!current) return;
+  setObit(false);
+  sheetEl.hidden = false;
+  if (bottomSheet()) setSheet('full');
+  $('#sheet-scroll').scrollTop = 0;
+  if (scrollTo) setTimeout(() => $(scrollTo)?.scrollIntoView({ behavior: reduced ? 'auto' : 'smooth', block: 'center' }), 420);
+}
+// Cerrar la ficha completa vuelve al obituario (no al jardín).
+function backToObit() {
+  if (!current || !hall) return closeSheet();
+  if (bottomSheet()) setSheet('obit');
+  setObit(true, current);
+}
+$('#obit-back').onclick = () => { haptic(6); closeSheet(); };
+$('#obit-prev').onclick = () => obitStep(-1);
+$('#obit-next').onclick = () => obitStep(1);
+$('#obit-lit').onclick = () => obitExpand('#s-candles-who');
+$('#obit-photo').onclick = () => { closeSheet(); photoMode(); };
+$('#obit-dock').onclick = (e) => {
+  const b = e.target.closest('button[data-do]');
+  if (!b || !current) return;
+  const what = b.dataset.do;
+  if (what === 'candle') { $('#obit-hint').hidden = true; $('#s-candle').click(); return; }
+  if (what === 'more') { obitExpand(); return; }
+  if (what === 'book') { obitExpand('#gb-form'); return; }
+  $(`#s-${what}`)?.click();
+};
 
 // Arrastre de la hoja.
 {
@@ -942,7 +1531,7 @@ function closeSheet() {
     if (!moved) { setSheet(sheetState === 'peek' ? 'full' : 'peek'); return; }
     if (v > 0.6 || y > peekY() + 90) {
       if (sheetState === 'full' && y < peekY() + 90 && v < 1.2) setSheet('peek');
-      else closeSheet();
+      else backToObit();
     } else if (v < -0.4 || y < peekY() * 0.5) setSheet('full');
     else setSheet('peek');
   };
@@ -960,21 +1549,50 @@ function closeSheet() {
   mqMobile.addEventListener('change', () => { if (!sheetEl.hidden) setSheet(sheetState); });
   addEventListener('resize', () => { if (!sheetEl.hidden && bottomSheet()) setSheet(sheetState); });
 }
-$('#sheet-x').onclick = closeSheet;
+$('#sheet-x').onclick = () => backToObit();
+
+function inspectShelfGift(m, emo, single = null) {
+  tick();
+  haptic(8);
+  if (hall && offerFx) {
+    const key = hall.memorialKey(m);
+    if (key !== null) hall.bounceGift(key, emo, offerFx);
+  }
+  if (single) {
+    const rest = single.gift.split(' ').slice(1).join(' ');
+    return toast(`🎁 ${single.who} le dejó ${(rest || single.gift).toLowerCase()} · ${timeAgo(single.at)}`);
+  }
+  const matching = (m.giftList || []).filter((x) => x.gift.startsWith(emo));
+  if (matching.length === 1) {
+    const g = matching[0];
+    const rest = g.gift.split(' ').slice(1).join(' ');
+    return toast(`🎁 ${g.who} le dejó ${(rest || g.gift).toLowerCase()} · ${timeAgo(g.at)}`);
+  }
+  if (matching.length > 1) {
+    const names = [...new Set(matching.map((x) => x.who))].slice(0, 3).join(', ');
+    const rest = matching[0].gift.split(' ').slice(1).join(' ');
+    return toast(`🎁 ${names} le dejaron ${(rest || emo).toLowerCase()}`);
+  }
+  toast(`🎁 Regalito en la repisa de ${m.name}`);
+}
 
 function fillSheet(m) {
-  $('#s-photo').src = photoSrc(m);
+  showPhoto(photoSrc(m));
   $('#s-photo').alt = `Foto de ${m.name}`;
   $('.sheet-photo').classList.toggle('gold', !!m.featured || m.candles >= 20);
+  const topGifts = (m.lastGifts && m.lastGifts.length ? m.lastGifts : Object.keys(m.giftCounts || {})).slice(0, 4);
+  $('.sheet-photo').dataset.leftGift = topGifts[0] || '🕯️';
+  $('.sheet-photo').dataset.rightGift = topGifts[1] || '🌼';
   $('#s-name').textContent = m.name;
   const kind = { perro: 'Perro', gato: 'Gato', otro: 'Compañero' }[m.species] || '';
-  const bits = [kind];
+  const vibeName = PERSONALITIES.find((p) => p.id === m.look?.vibe)?.name || '';
+  const bits = [kind, vibeName];
   if (m.birthday) bits.push(`🎂 ${fmtDay(m.birthday)}${m.birthYear ? ` de ${m.birthYear}` : ''}`);
   if (m.passedDay) bits.push(`🌈 ${fmtDay(m.passedDay)}${m.passedYear ? ` de ${m.passedYear}` : ''}`);
   if (m.birthYear && m.passedYear) bits.push(`${m.passedYear - m.birthYear} años de amor`);
   $('#s-meta').textContent = bits.filter(Boolean).join(' · ');
   $('#s-msg').textContent = m.message ? `“${m.message}”` : '';
-  const tag = m.featured ? 'Huellita destacada' : isBirthday(m) ? '🎂 Hoy es su cumpleaños' : m.slot >= 0 ? `Piso ${floorOf(m) + 1}` : '';
+  const tag = isBirthday(m) ? '🎂 Hoy es su cumpleaños' : m.slot >= 0 ? `Piso ${floorOf(m) + 1}` : m.featured ? 'Huellita destacada' : '';
   $('#s-tag').textContent = tag;
   $('#s-tag').hidden = !tag;
   const same = sheetEl.dataset.id === m.id;
@@ -982,7 +1600,13 @@ function fillSheet(m) {
   setCount('#s-flowers', m.flowers, same);
   setCount('#s-gb', m.guestbookCount ?? 0, same);
   sheetEl.dataset.id = m.id;
+  const mine = !!myTokens()[m.id] && !m.featured;
   $('#s-delete').hidden = !myTokens()[m.id];
+  $('#s-report').hidden = !!m.featured || mine;
+  $('#gb-closed-msg').hidden = !m.gbClosed;
+  $('#gb-form').hidden = !!m.gbClosed;
+  const gbLbl = $('#tool-gb-label');
+  if (gbLbl) gbLbl.textContent = m.gbClosed ? 'Abrir libro' : 'Cerrar libro';
   $('#s-walk').hidden = !canWalk(m);
   $('#s-walk-act').hidden = !canWalk(m);
   $('#s-walk-act').classList.toggle('on', walking?.id === m.id);
@@ -993,38 +1617,92 @@ function fillSheet(m) {
   $('#s-pass').hidden = true; // (la invitación va en el botón de la vela)
   $('#s-pass-label').textContent = `Pasá la luz: invitá a alguien a encenderle una vela a ${m.name}`;
   maybeOgCard(m);
+  if (obit && current?.id === m.id) fillObit(m);
   $('#s-candle-label').innerHTML = lit ? 'Tu vela brilla · <b>Pasá la luz a alguien</b>' : 'Encender una vela';
   $('#s-flower').classList.toggle('done', didToday('f', m.id));
   $('#s-gift').classList.toggle('done', didToday('g', m.id));
   $('#s-hug').classList.toggle('done', didToday('h', m.id));
+  // Quiénes encendieron una vela, racha de luz y agradecimiento de la familia.
+  const cw = $('#s-candles-who');
+  const cl = m.candleList || [];
+  const hasStreak = (m.streak || 0) > 1;
+  const recentThanks = m.thankedAt && Date.now() - m.thankedAt < 36 * 3600_000;
+  cw.hidden = !cl.length && !hasStreak && !recentThanks && !(mine && m.candles > 0);
+  cw.innerHTML = '';
+  if (!cw.hidden) {
+    if (hasStreak) {
+      const st = document.createElement('span');
+      st.className = 'candle-streak';
+      st.textContent = `🔥 ${m.streak} días seguidos con una vela encendida`;
+      cw.append(st);
+    }
+    if (cl.length) {
+      const names = [...new Set(cl.map((c) => `${c.who}${c.country ? ` ${flag(c.country)}` : ''}`))].slice(0, 6);
+      const whoSpan = document.createElement('span');
+      whoSpan.className = 'candle-names';
+      whoSpan.textContent = `🕯️ Encendieron una vela: ${names.join(', ')}${cl.length > names.length ? ' y más' : ''}`;
+      cw.append(whoSpan);
+    }
+    if (recentThanks) {
+      const th = document.createElement('span');
+      th.className = 'candle-thanked';
+      th.textContent = `🤍 La familia de ${m.name} agradece cada vela encendida`;
+      cw.append(th);
+    }
+    if (mine && m.candles > 0) {
+      const thankedToday = didToday('th', m.id);
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'btn soft small thanks-btn';
+      btn.id = 's-thanks-btn';
+      btn.disabled = thankedToday;
+      btn.textContent = thankedToday ? '🤍 Ya diste las gracias hoy' : '🤍 Dar las gracias a todos';
+      btn.onclick = async () => {
+        btn.disabled = true;
+        const r = await ownAction('thanks', {}, '🤍 Tu agradecimiento llegó al jardín');
+        if (r) {
+          markToday('th', m.id);
+          confetti(['🤍', '🕯️', '✨']);
+          sparkle();
+          fillSheet(current);
+        } else btn.disabled = false;
+      };
+      cw.append(btn);
+    }
+  }
   // Glow: sólo en mis mascotas.
-  const mine = !!myTokens()[m.id] && !m.featured;
   const pet = myPet();
   $('#s-glow').hidden = !mine;
   if (mine) $('#s-glow').innerHTML = glowCardHTML(m);
   $('#s-mine').hidden = !(mine && pet && pet.id !== m.id);
-  // La repisa: cada regalito con cuántos le dejaron (como en una ofrenda de verdad).
+  // La repisa: cada regalito con cuántos le dejaron (como en una ofrenda de verdad). Tocarlo lo anima en 3D y muestra quién lo dejó.
   const gc = Object.entries(m.giftCounts || {}).sort((a, b) => b[1] - a[1]);
   $('#s-shelf').hidden = !gc.length;
   $('#s-shelf').innerHTML = '';
   for (const [emo, n] of gc.slice(0, 12)) {
-    const sp = document.createElement('span');
+    const sp = document.createElement('button');
+    sp.type = 'button';
     sp.className = 'shelf-item';
     sp.innerHTML = '<i></i><b></b>';
     sp.querySelector('i').textContent = emo;
     sp.querySelector('b').textContent = `×${n}`;
+    sp.title = 'Tocar para ver quién lo dejó';
+    sp.onclick = () => inspectShelfGift(m, emo);
     $('#s-shelf').append(sp);
   }
   const gl = m.giftList || [];
   $('#s-gifts').hidden = !gl.length;
   $('#s-gifts').innerHTML = '';
   for (const g of gl.slice(0, 8)) {
-    const sp = document.createElement('span');
+    const sp = document.createElement('button');
+    sp.type = 'button';
+    sp.className = 'gift-chip';
     const [emo, ...rest] = g.gift.split(' ');
     sp.innerHTML = '<i></i>';
     sp.querySelector('i').textContent = emo;
     sp.append(`${rest.join(' ')} · ${g.who}`);
     sp.title = timeAgo(g.at);
+    sp.onclick = () => inspectShelfGift(m, emo, g);
     $('#s-gifts').append(sp);
   }
   fillExtras(m);
@@ -1045,6 +1723,9 @@ function setCount(sel, n, animate) {
   const el = $(sel);
   const prev = Number(el.textContent);
   el.textContent = n;
+  // "1 vela", "2 velas": la palabra de al lado va en singular o plural.
+  const word = el.nextElementSibling;
+  if (word?.dataset.one) word.textContent = Number(n) === 1 ? word.dataset.one : word.dataset.many;
   if (animate && n > prev) {
     el.classList.remove('bump');
     void el.offsetWidth;
@@ -1056,18 +1737,54 @@ function setCount(sel, n, animate) {
 function renderGuestbook(list) {
   const ul = $('#gb-list');
   ul.innerHTML = '';
-  if (list && !list.length) {
+  if (!list) return;
+  const hid = hiddenSet('gb');
+  const visible = list.filter((e) => !hid.has(e.id));
+  if (!visible.length) {
     const li = document.createElement('li');
     li.className = 'gb-empty';
     li.textContent = 'Todavía nadie firmó. ¿Querés ser la primera persona?';
     ul.append(li);
     return;
   }
-  for (const e of list || []) {
+  const mine = current && isMine(current);
+  for (const e of visible) {
     const li = document.createElement('li');
     li.textContent = e.text;
     const s = document.createElement('small');
     s.textContent = `— ${e.name} · ${timeAgo(e.at)}`;
+    const acts = document.createElement('span');
+    acts.className = 'gb-acts';
+    if (mine) {
+      const del = document.createElement('button');
+      del.type = 'button';
+      del.className = 'gb-act';
+      del.title = 'Borrar esta firma';
+      del.setAttribute('aria-label', 'Borrar esta firma');
+      del.textContent = '✕';
+      del.onclick = async () => {
+        await ownAction('del-gb', { entryId: e.id }, 'Firma borrada');
+        if (current) {
+          const full = await api.get(current.id).catch(() => null);
+          if (full) renderGuestbook(full.guestbook || []);
+        }
+      };
+      acts.append(del);
+    }
+    const rep = document.createElement('button');
+    rep.type = 'button';
+    rep.className = 'gb-act';
+    rep.title = 'Ocultar o denunciar este mensaje';
+    rep.setAttribute('aria-label', 'Ocultar o denunciar este mensaje');
+    rep.textContent = '⚑';
+    rep.onclick = () => {
+      hideItem('gb', e.id);
+      if (current) api.report({ kind: 'guestbook', targetId: current.id, subId: e.id, sid: visitor.sid }).catch(() => {});
+      renderGuestbook(list);
+      toast('Mensaje ocultado 🤍');
+    };
+    acts.append(rep);
+    s.append(acts);
     li.append(s);
     ul.append(li);
   }
@@ -1085,12 +1802,11 @@ function updateMemorial(m) {
 
 function releaseLantern(m, { burst = false } = {}) {
   if (!hall || !lanterns) return;
-  const key = m.slot < 0 ? 'featured' : floorOf(m) === hall.floor ? m.slot % SLOTS_PER_FLOOR : null;
-  const from = key !== null ? hall.worldPos(key) : new THREE.Vector3(HALL_CENTER.x, 7.2, HALL_CENTER.z);
+  const key = hall.memorialKey(m);
+  const from = key !== null ? hall.worldPos(key, 0.5) : new THREE.Vector3(HALL_CENTER.x, 7.2, HALL_CENTER.z);
   if (key !== null) {
-    // Un poco hacia adelante del marco, hacia el centro del salón.
-    const toCenter = new THREE.Vector3(HALL_CENTER.x - from.x, 0, HALL_CENTER.z - from.z).normalize();
-    from.addScaledVector(toCenter, key === 'featured' ? -0.6 : 0.5);
+    // Un poco adelante del marco (de la ofrenda, hacia la entrada; del nicho, hacia el pasillo).
+    if (key === 'featured') from.z += 0.6;
     from.y -= 0.35;
     if (burst) lanterns.burst(from.clone());
   }
@@ -1142,53 +1858,83 @@ $('#s-share').onclick = () => openShare();
 
 // ---------- recuerdo: la estampita para guardar o compartir ----------
 let keepBlob = null;
+let keepUrl = null;
+let keepQr = false;
+let keepFor = null;
+const fileSafe = (t) => (t || 'huellita').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'huellita';
 async function openKeepsake() {
   if (!current) return;
   const m = current;
+  keepFor = m;
+  keepBlob = null;
   $('#keep-img').hidden = true;
   $('#keep-wait').hidden = false;
-  $('#keep-save').removeAttribute('href');
-  $('#keepsake').showModal();
+  $('#keep-wait').textContent = 'Pintándola…';
+  const qrBtn = $('#keep-qr');
+  if (qrBtn) {
+    qrBtn.setAttribute('aria-pressed', String(keepQr));
+    qrBtn.textContent = keepQr ? '📱 Con QR ✓' : '📱 Con QR';
+  }
+  if (!$('#keepsake').open) $('#keepsake').showModal();
   const dates = [
     m.birthday ? `${fmtDay(m.birthday)}${m.birthYear ? ` de ${m.birthYear}` : ''}` : m.birthYear || '',
     m.passedDay ? `${fmtDay(m.passedDay)}${m.passedYear ? ` de ${m.passedYear}` : ''}` : m.passedYear || '',
   ].filter(Boolean).join('  –  ');
   const years = m.birthYear && m.passedYear ? `${m.passedYear - m.birthYear} años de amor` : '';
   try {
-    const c = await drawKeepsake(m, photoSrc(m), { dates, years, link: `${location.host}/h/${m.id}` });
-    keepBlob = await new Promise((res) => c.toBlob(res, 'image/png'));
-    const url = URL.createObjectURL(keepBlob);
-    $('#keep-img').src = url;
+    const c = await drawKeepsake(m, photoSrc(m), { dates, years, link: `${location.host}/h/${m.id}`, qrUrl: keepQr ? shareUrl(m.id) : '' });
+    // JPEG: pesa poco, WhatsApp e Instagram lo aceptan sin convertir y se guarda bien en Fotos.
+    const blob = await canvasBlob(c, 'image/jpeg', 0.92);
+    if (!blob) throw new Error('sin imagen');
+    if (keepFor !== m) return;
+    keepBlob = blob;
+    if (keepUrl) URL.revokeObjectURL(keepUrl);
+    keepUrl = URL.createObjectURL(blob);
+    $('#keep-img').src = keepUrl;
     $('#keep-img').hidden = false;
     $('#keep-wait').hidden = true;
-    $('#keep-save').href = url;
-    $('#keep-save').download = `recuerdo-${(m.name || 'huellita').toLowerCase().replace(/[^a-z0-9áéíóúñ]+/gi, '-')}.png`;
   } catch { $('#keep-wait').textContent = 'No se pudo pintar la estampita. Probá de nuevo.'; }
 }
 $('#s-keep').onclick = openKeepsake;
-$('#keep-share').onclick = async () => {
-  if (!keepBlob || !current) return;
-  const file = new File([keepBlob], 'recuerdo.png', { type: 'image/png' });
-  try {
-    if (navigator.canShare?.({ files: [file] })) await navigator.share({ files: [file], title: `En memoria de ${current.name}`, text: `Encendé una vela para ${current.name} 🕯️ ${shareUrl(current.id)}` });
-    else { $('#keep-save').click(); toast('🖼️ Guardamos la estampita en tu equipo'); }
-  } catch { /* el usuario cerró el compartir */ }
+$('#keep-qr').onclick = () => {
+  keepQr = !keepQr;
+  openKeepsake();
 };
+// Lo que pasó al guardar o compartir una imagen, contado en un aviso.
+function savedToast(r, what) {
+  if (r === 'saved') toast(`🖼️ ${what} guardada en tu equipo`);
+  else if (r === 'hold') toast(`📲 Mantené apretada la imagen y tocá "Guardar en Fotos"`);
+}
+$('#keep-save').onclick = async () => {
+  if (!keepBlob || !keepFor) return toast('Un segundito, la estamos pintando…');
+  savedToast(await saveImage(keepBlob, `recuerdo-${fileSafe(keepFor.name)}.jpg`), 'Estampita');
+};
+$('#keep-share').onclick = async () => {
+  if (!keepBlob || !keepFor) return toast('Un segundito, la estamos pintando…');
+  const r = await shareImage(keepBlob, `recuerdo-${fileSafe(keepFor.name)}.jpg`, inviteText(keepFor, { url: true }));
+  if (r === 'saved') toast('🖼️ Estampita guardada y mensaje copiado: pegalo donde quieras compartirla');
+  else savedToast(r, 'Estampita');
+};
+// El mensaje que acompaña cada link o imagen compartida (lo que se lee en WhatsApp antes de tocar).
+function inviteText(m, { url = false } = {}) {
+  const link = shareUrl(m.id, { invite: true, name: shareName() });
+  let text;
+  if (isMine(m)) text = `Le hice un lugar a ${m.name} en un jardín de luz para recordarle 🐾 Si querés acompañarme, encendele una velita 🕯️`;
+  else if (didToday('c', m.id)) text = `Encendí una vela por ${m.name} 🕯️ ¿Le encendés una vos también? Es gratis y lleva un segundo.`;
+  else text = `Encendé una vela por ${m.name} 🕯️ Un jardín de luz para recordar a las mascotas que amamos 🐾`;
+  return url ? `${text}\n👉 ${link}` : text;
+}
 async function shareLinkNow() {
   if (!current) return;
   const url = shareUrl(current.id, { invite: true, name: shareName() });
-  const text = didToday('c', current.id) ? `Encendí una vela por ${current.name} 🕯️ ¿Le encendés una vos también?` : `Encendé una vela por ${current.name} 🕯️`;
-  if (navigator.share) {
-    try { await navigator.share({ title: 'Encendé una huellita', text, url }); } catch { /* cancelado */ }
+  const text = inviteText(current);
+  if (navigator.share && (coarse || isIOS)) {
+    try { await navigator.share({ title: `En memoria de ${current.name}`, text, url }); } catch { /* cancelado */ }
     return;
   }
-  try {
-    await navigator.clipboard.writeText(`${text} ${url}`);
-    toast('💌 Link copiado. Compartilo con quien quieras.');
-  } catch {
-    prompt('Copiá este link:', url);
-  }
-};
+  if (await copyText(`${text}\n👉 ${url}`)) toast('💌 Link copiado. Pegalo en WhatsApp o donde quieras.');
+  else prompt('Copiá este link:', url);
+}
 
 $('#s-delete').onclick = async () => {
   if (!current || !confirm(`¿Quitar a ${current.name} del muro? No se puede deshacer.`)) return;
@@ -1198,6 +1944,16 @@ $('#s-delete').onclick = async () => {
     await refresh();
     toast('La huellita fue quitada del muro.');
   } catch (err) { toast(err.message); }
+};
+
+$('#s-report').onclick = async () => {
+  if (!current || current.featured) return;
+  const m = current;
+  hideItem('m', m.id);
+  api.report({ kind: 'memorial', targetId: m.id, sid: visitor.sid }).catch(() => {});
+  closeSheet();
+  await refresh().catch(() => {});
+  toast('Ocultamos esta huellita en tu equipo y avisamos para revisarla 🤍');
 };
 
 const IDEAS = ['Corré libre 🤍', 'Siempre en nuestro corazón', 'Gracias por tanto amor', 'Te mando un abrazo enorme', 'Que brille tu estrella 🌟', 'Nunca te vamos a olvidar', 'Fuiste el mejor compañero'];
@@ -1294,19 +2050,21 @@ async function resizePhoto(file, max) {
       i.onerror = rej;
       i.src = url;
     });
-    // Recorte a 4:5 como el marco, un poco hacia arriba (donde suelen estar las caras).
+    // Recorte a 4:5 como el marco, un poco hacia arriba (donde suelen estar las caras), sin las
+    // franjas negras o blancas de las capturas de pantalla.
     const ar = 4 / 5;
-    let sw = img.width;
-    let sh = img.height;
+    const box = contentRect(img);
+    let sw = box.sw;
+    let sh = box.sh;
     if (sw / sh > ar) sw = sh * ar; else sh = sw / ar;
-    const sx = (img.width - sw) / 2;
-    const sy = (img.height - sh) * 0.4;
     const k = Math.min(1, max / sh);
     const c = document.createElement('canvas');
     c.width = Math.round(sw * k);
     c.height = Math.round(sh * k);
-    c.getContext('2d').drawImage(img, sx, sy, sw, sh, 0, 0, c.width, c.height);
-    return c.toDataURL('image/jpeg', 0.84);
+    const g = c.getContext('2d');
+    g.imageSmoothingQuality = 'high';
+    drawCover(g, img, 0, 0, c.width, c.height, 0.4);
+    return c.toDataURL('image/jpeg', 0.86);
   } finally {
     URL.revokeObjectURL(url);
   }
@@ -1405,7 +2163,7 @@ function renderList() {
   }
   for (const m of list.slice(0, 300)) {
     const b = document.createElement('button');
-    b.className = `card${m.featured ? ' featured-card' : ''}`;
+    b.className = 'card';
     const img = document.createElement('img');
     img.loading = 'lazy';
     img.alt = '';
@@ -1413,7 +2171,7 @@ function renderList() {
     const name = document.createElement('b');
     name.textContent = m.name;
     const s = document.createElement('small');
-    s.textContent = `🕯️ ${m.candles} · ${m.featured ? 'Centro del salón' : `Piso ${floorOf(m) + 1}`}`;
+    s.textContent = `🕯️ ${m.candles} · ${m.slot < 0 ? 'Centro del salón' : `Piso ${floorOf(m) + 1}`}`;
     b.append(img, name, s);
     b.onclick = () => visit(m);
     grid.append(b);
@@ -1463,10 +2221,22 @@ function openMenu() {
   $('#opt-watercolor').checked = watercolorOn();
   $('#opt-watercolor').disabled = !watercolor;
   const q = savedQuality();
-  $$('#opt-quality button').forEach((b) => b.classList.toggle('on', b.dataset.q === q));
+  syncQualityStatus();
   $('#q-ultra').hidden = isMobile(); // Ultra es sólo para escritorio
+  $$('#opt-quality button').forEach((b) => b.classList.toggle('on', b.dataset.q === q));
+  const skyMood = store.get('huellita.sky') || 'night';
+  $$('#opt-sky button').forEach((b) => b.classList.toggle('on', b.dataset.sky === skyMood));
   $('#menu').showModal();
 }
+$$('#opt-sky button').forEach((b) => {
+  b.onclick = () => {
+    const mood = b.dataset.sky || 'night';
+    store.set('huellita.sky', mood);
+    world?.setSkyMood?.(mood);
+    $$('#opt-sky button').forEach((x) => x.classList.toggle('on', x.dataset.sky === mood));
+    toast(mood === 'sunset' ? '🌅 Cielo de atardecer dorado' : mood === 'meteors' ? '🌠 Noche de estrellas brillantes' : '🌙 Noche estrellada del jardín');
+  };
+});
 $('#opt-music').onchange = (e) => { setMusic(e.target.checked); syncMusicBtn(); store.set('huellita.music', e.target.checked ? '1' : '0'); };
 $('#opt-watercolor').onchange = (e) => {
   store.set('huellita.watercolor', e.target.checked ? '1' : '0');
@@ -1498,6 +2268,7 @@ const THEN = {
   photo: () => photoMode(),
   meadow: () => goMeadow(),
   options: () => openMenu(),
+  me: () => $('#me-chip')?.click(),
 };
 $$('dialog [data-close]').forEach((b) => {
   b.onclick = () => {
@@ -1552,16 +2323,18 @@ function timeAgo(at) {
   return `hace ${Math.round(s / 86400)} días`;
 }
 
-// Así te ven los demás: color del sarape y sombrero o corona.
+// Así te ven los demás: ropa, color, sombrero o corona y peinado.
 {
   const HUES = [8, 32, 50, 140, 176, 210, 262, 318];
   const HUE_NAMES = ['Rojo', 'Naranja', 'Amarillo', 'Verde', 'Turquesa', 'Azul', 'Violeta', 'Rosa'];
   const box = $('#me-hues');
-  const hatOf = (h) => Math.round(h) % 2 === 1;
-  // hue % 8: el bit 0 es el sombrero y los bits 1-2 el peinado (ver character.js).
-  const styleOf = (h) => Math.round(h) % 8;
+  const outfitOf = (h) => Math.floor(Math.max(0, Math.round(h)) / 360) % 4;
+  const baseOf = (h) => ((Math.round(h) % 360) + 360) % 360;
+  const hatOf = (h) => baseOf(h) % 2 === 1;
+  // baseHue % 8: el bit 0 es el sombrero y los bits 1-2 el peinado; floor(hue / 360) % 4 es la ropa.
+  const styleOf = (h) => baseOf(h) % 8;
   const hairOf = (h) => Math.floor(styleOf(h) / 2);
-  const withStyle = (h, st) => (((Math.round(h) - styleOf(h) + st) % 360) + 360) % 360;
+  const withStyle = (h, st, out = outfitOf(h)) => out * 360 + (((baseOf(h) - styleOf(h) + st) % 360) + 360) % 360;
   const swapCharacter = (h) => {
     const old = me;
     me = createCharacter({ hue: h, light: tierName !== 'low' });
@@ -1573,7 +2346,11 @@ function timeAgo(at) {
     spirits?.sparkle(me.group.position.clone().setY(1));
     me.wave();
   };
-  const paintChip = () => { $('#me-initial').style.background = `hsl(${visitorHue} 55% 46%)`; };
+  const paintChip = () => {
+    const col = `hsl(${baseOf(visitorHue)} 55% 46%)`;
+    if ($('#me-initial')) $('#me-initial').style.background = col;
+    if ($('#top-me-initial')) $('#top-me-initial').style.background = col;
+  };
   paintChip();
   const setHue = (h) => {
     visitorHue = h;
@@ -1582,6 +2359,33 @@ function timeAgo(at) {
     if (me) swapCharacter(h);
     heartbeat();
   };
+  const setVisitorName = (raw) => {
+    const clean = String(raw || '').replace(/[\u0000-\u001f\u007f<>]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 30);
+    if (!clean || clean === visitor.name) return;
+    visitor.name = clean;
+    store.set('huellita.name', clean);
+    store.set('huellita.signName', clean);
+    if ($('#gb-form')?.elements?.name) $('#gb-form').elements.name.value = clean;
+    syncVisitorChips();
+    heartbeat();
+  };
+  const nameIn = $('#me-name-input');
+  if (nameIn) {
+    nameIn.addEventListener('input', (e) => {
+      const clean = e.target.value.replace(/[\u0000-\u001f\u007f<>]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 30);
+      if (clean) {
+        visitor.name = clean;
+        store.set('huellita.name', clean);
+        store.set('huellita.signName', clean);
+        if ($('#gb-form')?.elements?.name) $('#gb-form').elements.name.value = clean;
+        syncVisitorChips();
+      }
+    });
+    nameIn.addEventListener('change', (e) => setVisitorName(e.target.value));
+  }
+  $('#me-dialog')?.addEventListener('close', () => {
+    if (nameIn?.value) setVisitorName(nameIn.value);
+  });
   for (const h of HUES) {
     const l = document.createElement('label');
     const i = document.createElement('input');
@@ -1594,22 +2398,30 @@ function timeAgo(at) {
     sp.setAttribute('aria-label', HUE_NAMES[HUES.indexOf(h)]);
     sp.title = HUE_NAMES[HUES.indexOf(h)];
     l.append(i, sp);
-    i.onchange = () => setHue(withStyle(h, styleOf(visitorHue)));
+    i.onchange = () => setHue(withStyle(h, styleOf(visitorHue), outfitOf(visitorHue)));
     box.append(l);
   }
+  $$('input[name="me-outfit"]').forEach((i) => {
+    i.onchange = () => setHue(withStyle(visitorHue, styleOf(visitorHue), Number(i.value)));
+  });
   $$('input[name="me-head"]').forEach((i) => {
     i.onchange = () => setHue(withStyle(visitorHue, hairOf(visitorHue) * 2 + (i.value === 'hat' ? 1 : 0)));
   });
   $$('input[name="me-hair"]').forEach((i) => {
     i.onchange = () => setHue(withStyle(visitorHue, Number(i.value) * 2 + (hatOf(visitorHue) ? 1 : 0)));
   });
-  $('#me-chip').onclick = () => {
-    $('#me-dialog-name').textContent = visitor.name;
-    $$('input[name="me-hue"]').forEach((i) => { i.checked = Math.abs(Number(i.value) - (visitorHue - styleOf(visitorHue))) <= 8; });
+  const openMeDialog = () => {
+    closeModals();
+    syncVisitorChips();
+    if (nameIn) nameIn.value = visitor.name;
+    $$('input[name="me-hue"]').forEach((i) => { i.checked = Math.abs(Number(i.value) - (baseOf(visitorHue) - styleOf(visitorHue))) <= 8; });
+    $$('input[name="me-outfit"]').forEach((i) => { i.checked = Number(i.value) === outfitOf(visitorHue); });
     $$('input[name="me-head"]').forEach((i) => { i.checked = (i.value === 'hat') === hatOf(visitorHue); });
     $$('input[name="me-hair"]').forEach((i) => { i.checked = Number(i.value) === hairOf(visitorHue); });
     $('#me-dialog').showModal();
   };
+  $('#me-chip').onclick = openMeDialog;
+  if ($('#top-me-chip')) $('#top-me-chip').onclick = openMeDialog;
 }
 
 function syncMusicBtn() {
@@ -1633,6 +2445,7 @@ const VERBS = {
   eternal: (e) => `✨ ${e.visitor} encendió la luz eterna de ${e.petName}`,
   altar: (e) => `🌼 ${e.visitor} puso a ${e.petName} en la ofrenda`,
   diary: (e) => `📖 La familia de ${e.petName} escribió una página en su diario`,
+  thanks: (e) => `🤍 La familia de ${e.petName} agradece las velas encendidas`,
   gift: (e) => `🎁 ${e.visitor} le dejó ${e.gift?.split(' ')[0] || 'un regalito'} a ${e.petName}`,
   hug: (e) => `🫂 ${e.visitor} le mandó un abrazo a la familia de ${e.petName}`,
 };
@@ -2034,13 +2847,13 @@ async function leaveGift(gft) {
     const r = await api.gift(current.id, who(), gft);
     markToday('g', r.memorial.id);
     if (r.already) return toast(`🎁 Ya le dejaste un regalito a ${r.memorial.name} hoy. Volvé mañana 🤍`);
-    updateMemorial(r.memorial);
-    const full = await api.get(r.memorial.id).catch(() => null);
-    if (full && current?.id === full.id) { current = { ...current, ...full }; fillSheet(current); }
     const emo = gft.split(' ')[0];
     const gm = r.memorial;
     const gkey = hall?.memorialKey(gm) ?? null;
     if (gkey !== null) hall.holdGift(gkey, true);
+    updateMemorial(r.memorial);
+    const full = await api.get(r.memorial.id).catch(() => null);
+    if (full && current?.id === full.id) { current = { ...current, ...full }; fillSheet(current); }
     const flew = offerGesture(gm, 'gift', (from, to, done) => offerFx.gift(emo, from, to, hall.giftScale(gkey), () => { hall.holdGift(gkey, false); done(); }));
     if (!flew) { if (gkey !== null) hall.holdGift(gkey, false); floatFromCurrent(emo); }
     tick();
@@ -2250,17 +3063,59 @@ function nearestFrame(P) {
   });
   return best;
 }
+function startGlide() {
+  if (!controls?.glide()) return;
+  me?.smile(3);
+  haptic(12);
+  hideHint();
+}
+function sitOnSofa(sofa) {
+  if (!controls || !me || !sofa) return;
+  if (me.sitting) {
+    me.sitting = false;
+    haptic(6);
+    return;
+  }
+  const facing = new THREE.Vector3(
+    sofa.seat.x + Math.sin(sofa.heading) * 2,
+    sofa.seat.y,
+    sofa.seat.z + Math.cos(sofa.heading) * 2,
+  );
+  controls.placePlayer(sofa.seat, facing);
+  me.sitting = true;
+  me.smile(4);
+  haptic(8);
+  hideHint();
+  if (spirits?.companion) {
+    spirits.companion.state = 'rest';
+    spirits.companion.timer = 8;
+  }
+  toast('🛋️ Descansando un ratito en el salón…', null, true);
+}
 function computeAction() {
   if (!controls || !hall || !introDone) return null;
   const P = controls.player;
+  if (me?.sitting) return { kind: 'sofa', ic: '🛋️', lbl: 'Levantarse', key: 'stand', run: () => { me.sitting = false; haptic(6); } };
+  const nearSofa = hall.nearestSofa?.(P.pos);
+  if (nearSofa) return { kind: 'sofa', ic: '🛋️', lbl: 'Sentarse', key: 'sit', run: () => sitOnSofa(nearSofa) };
   const b = spirits?.ball;
   if (b && !b.held && !b.inAir && P.pos.distanceTo(_v.set(b.pos.x, 0, b.pos.z)) < 2.6) return { kind: 'ball', ic: '🎾', lbl: 'Tirar', key: 'ball', run: throwBall };
-  // La ofrenda de la destacada es enorme: se la ofrece desde la entrada del salón si la mirás.
+  // Un cuadrito de una vitrina, de la boca de un pasillo o de un atril, justo adelante tuyo.
+  const cell = hall.nearestCell?.(P.pos, P.heading);
+  if (cell) {
+    const m = cell.id && memorials.find((x) => x.id === cell.id);
+    if (m) return { kind: 'visit', ic: '🕯️', lbl: m.name, key: `v:${m.id}`, run: () => visitHere(m, cell.photo) };
+    if (!cell.id) return { kind: 'add', ic: '＋', lbl: 'Sumar a tu mascota', key: `va:${cell.corridor ?? ''}`, run: () => addFromCell(cell.corridor) };
+  }
+  // La ofrenda central del salón: se la ofrece desde la entrada si la mirás.
   const fd = Math.hypot(EASEL_POS.x - P.pos.x, EASEL_POS.z - P.pos.z);
   const ff = ((EASEL_POS.x - P.pos.x) * Math.sin(P.heading) + (EASEL_POS.z - P.pos.z) * Math.cos(P.heading)) / Math.max(fd, 1e-3);
-  if (hall.featured && (fd < 6 || (fd < 11.5 && ff > 0.5))) {
-    const f = hall.featured;
-    return { kind: 'visit', ic: '🕯️', lbl: f.name, key: `f:${f.id}`, run: () => visit(f) };
+  if (hall.floor === 0 && (fd < 6 || (fd < 11.5 && ff > 0.5))) {
+    if (hall.featured) {
+      const f = hall.featured;
+      return { kind: 'visit', ic: '🕯️', lbl: f.name, key: `f:${f.id}`, run: () => visit(f) };
+    }
+    return { kind: 'welcome', ic: '🌹', lbl: 'Bienvenida', key: 'welcome', run: () => visitWelcome() };
   }
   const fr = nearestFrame(P);
   if (fr) {
@@ -2268,12 +3123,15 @@ function computeAction() {
     if (m) return { kind: 'visit', ic: '🕯️', lbl: m.name, key: `m:${m.id}`, run: () => visit(m) };
     return { kind: 'add', ic: '＋', lbl: 'Sumar acá', key: `a:${fr.i}`, run: () => openAdd(hall.floor * SLOTS_PER_FLOOR + fr.i) };
   }
-  if (P.pos.distanceTo(_v.set(ELEVATOR_POS.x, 0, ELEVATOR_POS.z)) < 5.5) return { kind: 'lift', ic: '🛗', lbl: 'Ascensor', key: 'lift', run: callElevator };
+  if (tome3d?.visible && Math.hypot(tome3d.pos.x - P.pos.x, tome3d.pos.z - P.pos.z) < 3.4) return { kind: 'book', ic: '📖', lbl: 'Leer el libro', key: 'book', run: openTome };
+  if (elevator && elevator.nearestDist(P.pos) < 3.4) return { kind: 'lift', ic: '🛗', lbl: 'Ascensor', key: 'lift', run: () => callElevator() };
   if (currentFloor() === 0 && P.pos.distanceTo(_v.set(JAR_POS.x, 0, JAR_POS.z)) < 3.2) return { kind: 'jar', ic: '🫙', lbl: 'Frasco', key: 'jar', run: () => { clink(); openJar(); } };
   const c = spirits?.companion;
   // Paseando, el botón es la pelota; si te quedás quieto un rato al lado de tu mascota, acariciarla.
   if (c && c.fade > 0.5 && stillFor > 2.5 && P.pos.distanceTo(c.pos) < 2.4) return { kind: 'pet', ic: '🐾', lbl: 'Acariciar', key: 'pet', run: () => { stillFor = 0; tapSpirit(c); } };
   if (walking) return { kind: 'ball', ic: '🎾', lbl: 'Tirar', key: 'ball-w', run: throwBall };
+  // En los pisos del cielo, afuera de los pasillos: saltar y planear con el sarape abierto.
+  if (currentFloor() > 0 && !inCorridor(P.pos.x, P.pos.z) && !controls.gliding) return { kind: 'glide', ic: '🌬️', lbl: 'Planear', key: 'glide', run: startGlide };
   return { kind: 'gestures', ic: '🤍', lbl: 'Gestos', key: 'g', run: null };
 }
 function updateAction() {
@@ -2306,7 +3164,7 @@ function fillExtras(m) {
   const list = [photoSrc(m), ...(m.extraPhotos || [])];
   if (list.join() !== photoList.join()) photoIdx = 0;
   photoList = list;
-  $('#s-photo').src = photoList[photoIdx] || photoList[0];
+  showPhoto(photoList[photoIdx] || photoList[0]);
   $('#s-dots').innerHTML = photoList.length > 1 ? photoList.map((_, i) => `<i class="${i === photoIdx ? 'on' : ''}"></i>`).join('') : '';
   $('#s-voice').hidden = !m.voice;
   // Luz eterna. MONETIZAR: pago único (ver MONETIZACION.md).
@@ -2323,9 +3181,21 @@ function fillExtras(m) {
   ga.hidden = !m.gathering;
   if (m.gathering) {
     const when = new Date(m.gathering);
-    const now = Date.now() >= m.gathering && Date.now() < m.gathering + 3 * 3600_000;
-    ga.innerHTML = `<span>🕯️ ${now ? `El encuentro de ${escapeHtml(m.name)} es ahora` : `Encuentro de ${escapeHtml(m.name)} · ${when.toLocaleString('es-AR', { weekday: 'long', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' })}`}</span><button class="btn soft small" id="s-ics">📅 Añadir al calendario</button>`;
-    $('#s-ics').onclick = () => downloadIcs(m);
+    const now = Date.now() >= m.gathering - 15 * 60_000 && Date.now() < m.gathering + 3 * 3600_000;
+    const hereCount = Number($('#here')?.textContent) || 1;
+    if (now) {
+      ga.innerHTML = `<span>🕯️ <b>El encuentro de ${escapeHtml(m.name)} es ahora</b> · ${hereCount} ${hereCount === 1 ? 'persona acompañando' : 'personas acompañando'}</span><button class="btn primary small" id="s-gather-now">🕯️ Encender vela juntos</button>`;
+      $('#s-gather-now').onclick = () => {
+        if (!didToday('c', m.id)) return $('#s-candle').click();
+        releaseLantern(m, { burst: true });
+        sparkle();
+        haptic([10, 40, 16]);
+        toast(`🕯️ Tu vela brilla junto a quienes recuerdan hoy a ${m.name}`);
+      };
+    } else {
+      ga.innerHTML = `<span>🕯️ Encuentro de ${escapeHtml(m.name)} · ${when.toLocaleString('es-AR', { weekday: 'long', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' })}</span><button class="btn soft small" id="s-ics">📅 Añadir al calendario</button>`;
+      $('#s-ics').onclick = () => downloadIcs(m);
+    }
   }
   $('#s-family').hidden = !isMine(m);
   const card = $('#s-card');
@@ -2345,7 +3215,7 @@ $('#s-card').onclick = () => $('#s-card').classList.toggle('big');
 $('#s-photo-box').onclick = () => {
   if (photoList.length < 2) return;
   photoIdx = (photoIdx + 1) % photoList.length;
-  $('#s-photo').src = photoList[photoIdx];
+  showPhoto(photoList[photoIdx]);
   $$('#s-dots i').forEach((d, i) => d.classList.toggle('on', i === photoIdx));
 };
 
@@ -2429,6 +3299,11 @@ const TOOLS = {
   diary: () => openDiary(),
   gathering: () => { $('#gathering').showModal(); },
   invite: () => inviteFamily(),
+  'gb-toggle': async () => {
+    if (!current) return;
+    const next = !current.gbClosed;
+    await ownAction('edit', { gbClosed: next }, next ? '🔒 Libro de visitas cerrado' : '📖 Libro de visitas abierto');
+  },
   altar: async () => {
     try {
       const r = await api.toAltar(current.id, who());
@@ -2514,7 +3389,7 @@ function openBackgrounds() {
     btn.className = (current.bg || 'crema') === b.id ? 'on' : '';
     const img = document.createElement('img');
     img.alt = '';
-    img.src = backgroundTexture(b.id).image.toDataURL();
+    img.src = backgroundThumb(b.id);
     btn.append(img, b.name);
     // MONETIZAR: fondos especiales (todos menos crema, cempasúchil y noche).
     btn.onclick = async () => {
@@ -2745,17 +3620,7 @@ async function drawShareCard(m) {
   g.fillRect(fx - 26, fy - 26, fw + 52, fh + 52);
   g.fillStyle = '#fbefd9';
   g.fillRect(fx - 10, fy - 10, fw + 20, fh + 20);
-  if (img.naturalWidth) {
-    const r = Math.max(fw / img.naturalWidth, fh / img.naturalHeight);
-    const w = img.naturalWidth * r;
-    const h = img.naturalHeight * r;
-    g.save();
-    g.beginPath();
-    g.rect(fx, fy, fw, fh);
-    g.clip();
-    g.drawImage(img, fx + (fw - w) / 2, fy + (fh - h) / 2, w, h);
-    g.restore();
-  }
+  if (img.naturalWidth) drawCover(g, img, fx, fy, fw, fh, 0.4);
   g.textAlign = 'center';
   g.fillStyle = '#ffe0b0';
   // Fuentes que la página ya carga (antes usaba Lobster, que no se carga, y salía en letra genérica).
@@ -2767,13 +3632,18 @@ async function drawShareCard(m) {
   g.fillText(m.name, W / 2, 1450, W - 120);
   g.font = '800 52px Nunito, sans-serif';
   g.fillStyle = '#fff3e0';
-  g.fillText(`🕯️ ${m.candles} ${m.candles === 1 ? 'vela encendida' : 'velas encendidas'}`, W / 2, 1560);
-  g.fillStyle = 'rgba(255,255,255,.92)';
-  roundRectPath(g, W / 2 - 330, 1640, 660, 110, 55);
+  const n = Number(m.candles) || 0;
+  g.fillText(n ? `🕯️ ${n} ${n === 1 ? 'vela encendida' : 'velas encendidas'}` : '🕯️ Encendé la primera vela', W / 2, 1560);
+  // La invitación y el sitio en dos renglones (el dominio entero no entraba en el botón).
+  g.fillStyle = 'rgba(255,255,255,.94)';
+  roundRectPath(g, W / 2 - 300, 1610, 600, 104, 52);
   g.fill();
   g.fillStyle = '#b8326f';
-  g.font = '800 46px Nunito, sans-serif';
-  g.fillText(`Encendé una vela → ${location.host}`, W / 2, 1712, 620);
+  g.font = '800 48px Nunito, sans-serif';
+  g.fillText('Encendé una vela 🕯️', W / 2, 1678, 560);
+  g.font = '700 36px Nunito, sans-serif';
+  g.fillStyle = '#fff3e0';
+  g.fillText(location.host, W / 2, 1770, W - 120);
   return c;
 }
 function roundRectPath(g, x, y, w, h, r) {
@@ -2785,27 +3655,130 @@ function roundRectPath(g, x, y, w, h, r) {
   g.arcTo(x, y, x + w, y, r);
   g.closePath();
 }
+let shareBlob = null;
+let shareFor = null;
 async function openShare() {
   if (!current) return;
-  $('#share-sub').textContent = `Ayudá a que más personas recuerden a ${current.name}.`;
+  const m = current;
+  shareFor = m;
+  shareBlob = null;
+  $('#share-sub').textContent = `Ayudá a que más personas recuerden a ${m.name}.`;
+  $('#share-wa').href = whatsappUrl(inviteText(m, { url: true }));
+  $('#share-img').hidden = true;
+  $('#share-wait').hidden = false;
+  $('#share-wait').textContent = 'Pintándola…';
   $('#share').showModal();
-  await drawShareCard(current);
+  await drawShareCard(m);
+  // La imagen queda lista antes del toque: si se pinta después, el navegador no deja compartirla.
+  const blob = await canvasBlob($('#share-preview'), 'image/jpeg', 0.9);
+  if (shareFor !== m) return;
+  if (!blob) { $('#share-wait').textContent = 'No se pudo pintar la tarjeta. Probá de nuevo.'; return; }
+  shareBlob = blob;
+  const img = $('#share-img');
+  if (img.dataset.url) URL.revokeObjectURL(img.dataset.url);
+  img.dataset.url = URL.createObjectURL(blob);
+  img.src = img.dataset.url;
+  img.hidden = false;
+  $('#share-wait').hidden = true;
 }
 $('#share-link').onclick = () => { $('#share').close(); shareLinkNow(); };
+$('#share-wa').onclick = () => { haptic(8); };
 $('#share-image').onclick = async () => {
-  const c = $('#share-preview');
-  const blob = await new Promise((res) => c.toBlob(res, 'image/jpeg', 0.9));
-  const file = new File([blob], `${current?.name || 'huellita'}.jpg`, { type: 'image/jpeg' });
-  if (navigator.canShare?.({ files: [file] })) {
-    try { await navigator.share({ files: [file], text: `Encendé una vela por ${current.name} 🕯️ ${shareUrl(current.id, { invite: true, name: shareName() })}` }); } catch { /* cancelado */ }
-    return;
-  }
-  const a = document.createElement('a');
-  a.href = URL.createObjectURL(blob);
-  a.download = file.name;
-  a.click();
-  toast('Imagen guardada. Publicala en tu historia 📸');
+  if (!shareBlob || !shareFor) return toast('Un segundito, la estamos pintando…');
+  const r = await shareImage(shareBlob, `${fileSafe(shareFor.name)}-huellita.jpg`, inviteText(shareFor, { url: true }));
+  if (r === 'saved') toast('📸 Imagen guardada y mensaje copiado. Publicala en tu historia y pegá el link.');
+  else savedToast(r, 'Imagen');
 };
+$('#share-save').onclick = async () => {
+  if (!shareBlob || !shareFor) return toast('Un segundito, la estamos pintando…');
+  savedToast(await saveImage(shareBlob, `${fileSafe(shareFor.name)}-huellita.jpg`), 'Imagen');
+};
+
+// ---------- el libro del piso 99: "La sexta etapa", página por página ----------
+let tomeIdx = 0;
+let tomeBusy = false;
+function tomePages() {
+  const pages = [{ cover: true }];
+  GUIDE_STEPS.forEach((st) => pages.push(st));
+  pages.push({ end: true });
+  return pages;
+}
+function renderTomePage(i) {
+  const pages = tomePages();
+  const pg = pages[i];
+  const el = $('#tome-page');
+  el.className = 'tome-page';
+  el.scrollTop = 0;
+  if (pg.cover) {
+    el.classList.add('cover');
+    el.innerHTML = `<p class="t-eyebrow">✦ Día de Muertos ✦</p><div class="t-flowers">🌼🕯️🌼</div><p class="t-big">La sexta etapa</p><div class="t-rule">❦</div><p class="t-sub">Crear significado después de una pérdida</p><p class="t-sub" style="margin-top:18px;font-size:17px">Un libro para quienes extrañan.<br/>Leelo despacio, con su foto cerca.</p>`;
+  } else if (pg.end) {
+    el.innerHTML = `<p class="t-eyebrow">Para seguir</p><h3>Que su luz te <em>acompañe</em></h3><div class="t-rule">❦</div><p class="t-body">Este libro queda abierto en lo más alto del jardín, para cuando lo necesites. Podés volver a leerlo cuantas veces quieras, y hacer cada paso con calma: escribir tus respuestas, dejarle su cosa, decirle lo que faltó.</p><div class="t-acts"><button class="btn primary wide" data-tome="guide">🕯️ Hacer los pasos, uno por uno</button><button class="btn soft wide" data-tome="close">Cerrar el libro</button></div>`;
+  } else {
+    el.innerHTML = `<p class="t-eyebrow"></p><h3></h3><div class="t-rule">❦</div><div class="t-art">${ART[pg.art] || ''}</div><p class="t-body"></p>${pg.sources ? '<ul class="t-sources"></ul>' : ''}`;
+    el.querySelector('.t-eyebrow').textContent = pg.eyebrow;
+    el.querySelector('h3').innerHTML = pg.title; // texto propio de guide.js (con <em>)
+    el.querySelector('.t-body').textContent = pg.body;
+    if (pg.sources) el.querySelector('.t-sources').append(...pg.sources.map((x) => Object.assign(document.createElement('li'), { textContent: x })));
+  }
+  const folio = document.createElement('p');
+  folio.className = 't-folio';
+  folio.textContent = `— ${i + 1} —`;
+  el.append(folio);
+  $('#tome-count').textContent = `${i + 1} de ${pages.length}`;
+  $('#tome-prev').disabled = i === 0;
+  $('#tome-next').disabled = i === pages.length - 1;
+}
+function turnTome(dir) {
+  const n = tomePages().length;
+  const next = tomeIdx + dir;
+  if (tomeBusy || next < 0 || next >= n) return;
+  tomeBusy = true;
+  const el = $('#tome-page');
+  haptic(6);
+  tick?.();
+  if (reduced) { tomeIdx = next; renderTomePage(tomeIdx); tomeBusy = false; return; }
+  el.classList.add(dir > 0 ? 'out-next' : 'out-prev');
+  setTimeout(() => {
+    tomeIdx = next;
+    renderTomePage(tomeIdx);
+    el.classList.add(dir > 0 ? 'in-next' : 'in-prev');
+    setTimeout(() => { el.classList.remove('in-next', 'in-prev'); tomeBusy = false; }, 400);
+  }, 300);
+}
+function openTome() {
+  closeModals();
+  closeSheet();
+  tomeIdx = 0;
+  renderTomePage(0);
+  $('#tome').showModal();
+}
+$('#tome-prev').onclick = () => turnTome(-1);
+$('#tome-next').onclick = () => turnTome(1);
+$('#tome').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-tome]');
+  if (!b) return;
+  $('#tome').close();
+  if (b.dataset.tome === 'guide') openGuide(0);
+});
+$('#tome').addEventListener('keydown', (e) => {
+  if (e.key === 'ArrowRight') turnTome(1);
+  if (e.key === 'ArrowLeft') turnTome(-1);
+});
+// Deslizar con el dedo para pasar de página.
+{
+  let sx = null;
+  let sy = 0;
+  const book = $('#tome-book');
+  book.addEventListener('pointerdown', (e) => { sx = e.clientX; sy = e.clientY; });
+  book.addEventListener('pointerup', (e) => {
+    if (sx === null) return;
+    const dx = e.clientX - sx;
+    const dy = e.clientY - sy;
+    sx = null;
+    if (Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy) * 1.3) turnTome(dx < 0 ? 1 : -1);
+  });
+}
 
 // ---------- guía: la sexta etapa ----------
 let guideReady = false;
@@ -2993,28 +3966,28 @@ async function photoMode() {
     if (!url) return toast('No pudimos sacar la foto en este navegador.');
     const caption = comp ? `Paseando con ${comp.name} 🐾` : 'En el jardín de las huellitas 🌼';
     const when = new Date().toLocaleDateString('es-AR', { day: 'numeric', month: 'long', year: 'numeric' });
-    lastPhoto = { canvas: await polaroid(url, { caption, sub: `${when} · Encendé una huellita` }), name: comp?.name || 'jardin', id: comp?.memorialId || null };
-    $('#photo-preview').src = lastPhoto.canvas.toDataURL('image/jpeg', 0.9);
+    const pc = await polaroid(url, { caption, sub: `${when} · Encendé una huellita` });
+    const blob = await canvasBlob(pc, 'image/jpeg', 0.92);
+    if (!blob) return toast('No pudimos sacar la foto en este navegador.');
+    if (lastPhoto?.url) URL.revokeObjectURL(lastPhoto.url);
+    lastPhoto = { blob, url: URL.createObjectURL(blob), name: comp?.name || 'jardin', id: comp?.memorialId || null };
+    $('#polaroid-preview').src = lastPhoto.url;
     $('#photo-dialog-sub').textContent = comp ? `Un recuerdo de tu paseo con ${comp.name}.` : 'Un recuerdo de tu visita al jardín.';
     $('#photo-dialog').showModal();
   }, { duration: reduced ? 0.3 : 1.1 });
 }
 async function sharePhoto() {
   if (!lastPhoto) return;
-  const blob = await new Promise((res) => lastPhoto.canvas.toBlob(res, 'image/jpeg', 0.92));
-  const file = new File([blob], `huellita-${lastPhoto.name}.jpg`, { type: 'image/jpeg' });
   const link = lastPhoto.id ? shareUrl(lastPhoto.id, { invite: true, name: shareName() }) : `${location.origin}/`;
-  const text = lastPhoto.id ? `Paseando con ${lastPhoto.name} en el jardín de las huellitas 🐾 ${link}` : `Un jardín para recordar a las mascotas que amamos 🌼 ${link}`;
-  if (navigator.canShare?.({ files: [file] })) {
-    try { await navigator.share({ files: [file], text }); } catch { /* cancelado */ }
-    return;
-  }
-  const a = document.createElement('a');
-  a.href = URL.createObjectURL(blob);
-  a.download = file.name;
-  a.click();
-  toast('📸 Foto guardada. Subila a tu historia y etiquetá a quien también lo quería.');
+  const text = lastPhoto.id ? `Paseando con ${lastPhoto.name} en el jardín de las huellitas 🐾\n👉 ${link}` : `Un jardín de luz para recordar a las mascotas que amamos 🌼\n👉 ${link}`;
+  const r = await shareImage(lastPhoto.blob, `huellita-${fileSafe(lastPhoto.name)}.jpg`, text);
+  if (r === 'saved') toast('📸 Foto guardada y mensaje copiado. Subila a tu historia y pegá el link.');
+  else savedToast(r, 'Foto');
 }
+$('#photo-save').onclick = async () => {
+  if (!lastPhoto) return;
+  savedToast(await saveImage(lastPhoto.blob, `huellita-${fileSafe(lastPhoto.name)}.jpg`), 'Foto');
+};
 $('#walk-photo-btn').onclick = photoMode;
 $('#photo-btn').onclick = photoMode;
 $('#photo-share').onclick = sharePhoto;
@@ -3027,12 +4000,18 @@ const shareName = () => store.get('huellita.signName') || visitor.name;
 $('#s-pass').onclick = () => { haptic(10); shareLinkNow(); };
 
 // La tarjeta de la vista previa: la arma y la sube quien cuida la huellita (una vez por sesión).
+// También la rehace si la que está subida es de un diseño anterior (OG_VERSION).
 const ogDone = new Set();
 function maybeOgCard(m, force = false) {
-  if (!m || !isMine(m) || api?.mode !== 'server' || (!force && (m.ogCard || ogDone.has(m.id)))) return;
+  if (!m || !isMine(m) || api?.mode !== 'server') return;
+  const fresh = m.ogCard && store.get(`huellita.ogv.${m.id}`) === String(OG_VERSION);
+  if (!force && (fresh || ogDone.has(m.id))) return;
   ogDone.add(m.id);
   uploadOgCard(api, m, photoSrc(m)).then((r) => {
-    if (r?.ogCard) { const x = memorials.find((y) => y.id === m.id); if (x) x.ogCard = r.ogCard; }
+    if (!r?.ogCard) { ogDone.delete(m.id); return; }
+    store.set(`huellita.ogv.${m.id}`, String(OG_VERSION));
+    const x = memorials.find((y) => y.id === m.id);
+    if (x) x.ogCard = r.ogCard;
   });
 }
 
@@ -3063,7 +4042,7 @@ function personalizeSplash() {
   $('#splash-invite').textContent = ARRIVAL.de ? `${ARRIVAL.de} te invita a encenderle una vela` : 'Te espera en el jardín';
   $('#splash-candles').textContent = m.candles > 0 ? `🕯️ ${m.candles.toLocaleString('es-AR')} ${m.candles === 1 ? 'vela encendida' : 'velas encendidas'}` : '';
   $('#splash').classList.add('has-pet');
-  $('#enter-label').textContent = `🕯️ Encenderle una vela a ${m.name}`;
+  $('#enter-label').textContent = `Encenderle una vela a ${m.name}`;
 }
 
 // ---------- el Prado y el paseo con su espíritu ----------
@@ -3122,6 +4101,27 @@ function throwBall() {
   setTimeout(() => spirits.throwBall(me.handWorld(), P.heading), 230);
 }
 $('#walk-call').onclick = () => { spirits?.call(); haptic(8); if (walking) toast(`📣 ¡${walking.name}, vení!`); };
+$('#walk-treat').onclick = () => {
+  if (!spirits || !walking) return;
+  me?.pet();
+  spirits.treat();
+  boop();
+  petVoice(walking.species);
+  avatars?.floatAt('🦴', (spirits.companion?.pos || controls.player.pos).clone().setY(1.0));
+  haptic([10, 35, 10]);
+  toast(`🦴 ¡Qué rico! ${walking.name} da un saltito de felicidad 🤍`);
+};
+$('#return-hall').onclick = () => {
+  if (!controls) return;
+  const spot = new THREE.Vector3(HALL_CENTER.x, 0, HALL_CENTER.z + 15.5);
+  teleportPlayer(spot, ENTRY_LOOK);
+  if (spirits?.companion) {
+    spirits.companion.pos.set(spot.x + 1.1, groundY(spot.x + 1.1, spot.z - 1.2, false), spot.z - 1.2);
+  }
+  controls.follow();
+  $('#return-hall').hidden = true;
+  toast('🏛️ Volviste a la entrada del salón');
+};
 $('#walk-stop').onclick = stopWalk;
 $('#walk-who').onclick = () => { if (walking) visit(memorials.find((m) => m.id === walking.id) || walking); };
 $('#s-walk-act').onclick = () => $('#s-walk').click();
@@ -3132,14 +4132,26 @@ $('#s-walk').onclick = () => {
 };
 
 const SPIRIT_LINES = ['mueve la cola de felicidad', 'te mira con ojitos brillantes', 'da un saltito de alegría', 'te quiere invitar a jugar'];
+const VIBE_LINES = {
+  jugueton: ['te invita a jugar dando saltitos 🎾', 'hace una reverencia para que corras con él 🐾'],
+  saltarin: ['pega un salto enorme de alegría 🦘', 'rebota en el aire moviendo la cola ✨'],
+  mimoso: ['se apoya contra tus piernas pidiendo mimos 🤍', 'se tira panza arriba para que lo acaricies 🐾'],
+  tranquilo: ['suspira calentito y mueve la punta de la cola 🌙', 'te mira con paz, bien pachorra 🤍'],
+  curioso: ['ladea la cabecita mirándote con intriga 🦋', 'olfatea tu mano con mucha curiosidad 🐾'],
+  timido: ['te mira de reojito desde su rincón tranquilo 🙈', 'mueve apenas la colita con timidez 🤍'],
+  guardian: ['se sienta derechito cuidando el jardín 🛡️', 'te acompaña firme y atento, como siempre 🐾'],
+  travieso: ['sale corriendo en círculos con cara de pícaro 😈', 'hace una pirueta traviesa y busca qué desenterrar 🐾'],
+};
 function tapSpirit(a) {
   boop();
   if (!a) return;
+  petVoice(a.kind);
   const P0 = controls.player;
   const petting = a.role === 'companion' && P0.pos.distanceTo(a.pos) < 2.2 && !P0.moving;
   if (petting) spirits.cuddle(a); else spirits.poke(a);
   haptic([8, 30, 8]);
   avatars?.floatAt('🤍', a.pos.clone().setY(0.9 * a.s + 0.3));
+  const line = pick(VIBE_LINES[a.vibe] || SPIRIT_LINES);
   if (a.role === 'companion') {
     // Si está cerca, tu personaje se agacha a acariciarlo.
     const P = controls.player;
@@ -3148,12 +4160,12 @@ function tapSpirit(a) {
       me.pet();
       return toast(`🤍 Acariciaste a ${a.name}`);
     }
-    return toast(`🐾 ${a.name} ${pick(SPIRIT_LINES)}`);
+    return toast(`🐾 ${a.name} ${line}`);
   }
   if (a.role === 'remote') return toast(`🐾 ${a.name} pasea con su familia`);
   const m = a.memorialId && memorials.find((x) => x.id === a.memorialId);
-  if (m) toast(`🐾 ${m.name} juega en el Prado de los espíritus`, { label: 'Visitar su lugar', fn: () => visit(m) });
-  else toast(a.kind === 'gato' ? '🐱 Un gatito de luz te saluda. Corré libre 🌈' : '🐶 Un perrito de luz mueve la cola. Corré libre 🌈');
+  if (m) toast(`🐾 ${m.name} ${line}`, { label: 'Visitar su lugar', fn: () => visit(m) });
+  else toast(a.kind === 'gato' ? `🐱 Un gatito de luz ${line}` : `🐶 Un perrito de luz ${line}`);
 }
 
 function wireSpirits() {
@@ -3161,29 +4173,272 @@ function wireSpirits() {
   const once = (k, fn) => { if (!told.has(k)) { told.add(k); fn(); } };
   spirits.on('event', (type, a) => {
     if (type === 'bounce') return tick();
+    if (type === 'splash') return step('water');
     if (!a) return;
     if (type === 'arrived' && a.role === 'companion') {
       sparkle();
+      petVoice(a.kind);
       haptic([10, 40, 16]);
       toast(`🐾 ${a.name} está con vos. Caminen juntos por el jardín.`);
       once('tip-ball', () => setTimeout(() => toast('🎾 Tocá la pelota para tirársela'), 4200));
     }
+    if (type === 'bridge' && a.role === 'companion') once('bridge', () => toast(`🌈 ${a.name} se asomó a mirar los pececitos de luz`, null, true));
     if (type === 'dropped' && (a.role === 'companion' || a.role === 'joined')) once('drop', () => toast(`🎾 ${a.name} te trajo la pelota. ¡Tirala de nuevo!`));
     if (type === 'dropped' && a.role === 'pack' && a.name) toast(`🎾 ${a.name} te devolvió la pelota`, null, true);
     if (type === 'join') once('join', () => toast(`🐾 ${a.name} se fue a jugar con los del Prado. Cuando camines, vuelve con vos.`));
-    if (type === 'greet' && a.name && a.role === 'pack') once(`greet-${a.name}`, () => toast(`🐶 ${a.name} vino a saludarte`, null, true));
+    if (type === 'greet' && a.name && a.role === 'pack') once(`greet-${a.name}`, () => { petVoice(a.kind); toast(`🐶 ${a.name} vino a saludarte`, null, true); });
   });
 }
 
-// Cómo era: pelaje, orejas y tamaño (para que su espíritu se le parezca).
-function lookPicker(box, value = {}) {
+// Cómo era: pelaje, combinación de colores, manchitas, tipo de pelo, orejas, colita, ojos y tamaño.
+function drawPetPreview(canvasEl, l = {}, species = 'perro') {
+  if (!canvasEl) return;
+  const g = canvasEl.getContext('2d');
+  const W = canvasEl.width;
+  const H = canvasEl.height;
+  g.clearRect(0, 0, W, H);
+  // Fondo suave con halo de espíritu.
+  const rad = g.createRadialGradient(W * 0.5, H * 0.52, 8, W * 0.5, H * 0.52, W * 0.48);
+  rad.addColorStop(0, 'rgba(255, 224, 155, 0.35)');
+  rad.addColorStop(1, 'rgba(255, 224, 155, 0)');
+  g.fillStyle = rad;
+  g.fillRect(0, 0, W, H);
+
+  const cat = species === 'gato';
+  const bunny = species === 'otro';
+  const furHex = FURS.find((f) => f.id === l.fur)?.hex || (cat ? '#8f8c8a' : '#c98a4b');
+  const pat = l.pattern || 'solid';
+  const fur2Hex = FURS.find((f) => f.id === l.fur2)?.hex
+    || (pat === 'mask' || pat === 'tabby' ? '#2e2520' : (pat === 'spots' || pat === 'patches' || pat === 'eye') && l.fur === 'blanco' ? '#2e2925' : '#fbf6ee');
+  const coat = l.coat || 'normal';
+  const ears = l.ears || (cat ? 'up' : 'down');
+  const tail = l.tail || (cat ? 'thin' : coat === 'fluffy' ? 'fluffy' : 'thin');
+  const snout = l.snout || 'mid';
+  const eyes = l.eyes || (cat ? 'amber' : 'honey');
+  const EYE_HEX = { honey: '#8a5224', dark: '#241815', amber: '#d9a13a', green: '#489e5a', blue: '#46a0e6' };
+
+  g.save();
+  const sc = { xs: 0.84, s: 0.92, m: 1.0, l: 1.08, xl: 1.15 }[l.size] || 1.0;
+  g.translate(W * 0.5, H * 0.58);
+  g.scale(sc, sc);
+
+  // Cola.
+  g.save();
+  g.fillStyle = pat === 'mask' ? fur2Hex : furHex;
+  g.strokeStyle = pat === 'mask' ? fur2Hex : furHex;
+  if (bunny || tail === 'bob') {
+    g.beginPath(); g.arc(-34, 8, 9, 0, Math.PI * 2); g.fill();
+  } else if (tail === 'curl') {
+    g.lineWidth = coat === 'fluffy' ? 11 : 8;
+    g.lineCap = 'round';
+    g.beginPath(); g.arc(-30, -8, 12, 0.3, Math.PI * 1.65); g.stroke();
+  } else {
+    g.lineWidth = (tail === 'fluffy' || coat === 'fluffy') ? 14 : coat === 'short' ? 6 : 9;
+    g.lineCap = 'round';
+    g.beginPath(); g.moveTo(-24, 10); g.quadraticCurveTo(-48, -4, -44, -24); g.stroke();
+    if (['socks', 'tuxedo', 'bicolor', 'patches', 'eye'].includes(pat)) {
+      g.fillStyle = fur2Hex;
+      g.beginPath(); g.arc(-44, -24, g.lineWidth * 0.48, 0, Math.PI * 2); g.fill();
+    }
+  }
+  g.restore();
+
+  // Cuerpo.
+  const bodyRx = coat === 'fluffy' ? 30 : coat === 'short' ? 25 : 27;
+  const bodyRy = coat === 'fluffy' ? 21 : 19;
+  g.save();
+  g.beginPath();
+  g.ellipse(-6, 10, bodyRx, bodyRy, -0.1, 0, Math.PI * 2);
+  g.fillStyle = furHex;
+  g.fill();
+  g.clip();
+  if (['tuxedo', 'bicolor', 'calico', 'patches'].includes(pat)) {
+    g.fillStyle = pat === 'calico' ? '#fbf6ee' : fur2Hex;
+    g.beginPath(); g.ellipse(12, 16, 18, 15, 0.2, 0, Math.PI * 2); g.fill();
+  }
+  if (pat === 'spots') {
+    g.fillStyle = fur2Hex;
+    for (const [sx, sy, sr] of [[-18, 2, 5], [-6, -2, 4.2], [-12, 14, 4.5], [2, 5, 3.8], [-22, 12, 3.5]]) {
+      g.beginPath(); g.arc(sx, sy, sr, 0, Math.PI * 2); g.fill();
+    }
+  } else if (pat === 'patches') {
+    g.fillStyle = fur2Hex;
+    g.beginPath(); g.arc(-16, 1, 12, 0, Math.PI * 2); g.fill();
+    g.beginPath(); g.arc(2, 14, 10, 0, Math.PI * 2); g.fill();
+  } else if (pat === 'calico') {
+    g.fillStyle = l.fur2 ? fur2Hex : '#d97534';
+    g.beginPath(); g.arc(-16, 0, 12, 0, Math.PI * 2); g.fill();
+    g.fillStyle = '#2b221e';
+    g.beginPath(); g.arc(-2, 4, 10, 0, Math.PI * 2); g.fill();
+  } else if (pat === 'tabby') {
+    g.strokeStyle = fur2Hex;
+    g.lineWidth = 3.5;
+    for (const sx of [-20, -11, -2, 6]) {
+      g.beginPath(); g.moveTo(sx, -12); g.quadraticCurveTo(sx - 3, 4, sx + 1, 18); g.stroke();
+    }
+  }
+  g.restore();
+
+  // Pechera peluda o con rulitos.
+  if (coat === 'fluffy' || coat === 'curly') {
+    g.fillStyle = ['tuxedo', 'bicolor', 'calico'].includes(pat) ? (pat === 'calico' ? '#fbf6ee' : fur2Hex) : furHex;
+    for (const [rx, ry, rr] of [[10, 6, 8], [14, 12, 7.5], [8, 16, 7]]) {
+      g.beginPath(); g.arc(rx, ry, rr, 0, Math.PI * 2); g.fill();
+    }
+  }
+
+  // Patitas.
+  const sock = ['socks', 'tuxedo', 'bicolor', 'calico', 'patches', 'eye'].includes(pat);
+  const pawCol = pat === 'mask' ? fur2Hex : pat === 'calico' ? '#fbf6ee' : sock ? fur2Hex : furHex;
+  for (const px of [-20, -10, 6, 15]) {
+    g.fillStyle = furHex;
+    g.fillRect(px - 3.5, 20, 7, 13);
+    g.fillStyle = pawCol;
+    g.beginPath(); g.ellipse(px + 1, 33, 5.2, 3.6, 0, 0, Math.PI * 2); g.fill();
+  }
+
+  // Cabeza y orejas.
+  const hx = 14;
+  const hy = -12;
+  const hr = cat ? 16 : 17.5;
+  // Oreja trasera.
+  const drawEar = (side, front) => {
+    const earCol = (pat === 'mask' || (pat === 'eye' && side > 0) || (pat === 'patches' && side < 0) || (pat === 'calico' && side > 0))
+      ? (pat === 'calico' ? '#d97534' : fur2Hex)
+      : furHex;
+    g.fillStyle = earCol;
+    g.beginPath();
+    if (bunny) {
+      g.ellipse(hx + side * 6, hy - 22, 4.5, 14, side * 0.15, 0, Math.PI * 2);
+    } else if (ears === 'down') {
+      g.ellipse(hx + side * 12, hy + 2, 6, 13, side * 0.25, 0, Math.PI * 2);
+    } else {
+      const big = ears === 'big' ? 1.35 : 1;
+      const ex = hx + side * 10;
+      const ey = hy - 10;
+      g.moveTo(ex - 6 * big, ey + 4);
+      g.lineTo(ex + side * (ears === 'tip' ? 6 : 2) * big, ey - 13 * big);
+      g.lineTo(ex + 6 * big, ey + 4);
+      g.closePath();
+    }
+    g.fill();
+    void front;
+  };
+  drawEar(-1, false);
+
+  // Cabeza.
+  g.save();
+  g.beginPath();
+  g.arc(hx, hy, hr, 0, Math.PI * 2);
+  g.fillStyle = furHex;
+  g.fill();
+  g.clip();
+  if (pat === 'bicolor') {
+    g.fillStyle = fur2Hex;
+    g.fillRect(hx - 20, hy + 3, 40, 20);
+    g.fillRect(hx - 2.5, hy - 20, 6, 30);
+  } else if (pat === 'mask') {
+    g.fillStyle = fur2Hex;
+    g.beginPath(); g.ellipse(hx + 5, hy + 2, 13, 10, 0, 0, Math.PI * 2); g.fill();
+  } else if (pat === 'eye') {
+    g.fillStyle = fur2Hex;
+    g.beginPath(); g.arc(hx + 6, hy - 2, 7.2, 0, Math.PI * 2); g.fill();
+  } else if (pat === 'calico') {
+    g.fillStyle = '#d97534';
+    g.beginPath(); g.arc(hx - 7, hy - 8, 9, 0, Math.PI * 2); g.fill();
+    g.fillStyle = '#2b221e';
+    g.beginPath(); g.arc(hx + 8, hy - 9, 8, 0, Math.PI * 2); g.fill();
+  }
+  g.restore();
+
+  // Rulitos en la cabeza.
+  if (coat === 'curly') {
+    g.fillStyle = furHex;
+    for (const [cx, cy, cr] of [[hx - 5, hy - 15, 5.5], [hx + 1, hy - 17, 6], [hx + 7, hy - 15, 5.5]]) {
+      g.beginPath(); g.arc(cx, cy, cr, 0, Math.PI * 2); g.fill();
+    }
+  } else if (coat === 'fluffy') {
+    g.fillStyle = pat === 'mask' ? fur2Hex : furHex;
+    g.beginPath(); g.arc(hx - 12, hy + 4, 6, 0, Math.PI * 2); g.fill();
+    g.beginPath(); g.arc(hx + 12, hy + 4, 6, 0, Math.PI * 2); g.fill();
+  }
+
+  drawEar(1, true);
+
+  // Hocico.
+  const snW = cat || bunny ? 7 : snout === 'long' ? 13 : snout === 'flat' ? 6 : 9.5;
+  g.fillStyle = pat === 'mask' ? fur2Hex : ['tuxedo', 'bicolor', 'calico'].includes(pat) ? '#fbf6ee' : furHex;
+  g.beginPath();
+  g.ellipse(hx + 11 + (snW - 7) * 0.45, hy + 4, snW, 6.2, 0, 0, Math.PI * 2);
+  g.fill();
+  // Nariz.
+  g.fillStyle = cat || bunny ? '#f08aa0' : '#1c1512';
+  g.beginPath();
+  g.arc(hx + 11 + snW * 1.15, hy + 2, cat ? 2.4 : 3.2, 0, Math.PI * 2);
+  g.fill();
+
+  // Ojos (dos ojos en vista 3/4 para que se vea "uno y uno").
+  for (const [idx, ox] of [[0, hx + 1], [1, hx + 9.5]]) {
+    const eCol = bunny ? '#3a2a2a' : eyes === 'odd' ? (idx === 0 ? '#46a0e6' : '#d9a13a') : (EYE_HEX[eyes] || '#8a5224');
+    g.fillStyle = eCol;
+    g.beginPath(); g.arc(ox, hy - 2, 3.7, 0, Math.PI * 2); g.fill();
+    g.fillStyle = '#181210';
+    g.beginPath(); g.ellipse(ox + 0.4, hy - 2, cat ? 1.2 : 2.1, 2.3, 0, 0, Math.PI * 2); g.fill();
+    g.fillStyle = '#ffffff';
+    g.beginPath(); g.arc(ox - 0.8, hy - 3.1, 1.1, 0, Math.PI * 2); g.fill();
+  }
+  g.restore();
+}
+
+function lookPicker(box, value = {}, speciesFn = null) {
+  if (!box) return;
   box.innerHTML = '';
-  const make = (title, name, list, swatch) => {
+  const getSpecies = speciesFn || (() => {
+    const form = box.closest('form');
+    return form?.querySelector('input[name="species"]:checked')?.value || current?.species || 'perro';
+  });
+
+  // Tarjeta con vista previa en vivo mientras combinás colores y manchitas.
+  const head = document.createElement('div');
+  head.className = 'look-preview-card';
+  const cv = document.createElement('canvas');
+  cv.width = 168;
+  cv.height = 112;
+  cv.className = 'look-canvas';
+  const txt = document.createElement('div');
+  txt.innerHTML = '<b>Así se ve su espíritu</b><small>Combiná colores, manchitas, tipo de pelo, orejas, colita y ojos.</small>';
+  head.append(cv, txt);
+  box.append(head);
+
+  const refreshPreview = () => {
+    const cur = readLook(box) || value;
+    const sp = getSpecies();
+    drawPetPreview(cv, cur, sp);
+    const fur2Row = box.querySelector('.look-fur2');
+    if (fur2Row) fur2Row.classList.toggle('is-dimmed', (!cur.pattern || cur.pattern === 'solid') && !cur.fur2);
+    const snoutRow = box.querySelector('.look-snout');
+    if (snoutRow) snoutRow.hidden = sp !== 'perro';
+  };
+
+  const make = (title, name, list, swatch, allowEmpty = null) => {
     const fs = document.createElement('fieldset');
     fs.className = `look-row look-${name}`;
     const lg = document.createElement('legend');
     lg.textContent = title;
     fs.append(lg);
+    if (allowEmpty) {
+      const l = document.createElement('label');
+      const i = document.createElement('input');
+      i.type = 'radio';
+      i.name = `look-${name}`;
+      i.value = '';
+      i.checked = !value[name];
+      i.onchange = refreshPreview;
+      const sp = document.createElement('span');
+      sp.textContent = allowEmpty;
+      l.append(i, sp);
+      fs.append(l);
+    }
     for (const it of list) {
       const l = document.createElement('label');
       const i = document.createElement('input');
@@ -3191,6 +4446,7 @@ function lookPicker(box, value = {}) {
       i.name = `look-${name}`;
       i.value = it.id;
       i.checked = value[name] === it.id;
+      i.onchange = refreshPreview;
       const sp = document.createElement('span');
       if (swatch) { sp.className = 'swatch'; sp.style.setProperty('--c', it.hex); sp.title = it.name; sp.setAttribute('aria-label', it.name); } else sp.textContent = it.name;
       l.append(i, sp);
@@ -3198,14 +4454,40 @@ function lookPicker(box, value = {}) {
     }
     box.append(fs);
   };
-  make('Su pelaje', 'fur', FURS, true);
+  make('Su personalidad', 'vibe', PERSONALITIES);
+  make('Color principal', 'fur', FURS, true);
+  make('Manchitas y dibujo', 'pattern', PATTERNS);
+  make('Segundo color (manchas / pecho / patitas)', 'fur2', FURS, true, 'Automático');
+  make('Su pelo', 'coat', COATS);
   make('Sus orejas', 'ears', EARS);
+  make('Su colita', 'tail', TAILS);
+  make('Sus ojos', 'eyes', EYES);
   make('Su tamaño', 'size', SIZES);
   make('Su hocico (perros)', 'snout', SNOUTS);
+
+  const form = box.closest('form');
+  if (form) {
+    form.querySelectorAll('input[name="species"]').forEach((r) => {
+      r.addEventListener('change', refreshPreview);
+    });
+  }
+  refreshPreview();
 }
 function readLook(box) {
-  const v = (n) => box.querySelector(`input[name="look-${n}"]:checked`)?.value;
-  const out = { fur: v('fur'), ears: v('ears'), size: v('size'), snout: v('snout') };
+  if (!box) return null;
+  const v = (n) => box.querySelector(`input[name="look-${n}"]:checked`)?.value || undefined;
+  const out = {
+    vibe: v('vibe'),
+    fur: v('fur'),
+    fur2: v('fur2'),
+    pattern: v('pattern'),
+    coat: v('coat'),
+    ears: v('ears'),
+    tail: v('tail'),
+    eyes: v('eyes'),
+    size: v('size'),
+    snout: v('snout'),
+  };
   return Object.values(out).some(Boolean) ? out : null;
 }
 lookPicker($('#add-look'));
@@ -3257,6 +4539,8 @@ function skipIntro() {
 }
 
 $('#enter').onclick = () => {
+  if (graphicsRetry) return location.reload();
+  if (graphicsLost) return;
   $('#splash').classList.add('out');
   setTimeout(() => $('#splash').remove(), 1500);
   if (store.get('huellita.music') !== '0') setMusic(true);
@@ -3269,8 +4553,9 @@ $('#enter').onclick = () => {
     return;
   }
   // La intro, como el comienzo de una película: el cielo con la Vía Láctea y los cometas, la cámara
-  // baja sobre el salón con sus farolitos, sigue el camino hasta el río y se da vuelta sobre el
-  // puente, a través del arcoíris, hasta quedar detrás tuyo. Tocando la pantalla se saltea.
+  // baja sobre el salón con sus farolitos y sigue el camino hasta el río. Desde afuera vuelve
+  // por el puente, bajo el arcoíris y el arco de flores, hasta encontrarte frente a la ofrenda.
+  // Tocando la pantalla se saltea y llegás al mismo lugar.
   const V3 = (x, y, z) => new THREE.Vector3(x, y, z);
   controls.cinematic([
     { pos: V3(10, 26, -30), look: V3(-70, 130, -220) },
@@ -3279,7 +4564,13 @@ $('#enter').onclick = () => {
     { pos: V3(7, 9, 22), look: V3(0, 2.5, 38) },
     { pos: V3(9, 5.5, 46), look: V3(0, 2.6, 40) },
     { pos: V3(3, 4.2, 56), look: V3(0, 2.2, 38) },
-  ], 13, () => controls.follow({ duration: 1.6, done: finishIntro }));
+    { pos: V3(0, 3.2, 49), look: V3(0, 2.2, 34) },
+    { pos: V3(0, 2.8, 40), look: V3(0, 2.2, 28) },
+    { pos: V3(0, 2.8, 32), look: V3(0, 2.4, 17) },
+    { pos: V3(0, 3.2, 20), look: ENTRY_LOOK.clone() },
+    { pos: V3(0, 3.5, 9), look: ENTRY_LOOK.clone() },
+    { pos: V3(ENTRY_POS.x, 3.5, ENTRY_POS.z + 6.5), look: V3(ENTRY_POS.x, 1.5, ENTRY_POS.z) },
+  ], 22, () => controls.follow({ duration: 1.6, done: finishIntro }));
   introCaption('Hay un jardín donde siguen brillando', 1200, 4200);
   introCaption('Cruzá el puente y encendé una luz', 7600, 4200);
 };
@@ -3300,28 +4591,77 @@ addEventListener('keydown', (e) => { if (e.key === 'Escape' && !sheetEl.hidden &
 
 (async () => {
   const label = $('#enter-label');
-  api = await connect();
+  const loading = $('#garden-loading');
+  const loadingLabel = $('#loading-label');
+  // La red (conectar, recuperar lo del modo demo, pedir la lista) y el armado del jardín (procesador y placa
+  // de video) van a la vez: antes el armado esperaba a la conexión y la lista esperaba al armado.
+  const connecting = connect({ onProgress: () => { loadingLabel.textContent = 'Guardando tus recuerdos…'; } });
+  const building = renderer
+    ? buildScene().then(() => true, (err) => { if (!bootFailed) console.error(err); return false; })
+    : Promise.resolve(false);
+  try {
+    api = await connecting;
+    mark('conectado');
+  } catch (err) {
+    // Sin conexión no se entra: el armado se corta en su próxima pausa (o se apaga si ya terminó).
+    bootFailed = true;
+    building.then((ok) => { if (ok) renderer?.setAnimationLoop(null); });
+    loading.hidden = true;
+    $('#splash').classList.add('connection-issue');
+    $('#connection-error').hidden = false;
+    $('#connection-error').textContent = err.message;
+    $('#backup-demo').hidden = false;
+    $('#backup-demo').onclick = downloadDemoBackup;
+    label.textContent = 'Volver a intentar';
+    $('#enter').disabled = false;
+    $('#enter').hidden = false;
+    $('#enter').onclick = () => location.reload();
+    return;
+  }
+  // La lista de huellitas y las velas de esta noche se piden ya: llegan mientras termina el armado.
+  const listing = api.list();
+  const night = api.night();
+  listing.catch(() => {});
+  night.catch(() => {});
+  const recoveredIds = api.migration?.mapping || {};
+  game.remap(recoveredIds);
+  if (recoveredIds[ARRIVAL.id]) {
+    ARRIVAL.id = recoveredIds[ARRIVAL.id];
+    const url = new URL(location.href);
+    if (/^\/h\//.test(url.pathname)) url.pathname = `/h/${ARRIVAL.id}`;
+    if (url.hash.startsWith('#h/')) url.hash = `#h/${ARRIVAL.id}`;
+    history.replaceState(null, '', url);
+  }
   if (api.mode === 'local') {
     $('#mode').hidden = false;
     $('#mode').textContent = 'Modo demo · lo que sumes queda en este navegador';
   }
-  if (renderer) {
-    try {
-      await buildScene();
-    } catch (err) {
-      console.error(err);
-      renderer.setAnimationLoop(null);
-      renderer = null;
-    }
+  if (renderer && !(await building)) {
+    renderer.setAnimationLoop(null);
+    renderer = null;
   }
   if (!renderer) {
     $('#nogl').hidden = false;
     document.body.classList.add('no-gl');
   }
-  await refresh().catch((err) => toast(err.message));
-  label.textContent = 'Entrar al jardín 🕯️';
-  personalizeSplash();
-  $('#enter').disabled = false;
+  loadingLabel.textContent = 'Cargando las huellitas…';
+  await refresh(listing).catch((err) => toast(err.message));
+  mark('huellitas');
+  night.then((n) => {
+    const el = $('#splash-night');
+    if (!el) return;
+    const total = memorials.reduce((a, m) => a + (m.candles || 0), 0);
+    const count = n?.candles || total;
+    if (count > 0) {
+      el.hidden = false;
+      el.textContent = n?.candles
+        ? `🕯️ ${n.candles.toLocaleString('es-AR')} ${n.candles === 1 ? 'vela encendida' : 'velas encendidas'} esta noche${n.countries > 1 ? ` · ${n.countries} países` : ''}`
+        : `🕯️ ${total.toLocaleString('es-AR')} ${total === 1 ? 'vela encendida' : 'velas encendidas'} en el jardín`;
+    }
+  }).catch(() => {});
+  entryReady = true;
+  mark('entrar');
+  if (!graphicsLost) showEntryReady();
   checkReach();
   heartbeat();
   const away = game.whileAway(myMemorials());

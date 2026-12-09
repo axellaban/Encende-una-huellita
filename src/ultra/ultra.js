@@ -5,12 +5,11 @@
 //   la madera, el piso, la piedra, los azulejos y el suelo, más el detalle de claro/oscuro que se
 //   multiplica sobre los canvas (eso lo hace textures.js antes de armar la escena).
 // - Cielo horneado en Blender (blender/bake_env.py) como luz y reflejos ambientes.
-// - Oclusión ambiental en pantalla (GTAO) y un pase de color (viñeta y tonos).
+// - Un pase de color final (viñeta y tonos). La oclusión de contacto ya la trae "Alta" (scene/ao.js).
 //
 // Si algo del paquete no carga, todo queda como en "Alta" (loadPack devuelve null).
 import * as THREE from 'three';
 import { HDRLoader } from 'three/examples/jsm/loaders/HDRLoader.js';
-import { GTAOPass } from 'three/examples/jsm/postprocessing/GTAOPass.js';
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { setSurfacePack } from '../scene/textures.js';
 
@@ -110,29 +109,6 @@ export function applyEnvironment(scene, renderer, { env }) {
 }
 
 // ---------- pantalla ----------
-// Oclusión ambiental sin las luces, brillos y partículas: sólo la geometría sólida cuenta.
-class CleanGTAO extends GTAOPass {
-  _renderOverride(...args) {
-    const hidden = [];
-    this.scene.traverseVisible((o) => {
-      const m = o.material;
-      if (o.isSprite || (m && !Array.isArray(m) && (m.transparent || m.blending === THREE.AdditiveBlending))) hidden.push(o);
-    });
-    hidden.forEach((o) => { o.visible = false; });
-    super._renderOverride(...args);
-    hidden.forEach((o) => { o.visible = true; });
-  }
-}
-
-export function createAO(scene, camera, width, height) {
-  const pass = new CleanGTAO(scene, camera, width, height);
-  pass.output = GTAOPass.OUTPUT.Default;
-  pass.blendIntensity = 0.9;
-  pass.updateGtaoMaterial({ radius: 0.5, distanceExponent: 1.4, thickness: 1.2, scale: 1.3, samples: 12, distanceFallOff: 1.0, screenSpaceRadius: false });
-  pass.updatePdMaterial({ lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: 6, radiusExponent: 1, rings: 2, samples: 12 });
-  return pass;
-}
-
 // Último toque de color: una viñeta suave y un viraje cálido en las luces y violeta en las sombras.
 // Va después de OutputPass (ya en sRGB). Sin pow() de bases negativas ni divisiones: no genera NaN.
 export function createGrade() {
