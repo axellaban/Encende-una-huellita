@@ -451,7 +451,107 @@ def build_gate_pillar():
     return m
 
 
+# ---------- los ascensores (elevator.js; medidas iguales a las de allá, en el espacio de cada ascensor) ----------
+LW = 6.161136911779044 + 0.06  # LIFT_WIDTH + 0.06 (ancho de la pared)
+LT, LDW, LDH, LCW, LCD, LCH, LWALL = 0.4, 1.44, 2.36, 1.9, 2.0, 2.55, 4.6
+LCZ0 = -LT / 2
+
+
+def rot_y(m, ang):
+    c, s_ = math.cos(ang), math.sin(ang)
+    return m.transformed(lambda v: np.stack([v[:, 0] * c + v[:, 2] * s_, v[:, 1], -v[:, 0] * s_ + v[:, 2] * c], 1))
+
+
+def move(m, at):
+    return m.transformed(lambda v: v + np.asarray(at, np.float32))
+
+
+def raised_panel(w, h, t=0.075, depth=0.04):
+    """Tablero con marco moldurado y campo hundido, mirando a +z, centrado, con su fondo en z=0."""
+    m = moulded_frame(w, h, t, depth, 0.0, corner=0.01, segs=2)
+    m.extend(move(rbox(w - 2 * t + 0.02, h - 2 * t + 0.02, 0.018, 0.006, step=0.5), (0, 0, 0.009)))
+    return m
+
+
+def build_lift_front():
+    """Pared del ascensor del lado del salón: tableros tallados (madera) y cornisa escalonada (revoque)."""
+    m = Mesh()
+    side_w = (LW - LDW) / 2
+    for sx in (-1, 1):
+        cx = sx * (LDW / 2 + side_w / 2)
+        for (h, y) in ((1.1, 0.75), (1.55, 2.35), (0.9, 3.75)):
+            m.extend(move(raised_panel(side_w - 0.3, h), (cx, y, LT / 2)))
+    m.split = len(m.f)
+    for (w, h, y, d) in ((LW + 0.1, 0.1, 4.55, LT + 0.3), (LW + 0.18, 0.06, 4.63, LT + 0.36), (LW + 0.1, 0.04, 4.68, LT + 0.3)):
+        m.extend(rbox(w, h, d, 0.012, step=0.8).transformed(lambda v, y=y: v + np.array([0, y, 0], np.float32)))
+    return m
+
+
+def build_lift_brass():
+    """Todo el bronce: marco de la puerta, umbral, marco del indicador, placa de llamada, y adentro los pasamanos
+    con sus soportes y la placa de la botonera."""
+    m = Mesh()
+    fh = LDH + 0.2
+    m.extend(move(moulded_frame(LDW + 0.2, fh, 0.1, 0.07, 0.0, corner=0.012, segs=2), (0, (LDH + 0.1) / 2 - 0.05, LT / 2)))
+    m.extend(move(rbox(LDW, 0.02, LT + 0.1, 0.006, step=0.5), (0, 0.165, 0.05)))
+    m.extend(move(moulded_frame(0.78, 0.4, 0.05, 0.05, 0.0, corner=0.01, segs=2), (0, LDH + 0.42, LT / 2)))
+    m.extend(move(rbox(0.2, 0.4, 0.03, 0.01, step=0.4), (LDW / 2 + 0.36, 1.2, LT / 2 + 0.015)))
+    for dy in (0.08, -0.08):  # aro de los botones
+        ring = tube([(LDW / 2 + 0.36 + 0.06 * math.cos(a), 1.2 + dy + 0.06 * math.sin(a), LT / 2 + 0.034) for a in np.linspace(0, 2 * math.pi, 17)[:-1]], 0.006, sides=6, closed=True)
+        m.extend(ring)
+    czc = LCZ0 - LCD / 2
+    for (a, b) in (((-LCW / 2 + 0.08, 1.08, czc - 0.1 - (LCD - 0.6) / 2), (-LCW / 2 + 0.08, 1.08, czc - 0.1 + (LCD - 0.6) / 2)),
+                   ((LCW / 2 - 0.08, 1.08, czc - 0.1 - (LCD - 0.6) / 2), (LCW / 2 - 0.08, 1.08, czc - 0.1 + (LCD - 0.6) / 2)),
+                   ((-(LCW - 0.4) / 2, 1.08, LCZ0 - LCD + 0.08), ((LCW - 0.4) / 2, 1.08, LCZ0 - LCD + 0.08))):
+        path = [np.array(a) + (np.array(b) - np.array(a)) * k / 12 for k in range(13)]
+        m.extend(tube(path, 0.025, sides=10, closed=False))
+        for e in (a, b, tuple((np.array(a) + np.array(b)) / 2)):  # soportes a la pared
+            wall = np.array(e, np.float32)
+            if abs(e[0]) > 0.5 and abs(a[0] - b[0]) < 1e-6:
+                wall[0] = math.copysign(LCW / 2, e[0])
+            else:
+                wall[2] = LCZ0 - LCD
+            m.extend(rbox(0.04, 0.04, 0.04, 0.008, step=0.5).transformed(lambda v, w_=(wall + np.array(e)) / 2: v + w_))
+    m.extend(move(rbox(0.02, 0.62, 0.26, 0.006, step=0.4), (LCW / 2 - 0.02, 1.25, LCZ0 - 0.34)))
+    return m
+
+
+def build_lift_door():
+    """Una hoja de la puerta (se usa para las dos): chapa con un tablero hundido por cada cara."""
+    w, h = LDW / 2 + 0.03, LDH - 0.02
+    m = rbox(w, h, 0.04, 0.008, step=0.6)
+    for sz in (1, -1):
+        fr = moulded_frame(w - 0.16, h - 0.2, 0.03, 0.012, 0.0, corner=0.01, segs=2)
+        if sz < 0:
+            fr = rot_y(fr, math.pi)
+        m.extend(move(fr, (0, 0, sz * 0.02)))
+    return m
+
+
+def build_lift_cabin():
+    """Adentro: zócalo y tableros de madera en las tres paredes y, en el segundo tramo, las molduras doradas."""
+    m = Mesh()
+    z_back = LCZ0 - LCD
+    for ang, at, span, n in ((0.0, (0, 0, z_back), LCW - 0.1, 2), (math.pi / 2, (-LCW / 2, 0, LCZ0 - LCD / 2), LCD - 0.3, 3), (-math.pi / 2, (LCW / 2, 0, LCZ0 - LCD / 2), LCD - 0.3, 3)):
+        wall = Mesh()
+        wall.extend(move(rbox(span, 1.0, 0.03, 0.006, step=0.6), (0, 0.7, 0.015)))
+        pw = span / n
+        for i in range(n):
+            wall.extend(move(raised_panel(pw - 0.06, 0.8, t=0.06, depth=0.03), ((i + 0.5 - n / 2) * pw, 0.7, 0.03)))
+        m.extend(move(rot_y(wall, ang), at))
+    m.split = len(m.f)
+    # Molduras doradas: guardasilla arriba de los tableros y cornisa en el techo, siguiendo las tres paredes.
+    for y, sz, dp in ((1.22, 0.05, 0.05), (LCH - 0.05, 0.1, 0.07)):
+        for ang, at, span in ((0.0, (0, y, z_back), LCW), (math.pi / 2, (-LCW / 2, y, LCZ0 - LCD / 2), LCD), (-math.pi / 2, (LCW / 2, y, LCZ0 - LCD / 2), LCD)):
+            m.extend(move(rot_y(move(rbox(span, sz, dp, 0.008, step=0.7), (0, 0, dp / 2)), ang), at))
+    return m
+
+
 PIECES = {
+    'lift_front': build_lift_front,
+    'lift_brass': build_lift_brass,
+    'lift_door': build_lift_door,
+    'lift_cabin': build_lift_cabin,
     'gate_pillar': build_gate_pillar,
     'bridge_wood': build_bridge_wood,
     'bridge_stone': build_bridge_stone,
@@ -611,7 +711,15 @@ def preview(parts):
         size = float(max(hi - lo)) * 1.15
         cam = sc.camera
         cam.data.ortho_scale = size
-        if n.startswith(('altar', 'bridge')):
+        if n.startswith('lift'):
+            from mathutils import Matrix, Vector
+            eye = Vector((c[0] + size * 0.55, c[1] + size * 0.2, c[2] + size * 1.1))
+            f = (Vector(c.tolist()) - eye).normalized()
+            right = f.cross(Vector((0, 1, 0))).normalized()
+            up = right.cross(f)
+            cam.location = eye
+            cam.rotation_euler = Matrix(((right.x, up.x, -f.x), (right.y, up.y, -f.y), (right.z, up.z, -f.z))).to_euler()
+        elif n.startswith(('altar', 'bridge')):
             from mathutils import Vector
             eye = Vector((c[0] + size * 0.6, c[1] - size * 0.9, c[2] + size * 0.8))
             cam.location = eye

@@ -562,7 +562,7 @@ async function buildScene() {
   cozy = createCozy(scene, tier, world.colliders, world.ground, ultra?.kit ?? null);
   await breathe();
   avatars = createAvatars(scene);
-  elevator = createElevator(scene, world.colliders, Math.random);
+  elevator = createElevator(scene, world.colliders, Math.random, ultra?.kit ?? null);
   // El libro de "La sexta etapa" en el piso 99, frente a la fuente.
   tome3d = createTome(scene, world.colliders, EASEL_POS);
   avatars.visible = store.get('huellita.quiet') !== '1';

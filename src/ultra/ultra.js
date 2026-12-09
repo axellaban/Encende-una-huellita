@@ -29,7 +29,7 @@ function loadImage(url) {
 // Cada pieza trae posiciones, normales (con filos duros), la oclusión ambiental por vértice y los triángulos.
 // La oclusión va como color de vértice: los materiales que la usan necesitan `vertexColors: true` (y se clonan,
 // nunca se prende en uno compartido: sin atributo de color sale negro).
-const UV_BOX = new Set(['gate_pillar']);
+const UV_BOX = new Set(['gate_pillar', 'lift_front', 'lift_door']);
 
 function boxUV(g, k) {
   const p = g.attributes.position;
@@ -134,6 +134,7 @@ export function applySurfaces(scene, { pack, env }, renderer) {
       out.color.copy(m.color).multiplyScalar(s.gain);
       out.map = m.map;
       out.emissive.copy(m.emissive);
+      out.emissiveMap = m.emissiveMap; // sin esto, el emisivo blanco de las maderas se vuelve un brillo parejo (paredes lavadas)
       out.emissiveIntensity = m.emissiveIntensity;
       out.vertexColors = m.vertexColors;
       out.flatShading = m.flatShading;

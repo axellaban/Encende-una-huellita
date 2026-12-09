@@ -124,7 +124,9 @@ function mirrorTexture() {
 
 const box = (w, h, d, x, y, z) => new THREE.BoxGeometry(w, h, d).translate(x, y, z).toNonIndexed();
 
-export function createElevator(scene, colliders, rnd) {
+// `kit` (nivel Ultra): piezas horneadas en Blender (blender/bake_models.py: lift_front, lift_brass, lift_door,
+// lift_cabin) con la oclusión en el color de los vértices. Sin kit queda todo como siempre.
+export function createElevator(scene, colliders, rnd, kit = null) {
   const woodTex = woodTexture('#5a3522');
   woodTex.wrapS = woodTex.wrapT = THREE.RepeatWrapping;
   const wood = new THREE.MeshLambertMaterial({ map: woodTex, emissive: '#ffffff', emissiveMap: woodTex, emissiveIntensity: 0.2 });
@@ -151,6 +153,18 @@ export function createElevator(scene, colliders, rnd) {
   const display = floorDisplay();
   display.draw(1);
   const screenMat = new THREE.MeshBasicMaterial({ map: display.texture, transparent: true, toneMapped: false });
+  // Copias con color de vértice (nunca se prende vertexColors en un material compartido) y con la textura repetible.
+  const hd = kit?.lift_front && kit.lift_brass && kit.lift_door && kit.lift_cabin ? (() => {
+    const rep = (t) => { const c = t.clone(); c.wrapS = c.wrapT = THREE.RepeatWrapping; c.needsUpdate = true; return c; };
+    const vc = (m) => { const c = m.clone(); c.vertexColors = true; return c; };
+    const pt = rep(panelTex);
+    const panel = vc(panelWood);
+    panel.map = panel.emissiveMap = pt;
+    const st = rep(steel.map);
+    const door = vc(steel);
+    door.map = st;
+    return { panel, cornice: vc(corniceMat), brass: vc(brass), door, wood: vc(woodIn), gold: vc(gold) };
+  })() : null;
 
   const leafW = DW / 2 + 0.03;
   const doorGeo = new THREE.BoxGeometry(leafW, DH - 0.02, 0.04);
@@ -195,8 +209,11 @@ export function createElevator(scene, colliders, rnd) {
         const cx = s * (DW / 2 + sideW / 2);
         pan.push(box(sideW - 0.3, 1.1, 0.03, cx, 0.75, T / 2 + 0.015), box(sideW - 0.3, 1.55, 0.03, cx, 2.35, T / 2 + 0.015), box(sideW - 0.3, 0.9, 0.03, cx, 3.75, T / 2 + 0.015));
       }
-      g.add(new THREE.Mesh(mergeGeometries(pan), panelWood));
-      g.add(new THREE.Mesh(box(W + 0.1, 0.2, T + 0.3, 0, ROOM_WALL_H, 0), corniceMat));
+      if (hd) g.add(new THREE.Mesh(kit.lift_front, [hd.panel, hd.cornice]));
+      else {
+        g.add(new THREE.Mesh(mergeGeometries(pan), panelWood));
+        g.add(new THREE.Mesh(box(W + 0.1, 0.2, T + 0.3, 0, ROOM_WALL_H, 0), corniceMat));
+      }
       // Revoque exterior sólo donde no está la cabina (para no tapar el hueco de la puerta).
       const outSideW = Math.max(0.05, (W - CW) / 2);
       g.add(new THREE.Mesh(mergeGeometries([
@@ -206,17 +223,20 @@ export function createElevator(scene, colliders, rnd) {
         box(CW + 0.24, CH, 0.02, 0, CH / 2, CZ0 - CD - 0.09),
       ]), outerMat));
       // Marco de bronce alrededor de la puerta y el umbral.
-      g.add(new THREE.Mesh(mergeGeometries([
-        box(0.1, DH + 0.1, 0.06, -DW / 2 - 0.05, (DH + 0.1) / 2, T / 2 + 0.03),
-        box(0.1, DH + 0.1, 0.06, DW / 2 + 0.05, (DH + 0.1) / 2, T / 2 + 0.03),
-        box(DW + 0.2, 0.1, 0.06, 0, DH + 0.05, T / 2 + 0.03),
-        box(DW, 0.02, T + 0.1, 0, 0.165, 0.05),
-      ]), brass));
+      if (hd) g.add(new THREE.Mesh(kit.lift_brass, hd.brass)); // marco, umbral, indicador, placas y pasamanos
+      else {
+        g.add(new THREE.Mesh(mergeGeometries([
+          box(0.1, DH + 0.1, 0.06, -DW / 2 - 0.05, (DH + 0.1) / 2, T / 2 + 0.03),
+          box(0.1, DH + 0.1, 0.06, DW / 2 + 0.05, (DH + 0.1) / 2, T / 2 + 0.03),
+          box(DW + 0.2, 0.1, 0.06, 0, DH + 0.05, T / 2 + 0.03),
+          box(DW, 0.02, T + 0.1, 0, 0.165, 0.05),
+        ]), brass));
+      }
     }
 
     // ---------- las puertas ----------
     const doors = [-1, 1].map((s) => {
-      const d = new THREE.Mesh(doorGeo, steel);
+      const d = new THREE.Mesh(hd ? kit.lift_door : doorGeo, hd ? hd.door : steel);
       d.position.set(s * leafW / 2, (DH - 0.02) / 2 + 0.16, 0);
       g.add(d);
       return d;
@@ -227,7 +247,8 @@ export function createElevator(scene, colliders, rnd) {
     screenFrame.position.set(0, DH + 0.42, T / 2 + 0.03);
     const screen = new THREE.Mesh(new THREE.PlaneGeometry(0.7, 0.35), screenMat);
     screen.position.set(0, DH + 0.42, T / 2 + 0.052);
-    g.add(screenFrame, screen);
+    g.add(screen);
+    if (!hd) g.add(screenFrame);
     const sign = new THREE.Mesh(new THREE.PlaneGeometry(1.7, 0.34), signMat);
     sign.position.set(0, ROOM_WALL_H - 0.62, T / 2 + 0.02);
     g.add(sign);
@@ -242,7 +263,8 @@ export function createElevator(scene, colliders, rnd) {
     const btnHalo = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTexture(), blending: THREE.AdditiveBlending, transparent: true, depthWrite: false, opacity: 0.6 }));
     btnHalo.scale.setScalar(0.5);
     btnHalo.position.set(DW / 2 + 0.36, 1.2, T / 2 + 0.08);
-    g.add(plate, ...btns, btnHalo);
+    if (!hd) g.add(plate);
+    g.add(...btns, btnHalo);
 
     // Faroles a los lados, guirnalda de cempasúchil sobre el indicador y macetas.
     const lamps = [];
@@ -309,7 +331,8 @@ export function createElevator(scene, colliders, rnd) {
       const dotGeo = [];
       for (let i = 0; i < 8; i++) dotGeo.push(new THREE.SphereGeometry(0.022, 8, 6).translate(CW / 2 - 0.035, 1.03 + (i % 4) * 0.13 + 0.03, CZ0 - 0.4 + Math.floor(i / 4) * 0.1));
       const dots = new THREE.Mesh(mergeGeometries(dotGeo), dotsMat);
-      g.add(shell, floor, panels, rails, mirror, lampIn, panelIn, dots);
+      if (hd) g.add(shell, floor, new THREE.Mesh(kit.lift_cabin, [hd.wood, hd.gold]), mirror, lampIn, dots);
+      else g.add(shell, floor, panels, rails, mirror, lampIn, panelIn, dots);
     }
     // El indicador también por dentro, arriba de la puerta.
     const screenIn = new THREE.Mesh(new THREE.PlaneGeometry(0.5, 0.25), screenMat);

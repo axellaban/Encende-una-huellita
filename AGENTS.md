@@ -153,7 +153,10 @@ Node 22. Sin dependencias de servidor (sólo `three` y `vite`).
     dorado (`kit.altar_cloth`/`altar_trim`; los papeles picados siguen aparte) y el marco de Luca con rosetones y
     corona (`kit.featured`) y el Puente del Arcoíris (`kit.bridge_wood`: tablas con huecos, vigas, postes y dos
     pasamanos; `kit.bridge_stone`: las bases; `river.js` los usa en vez de las cajas; las flores, faroles y choques
-    siguen en JS). También los pilares del arco de entrada (`kit.gate_pillar`: una malla con dos materiales, fuste pintado y
+    siguen en JS). Los ascensores (`kit.lift_front`: tableros tallados + cornisa; `lift_brass`: marco de la puerta, indicador,
+    placas y pasamanos; `lift_door`: la hoja; `lift_cabin`: tableros y molduras de adentro; `createElevator(..., kit)`).
+    **`applySurfaces` tiene que copiar `emissiveMap`** al pasar de Lambert a Standard: sin eso el emisivo blanco de
+    las maderas se volvía un brillo parejo y las paredes salían lavadas (bug del 9/12, ya corregido). También los pilares del arco de entrada (`kit.gate_pillar`: una malla con dos materiales, fuste pintado y
     piedra; `split` en la cabecera de `models.bin` marca dónde cambia, y `boxUV` en `ultra.js` le da UV). El kit llega por `buildHall(..., kit)` y `createCozy(..., kit)` → `buildRiver({ kit })`. Los materiales de esas piezas son **copias** con `vertexColors` (`withAO` en
     `hall.js`): nunca prender `vertexColors` en uno compartido (sin atributo de color sale negro). Sin kit (Alta,
     celular o si no carga) quedan las cajas de siempre. Si cambiás medidas en `hall.js` (`PW`/`PH`, `steps`, el

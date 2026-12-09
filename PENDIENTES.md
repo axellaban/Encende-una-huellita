@@ -183,7 +183,9 @@ compu, modo demo y sin WebGL pasaron antes del ascensor, y SE también con el as
   pesados; si hace falta, bajarles la densidad en `bake_models.py`. Cada nicho ocupado suma ~450 triángulos.
 - **Puente del Arcoíris en HD (9/12/2026), hecho** (`bridge_wood` ~15k triángulos, `bridge_stone`).
 - **Pilares del arco de entrada en HD (9/12/2026), hecho** (zócalo, molduras, capitel; ~3.300 triángulos, una malla compartida por los dos).
-- Siguiente: ascensor (muchas piezas, dos instancias en el salón) y el resto de los modelos con el mismo kit.
+- **Ascensores en HD (9/12/2026), hecho** (~12 mil triángulos entre `lift_*`; los dos comparten geometría). Además se arregló
+  el `emissiveMap` perdido en Ultra (paredes de madera lavadas).
+- Siguiente: resto de los modelos con el mismo kit (faroles, bancos, fuente, sillones, pérgola).
 - Ojo con el recorrido (`scripts/recorrido.mjs`): no cubre Ultra; correrlo con `huellita.quality=ultra`.
 
 **Pedidos nuevos del dueño (24/11), sin empezar — hacer primero:**
