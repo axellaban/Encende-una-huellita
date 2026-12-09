@@ -219,7 +219,8 @@ export function onPath(x, z, pad = 0) {
   return Math.abs(x) < PATH_HALF + pad && z > HALL_CENTER.z + ROOM_R - 0.6 && z < SPAWN.z + 6;
 }
 
-export function buildWorld(scene, tier) {
+// `kit` (nivel Ultra): piezas horneadas en Blender (street_lamp, bench) con la oclusión en el color de los vértices.
+export function buildWorld(scene, tier, kit = null) {
   const qualityMeshes = [];
   const qualityLights = [];
   const colliders = { segments: [], circles: [], up: false };
@@ -800,9 +801,15 @@ export function buildWorld(scene, tier) {
   ];
   const lampParts = [];
   const hallLampParts = [];
+  const lampKitMat = kit?.street_lamp ? Object.assign(poleMat.clone(), { vertexColors: true }) : null;
   const PATH_LAMPS = 6;
   const lightOrder = [7, 6, 2, 3, 0, 8, 9, 4, 1, 5]; // prioridad de luces reales (primero las del salón y plazoleta)
   lampSpots.forEach(([x, z], i) => {
+    if (lampKitMat) {
+      const hd = new THREE.Mesh(kit.street_lamp, lampKitMat);
+      hd.position.set(x, 0, z);
+      (i < PATH_LAMPS ? groundRoot : scene).add(hd);
+    }
     const base = new THREE.CylinderGeometry(0.16, 0.2, 0.35, 8);
     base.translate(x, 0.17, z);
     const pole = new THREE.CylinderGeometry(0.045, 0.06, 2.8, 8);
@@ -812,7 +819,7 @@ export function buildWorld(scene, tier) {
     cap.translate(x, 3.55, z);
     const collar = new THREE.CylinderGeometry(0.12, 0.08, 0.1, 8);
     collar.translate(x, 3.06, z);
-    (i < PATH_LAMPS ? lampParts : hallLampParts).push(base, pole, cap, collar);
+    if (!lampKitMat) (i < PATH_LAMPS ? lampParts : hallLampParts).push(base, pole, cap, collar);
     const into = i < PATH_LAMPS ? groundRoot : scene;
     const glass = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.34, 0.26), glassMat);
     glass.position.set(x, 3.27, z);
@@ -831,8 +838,10 @@ export function buildWorld(scene, tier) {
       into.add(l);
     }
   });
-  groundRoot.add(new THREE.Mesh(mergeGeometries(lampParts.map((g) => g.toNonIndexed())), poleMat));
-  scene.add(new THREE.Mesh(mergeGeometries(hallLampParts.map((g) => g.toNonIndexed())), poleMat));
+  if (!lampKitMat) {
+    groundRoot.add(new THREE.Mesh(mergeGeometries(lampParts.map((g) => g.toNonIndexed())), poleMat));
+    scene.add(new THREE.Mesh(mergeGeometries(hallLampParts.map((g) => g.toNonIndexed())), poleMat));
+  }
 
   // Balizas a los lados del camino.
   {
@@ -879,8 +888,23 @@ export function buildWorld(scene, tier) {
       [3.1, 29.8, -Math.PI / 2],
       [3.2, 12.2, -Math.PI / 2],
     ];
+    const benchKit = kit?.bench ? (() => {
+      const wood = woodTexture('#7a4f33').clone();
+      wood.wrapS = wood.wrapT = THREE.RepeatWrapping;
+      wood.needsUpdate = true;
+      return [new THREE.MeshLambertMaterial({ map: wood, vertexColors: true }), Object.assign(poleMat.clone(), { vertexColors: true })];
+    })() : null;
     for (const [x, z, rot] of benchSpots) {
       const tr = new THREE.Matrix4().makeRotationY(rot).setPosition(x, 0, z);
+      if (benchKit) {
+        const hd = new THREE.Mesh(kit.bench, benchKit);
+        hd.position.set(x, 0, z);
+        hd.rotation.y = rot;
+        groundRoot.add(hd);
+        colliders.circles.push({ x, z, r: 0.85, ground: true });
+        addBlob(x, z, 2.2, 1.2);
+        continue;
+      }
       for (let s = 0; s < 4; s++) {
         const slat = new THREE.BoxGeometry(1.8, 0.04, 0.1);
         slat.translate(0, 0.48, -0.18 + s * 0.12);
@@ -903,8 +927,10 @@ export function buildWorld(scene, tier) {
       colliders.circles.push({ x, z, r: 0.85, ground: true });
       addBlob(x, z, 2.2, 1.2);
     }
-    groundRoot.add(new THREE.Mesh(mergeGeometries(parts), new THREE.MeshLambertMaterial({ map: woodTexture('#7a4f33') })));
-    groundRoot.add(new THREE.Mesh(mergeGeometries(metal), poleMat));
+    if (parts.length) {
+      groundRoot.add(new THREE.Mesh(mergeGeometries(parts), new THREE.MeshLambertMaterial({ map: woodTexture('#7a4f33') })));
+      groundRoot.add(new THREE.Mesh(mergeGeometries(metal), poleMat));
+    }
   }
 
   // ---------- luciérnagas ----------

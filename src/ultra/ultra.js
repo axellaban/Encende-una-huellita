@@ -29,9 +29,10 @@ function loadImage(url) {
 // Cada pieza trae posiciones, normales (con filos duros), la oclusión ambiental por vértice y los triángulos.
 // La oclusión va como color de vértice: los materiales que la usan necesitan `vertexColors: true` (y se clonan,
 // nunca se prende en uno compartido: sin atributo de color sale negro).
-const UV_BOX = new Set(['gate_pillar', 'lift_front', 'lift_door']);
+// `grain: 'x'`: la veta (las rayas verticales del canvas) corre a lo largo de x, como en una tabla de banco.
+const UV_BOX = new Map([['gate_pillar', {}], ['lift_front', {}], ['lift_door', {}], ['bench', { grain: 'x' }]]);
 
-function boxUV(g, k) {
+function boxUV(g, k, grain) {
   const p = g.attributes.position;
   const n = g.attributes.normal;
   const uv = new Float32Array(p.count * 2);
@@ -39,9 +40,17 @@ function boxUV(g, k) {
     const ax = Math.abs(n.getX(i));
     const ay = Math.abs(n.getY(i));
     const az = Math.abs(n.getZ(i));
-    if (ax >= ay && ax >= az) { uv[i * 2] = p.getZ(i) * k; uv[i * 2 + 1] = p.getY(i) * k; }
-    else if (ay >= az) { uv[i * 2] = p.getX(i) * k; uv[i * 2 + 1] = p.getZ(i) * k; }
-    else { uv[i * 2] = p.getX(i) * k; uv[i * 2 + 1] = p.getY(i) * k; }
+    let u;
+    let v;
+    if (grain === 'x') {
+      if (ax >= ay && ax >= az) { u = p.getZ(i); v = p.getY(i); }
+      else if (ay >= az) { u = p.getZ(i); v = p.getX(i); }
+      else { u = p.getY(i); v = p.getX(i); }
+    } else if (ax >= ay && ax >= az) { u = p.getZ(i); v = p.getY(i); }
+    else if (ay >= az) { u = p.getX(i); v = p.getZ(i); }
+    else { u = p.getX(i); v = p.getY(i); }
+    uv[i * 2] = u * k;
+    uv[i * 2 + 1] = v * k;
   }
   g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
 }
@@ -69,7 +78,7 @@ async function loadKit() {
         g.addGroup(e.split * 3, (e.triangles - e.split) * 3, 1);
       }
       // Las piezas con textura de canvas no traen UV: se proyectan en caja, en metros (1 repetición cada 1,5 m).
-      if (UV_BOX.has(name)) boxUV(g, 1 / 1.5);
+      if (UV_BOX.has(name)) boxUV(g, 1 / 1.5, UV_BOX.get(name).grain);
       g.computeBoundingSphere();
       kit[name] = g;
     }

@@ -153,7 +153,9 @@ Node 22. Sin dependencias de servidor (sólo `three` y `vite`).
     dorado (`kit.altar_cloth`/`altar_trim`; los papeles picados siguen aparte) y el marco de Luca con rosetones y
     corona (`kit.featured`) y el Puente del Arcoíris (`kit.bridge_wood`: tablas con huecos, vigas, postes y dos
     pasamanos; `kit.bridge_stone`: las bases; `river.js` los usa en vez de las cajas; las flores, faroles y choques
-    siguen en JS). Los ascensores (`kit.lift_front`: tableros tallados + cornisa; `lift_brass`: marco de la puerta, indicador,
+    siguen en JS). Los faroles (`kit.street_lamp`, torneado en Blender; el vidrio luminoso, el halo y la luz siguen en JS) y
+    los bancos de la plazoleta (`kit.bench`, madera + hierro con `split`, veta a lo largo de x con `grain: 'x'` en
+    `UV_BOX`); `buildWorld(scene, tier, kit)`. Los ascensores (`kit.lift_front`: tableros tallados + cornisa; `lift_brass`: marco de la puerta, indicador,
     placas y pasamanos; `lift_door`: la hoja; `lift_cabin`: tableros y molduras de adentro; `createElevator(..., kit)`).
     **`applySurfaces` tiene que copiar `emissiveMap`** al pasar de Lambert a Standard: sin eso el emisivo blanco de
     las maderas se volvía un brillo parejo y las paredes salían lavadas (bug del 9/12, ya corregido). También los pilares del arco de entrada (`kit.gate_pillar`: una malla con dos materiales, fuste pintado y

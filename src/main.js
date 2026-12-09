@@ -546,7 +546,7 @@ async function buildScene() {
     } catch { /* sin paquete: queda como "Alta" */ }
   }
   setupRenderer();
-  world = buildWorld(scene, tier);
+  world = buildWorld(scene, tier, ultra?.kit ?? null);
   const savedSky = store.get('huellita.sky') || 'night';
   world.setSkyMood?.(savedSky);
   mark('mundo');

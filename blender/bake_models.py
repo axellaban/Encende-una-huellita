@@ -547,7 +547,80 @@ def build_lift_cabin():
     return m
 
 
+# ---------- faroles y bancos del jardín (world.js) ----------
+def lathe(profile, sides=12, rot=0.0):
+    """Pieza torneada: `profile` = [(radio, altura), ...] de abajo hacia arriba (empezar y terminar en radio 0 la cierra)."""
+    prof = np.asarray(profile, np.float32)
+    ang = np.linspace(0, 2 * math.pi, sides, endpoint=False) + rot
+    P = np.stack([np.cos(ang)[None, :] * prof[:, 0:1], np.broadcast_to(prof[:, 1:2], (len(prof), sides)), np.sin(ang)[None, :] * prof[:, 0:1]], -1)
+    q = []
+    for i in range(len(prof) - 1):
+        for k in range(sides):
+            k2 = (k + 1) % sides
+            q.append([i * sides + k, i * sides + k2, (i + 1) * sides + k2, (i + 1) * sides + k])
+    m = Mesh().add(P.reshape(-1, 3), quads_to_tris(q))
+    a, b, c = (m.v[m.f[:, i]] for i in range(3))
+    if (a * np.cross(b, c)).sum() < 0:  # volumen con signo: si es negativo, las caras miran hacia adentro
+        m.f = m.f[:, ::-1].copy()
+    return m
+
+
+def smooth_path(pts, per=6):
+    """Catmull-Rom por los puntos (suaviza una poligonal)."""
+    pts = np.asarray(pts, np.float32)
+    ext = np.vstack([2 * pts[0] - pts[1], pts, 2 * pts[-1] - pts[-2]])
+    out = []
+    for i in range(1, len(ext) - 2):
+        p0, p1, p2, p3 = ext[i - 1], ext[i], ext[i + 1], ext[i + 2]
+        for t in np.linspace(0, 1, per, endpoint=False):
+            out.append(0.5 * ((2 * p1) + (-p0 + p2) * t + (2 * p0 - 5 * p1 + 4 * p2 - p3) * t * t + (-p0 + 3 * p1 - 3 * p2 + p3) * t ** 3))
+    out.append(pts[-1])
+    return np.array(out, np.float32)
+
+
+def build_street_lamp():
+    """Farol de hierro: pie escalonado, fuste con anillos, linterna con marco (el vidrio luminoso lo pone la app, en
+    y=3.27) y techo de pagoda con remate. Centrado en el origen, apoyado en y=0."""
+    m = Mesh()
+    post = [(0, 0), (0.22, 0), (0.22, 0.05), (0.19, 0.09), (0.19, 0.2), (0.15, 0.26), (0.17, 0.3), (0.11, 0.36), (0.07, 0.42), (0.06, 0.6),
+            (0.075, 0.64), (0.075, 0.7), (0.055, 0.74), (0.05, 1.5), (0.065, 1.54), (0.065, 1.6), (0.048, 1.64), (0.045, 2.9), (0.055, 2.96),
+            (0.1, 3.0), (0.13, 3.04), (0.14, 3.08), (0.12, 3.1), (0, 3.1)]
+    m.extend(lathe(post, sides=14))
+    for sx in (-1, 1):
+        for sz in (-1, 1):
+            m.extend(rbox(0.026, 0.34, 0.026, 0.006, step=0.5).transformed(lambda v, sx=sx, sz=sz: v + np.array([sx * 0.138, 3.27, sz * 0.138], np.float32)))
+    m.extend(rbox(0.32, 0.03, 0.32, 0.008, step=0.5).transformed(lambda v: v + np.array([0, 3.455, 0], np.float32)))
+    m.extend(lathe([(0, 3.47), (0.29, 3.47), (0.3, 3.5), (0.26, 3.53), (0.2, 3.58), (0.13, 3.64), (0.06, 3.7), (0.035, 3.74), (0.05, 3.76), (0, 3.82)], sides=4, rot=math.pi / 4))
+    return m
+
+
+def build_bench():
+    """Banco de plaza: tablas redondeadas y estructura de hierro con patas curvas, apoyabrazos y volutas. Mira hacia +z
+    (el respaldo atrás); los primeros triángulos son la madera y el resto el hierro (`split`)."""
+    m = Mesh()
+    for s_ in range(4):
+        m.extend(rbox(1.8, 0.04, 0.1, 0.012, step=0.6).transformed(lambda v, s_=s_: v + np.array([0, 0.48, -0.18 + s_ * 0.12], np.float32)))
+    for s_ in range(3):
+        b = place(rbox(1.8, 0.09, 0.03, 0.01, step=0.6), -0.15, (0, 0.66 + s_ * 0.13, -0.27 - s_ * 0.02))
+        m.extend(b)
+    m.split = len(m.f)
+    for sx in (-1, 1):
+        x = sx * 0.8
+        front = smooth_path([(x, 0.0, 0.24), (x, 0.06, 0.22), (x, 0.3, 0.18), (x, 0.455, 0.15)], 5)
+        back = smooth_path([(x, 0.0, -0.3), (x, 0.08, -0.27), (x, 0.4, -0.25), (x, 0.7, -0.29), (x, 0.96, -0.36)], 5)
+        arm = smooth_path([(x, 0.455, 0.2), (x, 0.62, 0.21), (x, 0.665, 0.17), (x, 0.665, 0.0), (x, 0.66, -0.29)], 5)
+        for path, rad in ((front, 0.022), (back, 0.022), (arm, 0.02)):
+            m.extend(tube(path, rad, sides=8, closed=False))
+        m.extend(tube([(x, 0.4 + 0.07 * math.sin(a), 0.0 + 0.07 * math.cos(a)) for a in np.linspace(0, 2 * math.pi, 14)[:-1]], 0.012, sides=6, closed=True))
+        m.extend(rbox(0.05, 0.02, 0.14, 0.006, step=0.5).transformed(lambda v, x=x: v + np.array([x, 0.01, 0.19], np.float32)))
+        m.extend(rbox(0.05, 0.02, 0.14, 0.006, step=0.5).transformed(lambda v, x=x: v + np.array([x, 0.01, -0.28], np.float32)))
+        m.extend(rbox(0.06, 0.05, 0.62, 0.012, step=0.6).transformed(lambda v, x=x: v + np.array([x, 0.44, -0.07], np.float32)))
+    return m
+
+
 PIECES = {
+    'street_lamp': build_street_lamp,
+    'bench': build_bench,
     'lift_front': build_lift_front,
     'lift_brass': build_lift_brass,
     'lift_door': build_lift_door,
@@ -711,7 +784,7 @@ def preview(parts):
         size = float(max(hi - lo)) * 1.15
         cam = sc.camera
         cam.data.ortho_scale = size
-        if n.startswith('lift'):
+        if n.startswith(('lift', 'bench')):
             from mathutils import Matrix, Vector
             eye = Vector((c[0] + size * 0.55, c[1] + size * 0.2, c[2] + size * 1.1))
             f = (Vector(c.tolist()) - eye).normalized()
