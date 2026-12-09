@@ -243,7 +243,7 @@ export function createCozy(scene, tier, colliders, ground = scene, kit = null) {
   }
 
   // ---------- el río, el Puente del Arcoíris y el arco de entrada (river.js) ----------
-  const river = buildRiver({ ground, animated, colliders, r, density: tierCount(tier, 100) / 100, kit });
+  const river = buildRiver({ ground, animated, colliders, r, density: tierCount(tier, 100) / 100, kit, ultra: !!tier.ultra });
 
   // ---------- cartel con flecha en la entrada: por acá al Prado ----------
   {

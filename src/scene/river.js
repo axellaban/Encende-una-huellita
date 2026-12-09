@@ -8,7 +8,7 @@ import { CREEK_HALF, BRIDGE, creekZ, uTime } from './world.js';
 import { glowTexture, labelTexture, woodTexture, twoSided } from './textures.js';
 import { paintedWallTexture, talaveraTexture, marigoldCluster, picadoBanner, PALETTE } from './muertos.js';
 
-export function buildRiver({ ground, animated, colliders, r, density = 1, kit = null }) {
+export function buildRiver({ ground, animated, colliders, r, density = 1, kit = null, ultra = false }) {
   // ---------- el cauce ----------
   const pts = [];
   for (let x = -72; x <= 72; x += 2) pts.push(new THREE.Vector3(x, 0.03, creekZ(x)));
@@ -94,6 +94,7 @@ export function buildRiver({ ground, animated, colliders, r, density = 1, kit = 
       transparent: true,
       depthWrite: false,
       fog: true,
+      defines: ultra ? { ULTRA: 1 } : {},
       vertexShader: `#include <fog_pars_vertex>
         varying vec2 vUv; varying vec3 vW;
         void main(){ vUv = uv; vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz;
@@ -124,11 +125,29 @@ export function buildRiver({ ground, animated, colliders, r, density = 1, kit = 
           vec2 q2 = vec2(vUv.x * 5.0 - uTime * speed * 1.7, across * 18.0 + sin(vUv.x * 2.0 + uTime) * 0.4);
           float g0 = n2(q2), gx = n2(q2 + vec2(e, 0.0)), gy = n2(q2 + vec2(0.0, e));
           vec2 grad = vec2(fx - f0, fy - f0) / e * 0.09 + vec2(gx - g0, gy - g0) / e * 0.035;
+          #ifdef ULTRA
+          // Ultra: una tercera capa de arruguitas finas que el viento empuja contra la corriente, y la corriente
+          // que se abre alrededor de las piedras de las orillas.
+          vec2 q3 = vec2(vUv.x * 16.0 - uTime * speed * 2.6 + sin(uTime * 0.7 + across * 9.0) * 0.3, across * 46.0 + uTime * 0.25);
+          float k0 = n2(q3), kx = n2(q3 + vec2(e, 0.0)), ky = n2(q3 + vec2(0.0, e));
+          grad += vec2(kx - k0, ky - k0) / e * 0.014 * (0.4 + depth);
+          #endif
           vec3 N = normalize(vec3(-grad.x, 1.0, -grad.y));
           vec3 V = normalize(cameraPosition - vW);
           vec3 R = reflect(-V, N);
           float fres = 0.03 + 0.97 * pow(clamp(1.0 - dot(N, V), 0.0, 1.0), 5.0);
           vec3 refl = skyAt(R);
+          #ifdef ULTRA
+          // Las estrellas se reflejan y titilan con las olitas.
+          {
+            vec2 sp = R.xz / max(R.y, 0.06) * 34.0;
+            vec2 cell = floor(sp);
+            float sh = h(cell);
+            float tw = 0.55 + 0.45 * sin(uTime * (1.5 + sh * 3.0) + sh * 50.0);
+            float st = step(0.975, sh) * (1.0 - smoothstep(0.0, 0.32, length(fract(sp) - 0.5)));
+            refl += vec3(0.75, 0.82, 1.2) * st * tw * smoothstep(0.02, 0.2, R.y) * 1.6;
+          }
+          #endif
           // La luna (lejos, detrás del salón) deja un camino de luz que tiembla.
           float km = max(dot(R, normalize(vec3(-150.0, 150.0, -300.0) - vW)), 0.0);
           refl += vec3(0.85, 0.88, 1.0) * (pow(km, 700.0) * 5.0 + pow(km, 50.0) * 0.12);
@@ -158,6 +177,16 @@ export function buildRiver({ ground, animated, colliders, r, density = 1, kit = 
           vec3 body = mix(vec3(0.035, 0.032, 0.022), vec3(0.01, 0.03, 0.035), smoothstep(0.0, 0.3, mid));
           body = mix(body, vec3(0.003, 0.012, 0.028), depth);
           body *= 0.75 + f0 * 0.5;
+          #ifdef ULTRA
+          // Reflejos de luz que bailan en el fondo (cáusticas), más visibles donde el agua es poco profunda.
+          {
+            vec2 cq = vW.xz * 1.7;
+            float c1 = n2(cq + vec2(uTime * 0.35, -uTime * 0.2));
+            float c2 = n2(cq * 1.3 - vec2(uTime * 0.28, uTime * 0.31) + 7.0);
+            float cau = pow(1.0 - abs(c1 - c2), 9.0);
+            body += vec3(0.07, 0.22, 0.26) * cau * (1.0 - smoothstep(0.1, 0.75, mid)) * 0.9;
+          }
+          #endif
           vec3 c = mix(body, refl, clamp(fres, 0.0, 1.0));
           // Destellos sueltos que viajan con el agua: plancton que titila azul.
           vec2 g = vec2(vUv.x * 1.4 - uTime * 0.45, across * 9.0);

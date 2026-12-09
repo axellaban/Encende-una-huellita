@@ -155,13 +155,130 @@ export function rand(seed) {
   };
 }
 
+// Campo de viento compartido (nivel Ultra): frentes de ráfaga que cruzan el jardín hacia WIND_DIR, con una
+// ondulación más rápida encima. Devuelve 0..1 en cada punto del suelo; el pasto, las copas, los setos y el aire
+// (scene/air.js) lo leen, así que una ráfaga se ve pasar de una cosa a la otra.
+export const WIND_DIR = new THREE.Vector2(0.82, 0.57);
+const WIND_GLSL = `float windGust(vec2 p, float t){
+  float w = dot(p, vec2(0.82, 0.57));
+  float front = sin(w * 0.11 - t * 0.5) * 0.5 + 0.5;
+  front = front * front * (3.0 - 2.0 * front);
+  float ripple = sin(w * 0.55 - t * 2.1 + p.x * 0.05) * 0.5 + 0.5;
+  return front * 0.72 + ripple * 0.28 * (0.35 + front);
+}\n`;
+
 function withWind(material, key, glsl) {
   material.onBeforeCompile = (sh) => {
     sh.uniforms.uTime = uTime;
-    sh.vertexShader = `uniform float uTime;\n${sh.vertexShader}`.replace('#include <begin_vertex>', `#include <begin_vertex>\n${glsl}`);
+    const field = glsl.includes('windGust(') ? WIND_GLSL : '';
+    sh.vertexShader = `uniform float uTime;\n${field}${sh.vertexShader}`.replace('#include <begin_vertex>', `#include <begin_vertex>\n${glsl}`);
   };
   material.customProgramCacheKey = () => key + '2';
   return material;
+}
+
+// Ultra: la copa deja de ser sólo matas lisas; alrededor de cada una se reparten hojitas (tarjetas con recorte) que
+// forman el borde irregular y se agitan con las ráfagas. `blobs`: [{ blob: geometría de la mata ya en su lugar, col }].
+function leafCardTexture() {
+  const c = document.createElement('canvas');
+  c.width = c.height = 128;
+  const g = c.getContext('2d');
+  const rr = rand(4242);
+  for (let i = 0; i < 9; i++) {
+    const a = rr() * Math.PI * 2;
+    const d = 8 + rr() * 34;
+    const x = 64 + Math.cos(a) * d;
+    const y = 64 + Math.sin(a) * d;
+    const len = 15 + rr() * 11;
+    const wid = 9 + rr() * 6;
+    const rot = a + (rr() - 0.5) * 1.4;
+    const l = 175 + Math.floor(rr() * 80);
+    g.save();
+    g.translate(x, y);
+    g.rotate(rot);
+    g.fillStyle = `rgb(${l},${l},${l})`;
+    g.beginPath();
+    g.moveTo(-len, 0);
+    g.quadraticCurveTo(-len * 0.1, -wid * 1.3, len, 0);
+    g.quadraticCurveTo(-len * 0.1, wid * 1.3, -len, 0);
+    g.fill();
+    g.strokeStyle = `rgba(80,80,80,0.55)`;
+    g.lineWidth = 1.2;
+    g.beginPath();
+    g.moveTo(-len, 0);
+    g.lineTo(len * 0.85, 0);
+    g.stroke();
+    g.restore();
+  }
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = 4;
+  return t;
+}
+
+function buildLeafCards(blobs, r) {
+  const PER = 64;
+  const mat = withWind(new THREE.MeshLambertMaterial({ map: leafCardTexture(), alphaTest: 0.5, side: THREE.DoubleSide }), 'leaf-cards',
+    `vec3 ip = vec3(0.0);
+     #ifdef USE_INSTANCING
+       ip = instanceMatrix[3].xyz;
+     #endif
+     float G = windGust(ip.xz, uTime);
+     float fl = (0.35 + G * 1.4);
+     transformed.x += sin(uTime * 3.3 + ip.x * 5.0 + ip.z * 3.0) * 0.045 * fl;
+     transformed.y += cos(uTime * 2.7 + ip.z * 4.0 + ip.x * 2.0) * 0.04 * fl;`);
+  const w0 = mat.onBeforeCompile;
+  mat.onBeforeCompile = (sh) => {
+    w0(sh);
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <color_fragment>', '#include <color_fragment>\n  diffuseColor.rgb *= 0.66;')
+      .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+  vec3 Nl = normalize(normal);
+  float rimK = 1.0 - clamp(abs(dot(Nl, normalize(vViewPosition))), 0.0, 1.0);
+  totalEmissiveRadiance += vec3(0.14, 0.42, 0.92) * rimK * rimK * 0.5 + diffuseColor.rgb * 0.16;`);
+  };
+  mat.customProgramCacheKey = () => 'leaf-cards-1';
+  const quad = new THREE.PlaneGeometry(1, 1);
+  const mesh = new THREE.InstancedMesh(quad, mat, blobs.length * PER);
+  const o = new THREE.Object3D();
+  const col = new THREE.Color();
+  const n = new THREE.Vector3();
+  const q = new THREE.Quaternion();
+  const roll = new THREE.Quaternion();
+  const zAxis = new THREE.Vector3(0, 0, 1);
+  const box = new THREE.Box3();
+  let idx = 0;
+  for (const { blob, col: hex } of blobs) {
+    blob.computeBoundingBox();
+    box.copy(blob.boundingBox);
+    const c = box.getCenter(new THREE.Vector3());
+    const sz = box.getSize(new THREE.Vector3());
+    const rx = sz.x / 2;
+    const ry = sz.y / 2;
+    const rz = sz.z / 2;
+    for (let i = 0; i < PER; i++) {
+      // Dirección al azar sobre la esfera, con un sesgo a quedar arriba y a los costados (abajo casi no hay luz).
+      const u = r() * 2 - 1;
+      const th = r() * Math.PI * 2;
+      const rad = Math.sqrt(1 - u * u);
+      n.set(rad * Math.cos(th), u * 0.9 - 0.1, rad * Math.sin(th)).normalize();
+      const k = 0.94 + r() * 0.2;
+      o.position.set(c.x + n.x * rx * k, c.y + n.y * ry * k, c.z + n.z * rz * k);
+      q.setFromUnitVectors(zAxis, n);
+      roll.setFromAxisAngle(zAxis, r() * Math.PI * 2);
+      o.quaternion.copy(q).multiply(roll);
+      o.scale.setScalar(0.85 + r() * 0.7);
+      o.updateMatrix();
+      mesh.setMatrixAt(idx, o.matrix);
+      col.set(hex).offsetHSL((r() - 0.5) * 0.03, 0.04, (r() - 0.35) * 0.1);
+      mesh.setColorAt(idx, col);
+      idx++;
+    }
+  }
+  mesh.instanceMatrix.needsUpdate = true;
+  mesh.instanceColor.needsUpdate = true;
+  mesh.frustumCulled = false;
+  return mesh;
 }
 
 // Una piedra/mata low-poly con vértices desplazados (sin grietas entre caras).
@@ -594,13 +711,67 @@ export function buildWorld(scene, tier, kit = null) {
       g.rotateY(rotY);
       return g.toNonIndexed();
     };
-    const geo = mergeGeometries([
-      makeBlade(0.052, 1.0, 0.0, 0.08, 0),
-      makeBlade(0.044, 0.84, -0.05, 0.11, 1.15),
-      makeBlade(0.044, 0.88, 0.05, -0.1, -1.05),
-    ]);
+    // Ultra: hojas con 6 filas (curvas de verdad, punta fina) en vez de 3 y un campo de viento compartido.
+    const makeBladeHD = (w, hScale, leanX, leanZ, rotY) => {
+      const rows = 6;
+      const pos = [];
+      const cols = [];
+      const base = new THREE.Color('#1a2e15');
+      const mid = new THREE.Color('#4f7a38');
+      const tip = new THREE.Color('#d2e88e');
+      for (let k = 0; k < rows; k++) {
+        const t = k / (rows - 1);
+        const hw = w * (1 - 0.9 * Math.pow(t, 1.5));
+        const lz = leanZ * t * t;
+        const lx = leanX * t * t;
+        const y = t * 1.05 * hScale;
+        if (k === rows - 1) pos.push(lx, y, lz);
+        else pos.push(lx - hw, y, lz, lx + hw, y, lz);
+        const c = t < 0.5 ? base.clone().lerp(mid, t * 2) : mid.clone().lerp(tip, (t - 0.5) * 2);
+        c.toArray(cols, cols.length);
+        if (k < rows - 1) c.toArray(cols, cols.length);
+      }
+      const idx = [];
+      for (let k = 0; k < rows - 2; k++) idx.push(k * 2, k * 2 + 1, k * 2 + 2, k * 2 + 2, k * 2 + 1, k * 2 + 3);
+      const last = (rows - 2) * 2;
+      idx.push(last, last + 1, last + 2);
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+      g.setAttribute('normal', new THREE.Float32BufferAttribute(new Array(pos.length / 3).fill([0, 1, 0]).flat(), 3));
+      g.setAttribute('color', new THREE.Float32BufferAttribute(cols, 3));
+      g.setIndex(idx);
+      g.rotateY(rotY);
+      return g.toNonIndexed();
+    };
+    const geo = tier.ultra
+      ? mergeGeometries([
+        makeBladeHD(0.05, 1.0, 0.02, 0.1, 0),
+        makeBladeHD(0.042, 0.82, -0.06, 0.14, 1.15),
+        makeBladeHD(0.042, 0.9, 0.06, -0.12, -1.05),
+        makeBladeHD(0.036, 0.62, 0.02, 0.09, 2.3),
+      ])
+      : mergeGeometries([
+        makeBlade(0.052, 1.0, 0.0, 0.08, 0),
+        makeBlade(0.044, 0.84, -0.05, 0.11, 1.15),
+        makeBlade(0.044, 0.88, 0.05, -0.1, -1.05),
+      ]);
+    const grassGlsl = tier.ultra
+      ? `vec3 ip = vec3(0.0);
+       #ifdef USE_INSTANCING
+         ip = instanceMatrix[3].xyz;
+       #endif
+       float h = clamp(position.y, 0.0, 1.2);
+       float G = windGust(ip.xz, uTime);
+       // Las ráfagas inclinan el pasto hacia donde sopla; cada mata vibra un poco distinto.
+       float bend = (0.12 + G * 1.05 + sin(uTime * 3.1 + ip.x * 1.1 - ip.z * 0.85) * 0.07 * (0.3 + G)) * h * h;
+       transformed.x += bend * 0.26 * 0.82;
+       transformed.z += bend * 0.26 * 0.57;
+       transformed.y -= abs(bend) * 0.06 * h;
+       float camD = distance(ip.xz, cameraPosition.xz);
+       transformed *= mix(0.22, 1.0, smoothstep(1.1, 4.0, camD));`
+      : null;
     const mat = withWind(new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide }), 'grass-tuft',
-      `vec3 ip = vec3(0.0);
+      grassGlsl ?? `vec3 ip = vec3(0.0);
        #ifdef USE_INSTANCING
          ip = instanceMatrix[3].xyz;
        #endif
@@ -615,6 +786,7 @@ export function buildWorld(scene, tier, kit = null) {
        // Cerca de la cámara (tercera persona) las hojas se achican para no tapar la vista.
        float camD = distance(ip.xz, cameraPosition.xz);
        transformed *= mix(0.22, 1.0, smoothstep(1.1, 4.0, camD));`);
+    mat.userData.ultra = !!tier.ultra;
     const grassWind = mat.onBeforeCompile;
     mat.onBeforeCompile = (sh) => {
       grassWind(sh);
@@ -625,7 +797,7 @@ export function buildWorld(scene, tier, kit = null) {
          totalEmissiveRadiance += diffuseColor.rgb * (vGrassH * vGrassH * 0.22);`,
       );
     };
-    mat.customProgramCacheKey = () => 'grass-tuft-2';
+    mat.customProgramCacheKey = () => (tier.ultra ? 'grass-tuft-u1' : 'grass-tuft-2');
     const count = tier.grass;
     const grass = new THREE.InstancedMesh(geo, mat, count);
     const m = new THREE.Object3D();
@@ -696,6 +868,7 @@ export function buildWorld(scene, tier, kit = null) {
   {
     const trunkParts = [];
     const leafParts = [];
+    const crownBlobs = []; // Ultra: de cada mata de la copa sale una nube de hojitas sueltas
     const greens = ['#3d5a33', '#4b6b3b', '#56733f', '#35502f'];
     const blossoms = ['#e7a7bd', '#f0bfcf', '#d98fac'];
     // Jacarandás en flor: copas lila.
@@ -715,7 +888,21 @@ export function buildWorld(scene, tier, kit = null) {
       if (colliders.circles.some((c) => Math.hypot(c.x - x, c.z - z) < 4)) continue;
       const blossom = r() < 0.32;
       const h = 2.3 + r() * 1.9;
-      const trunk = new THREE.CylinderGeometry(0.13, 0.34, h, 8);
+      const trunk = new THREE.CylinderGeometry(0.13, 0.34, h, tier.ultra ? 16 : 8, tier.ultra ? 9 : 1);
+      if (tier.ultra) {
+        // Corteza: surcos verticales que se retuercen con la altura, más gruesos en la base y con nudos.
+        const tp = trunk.attributes.position;
+        const ph = r() * 6.28;
+        for (let i = 0; i < tp.count; i++) {
+          const px = tp.getX(i);
+          const pz = tp.getZ(i);
+          const a = Math.atan2(pz, px);
+          const yy = tp.getY(i) + h / 2;
+          const ridge = 1 + 0.085 * Math.sin(a * 9 + yy * 1.3 + ph) + 0.04 * Math.sin(a * 17 - yy * 2.6 + ph * 2) + 0.05 * Math.exp(-yy * 1.6);
+          tp.setXYZ(i, px * ridge, tp.getY(i), pz * ridge);
+        }
+        trunk.computeVertexNormals();
+      }
       trunk.translate(x, h / 2, z);
       trunkParts.push(trunk);
       // Raíces visibles en la base del tronco.
@@ -738,22 +925,32 @@ export function buildWorld(scene, tier, kit = null) {
       const blobsN = 6 + Math.floor(r() * 4);
       for (let k = 0; k < blobsN; k++) {
         const s = 0.95 + r() * 0.95;
-        const g = lumpy(s, 1, r, 0.15);
+        let g = lumpy(s, tier.ultra ? 2 : 1, r, 0.15);
+        if (tier.ultra) {
+          // Copa redondeada: normales suaves (sin las facetas planas de Alta).
+          g.deleteAttribute('normal');
+          g = mergeVertices(g);
+          g.computeVertexNormals();
+          g = g.toNonIndexed();
+        }
         g.scale(1.12, 0.82 + r() * 0.22, 1.12);
         g.translate(x + (r() - 0.5) * 2.1, h + 0.25 + r() * 1.45, z + (r() - 0.5) * 2.1);
         const pal = blossom ? (placed % 2 ? jacaranda : blossoms) : greens;
-        leafParts.push(paint(g, pal[Math.floor(r() * pal.length)]));
+        const col = pal[Math.floor(r() * pal.length)];
+        leafParts.push(paint(g, col));
+        if (tier.ultra) crownBlobs.push({ col, blob: g });
       }
       colliders.circles.push({ x, z, r: 0.5, ground: true });
       addBlob(x, z, 4.2);
       placed++;
     }
-    const trunks = new THREE.Mesh(mergeGeometries(trunkParts.map((g) => g.toNonIndexed())), new THREE.MeshLambertMaterial({ color: '#38251a', emissive: '#120a06', flatShading: true }));
+    const trunks = new THREE.Mesh(mergeGeometries(trunkParts.map((g) => g.toNonIndexed())), new THREE.MeshLambertMaterial({ color: '#38251a', emissive: '#120a06', flatShading: !tier.ultra }));
     groundRoot.add(trunks);
-    const leafMat = withWind(new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true }), 'leaves',
+    const leafMat = withWind(new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: !tier.ultra }), 'leaves',
       `float k = max(0.0, position.y - 1.8);
        float sway = sin(uTime * 1.05 + position.x * 0.28 + position.z * 0.18);
        float flutter = sin(uTime * 2.8 + position.x * 1.4 - position.z * 1.2) * 0.015;
+       ${tier.ultra ? 'sway += windGust(position.xz, uTime) * 1.6; flutter *= 1.0 + windGust(position.xz, uTime) * 2.0;' : ''}
        transformed.x += (sway * 0.048 + flutter) * k;
        transformed.z += cos(uTime * 0.85 + position.z * 0.24) * 0.036 * k;
        transformed.y += sin(uTime * 1.9 + position.x * 0.6) * 0.012 * k;`);
@@ -771,9 +968,10 @@ export function buildWorld(scene, tier, kit = null) {
                          + diffuseColor.rgb * warmUnder * 0.22
                          + vec3(0.28, 0.14, 0.05) * warmUnder * 0.24;`);
     };
-    leafMat.customProgramCacheKey = () => 'leaves-silueta-2';
+    leafMat.customProgramCacheKey = () => (tier.ultra ? 'leaves-silueta-u1' : 'leaves-silueta-2');
     const leaves = new THREE.Mesh(mergeGeometries(leafParts), leafMat);
     groundRoot.add(leaves);
+    if (tier.ultra && crownBlobs.length) groundRoot.add(buildLeafCards(crownBlobs, r));
   }
 
   // Setos abiertos con senderos hacia el valle infinito (permiten salir a caminar sin límite en todas direcciones).

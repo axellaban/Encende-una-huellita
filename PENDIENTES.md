@@ -191,6 +191,9 @@ compu, modo demo y sin WebGL pasaron antes del ascensor, y SE también con el as
 - **Cantero central de la plazoleta en HD (9/12/2026), hecho** (`planter`, ~3.500 triángulos: zócalo con 16 tableros + moldura).
 - **Vigas y mástil de la pérgola en HD (9/12/2026), hecho** (~900 triángulos por viga, ~1.200 el mástil).
 - **Atriles de pie en HD (9/12/2026), hecho** (patas ~700 y marco + maceta ~1.100 triángulos; son 3).
+- **Naturaleza en Ultra (9/12/2026), hecho**: viento compartido, pasto de 6 filas, árboles con corteza y hojitas, río con estrellas y
+  cáusticas, aire con polen y pétalos (`AGENTS.md` → "Naturaleza en Ultra"). Falta: lo mismo para los árboles del valle abierto,
+  el estanque y los discos de agua del camino; medir FPS en placas reales (hojitas ~30 mil tarjetas, pasto ~20 triángulos por mata).
 - Siguiente: resto de los modelos con el mismo kit (fuente de los pisos altos, muro exterior, mesa baja, macetas de las esquinas).
 - Ojo con el recorrido (`scripts/recorrido.mjs`): no cubre Ultra; correrlo con `huellita.quality=ultra`.
 

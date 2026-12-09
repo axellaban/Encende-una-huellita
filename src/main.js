@@ -29,6 +29,7 @@ import { createHeaven, FLOORS } from './scene/heaven.js';
 import { createCharacter } from './scene/character.js';
 import { createOfferFx } from './scene/gifts3d.js';
 import { createSparkles } from './scene/sparkles.js';
+import { createAir } from './scene/air.js';
 import { createMist } from './scene/mist.js';
 import { FURS, PATTERNS, COATS, EARS, TAILS, EYES, SIZES, SNOUTS, PERSONALITIES } from '../server/looks.js';
 import { arrival, viaRef, myRef, shareUrl, uploadOgCard, drawOgCard, drawKeepsake, OG_VERSION } from './share.js';
@@ -198,6 +199,7 @@ let controls;
 let lanterns;
 let offerFx; // los gestos de la ofrenda en 3D (llamita, flor, regalito, corazones)
 let sparkles; // brillitos que caen en el aire
+let air; // Ultra: polen, pétalos y hojitas que lleva el viento (scene/air.js)
 let sunShadows = null; // la luz del sol con sombras (pisos del cielo, calidad alta)
 const sunDir = new THREE.Vector3();
 let cozy;
@@ -559,6 +561,7 @@ async function buildScene() {
   lanterns = createLanterns(scene, tier);
   offerFx = createOfferFx(scene);
   if (!reduced) sparkles = createSparkles(scene, tier, renderer.getPixelRatio());
+  if (!reduced && ultra) air = createAir(scene, renderer.getPixelRatio());
   cozy = createCozy(scene, tier, world.colliders, world.ground, ultra?.kit ?? null);
   await breathe();
   avatars = createAvatars(scene);
@@ -766,6 +769,7 @@ async function buildScene() {
       if (kickT < 0) { kickT = 0.28; offerFx.kick(P.pos); }
     }
     sparkles?.update(camera.position);
+    air?.update(camera.position);
     // El murmullo del río sube al acercarte (en los pisos de arriba no hay río).
     riverT -= dt;
     if (riverT < 0) {

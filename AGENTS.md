@@ -159,6 +159,14 @@ Node 22. Sin dependencias de servidor (sólo `three` y `vite`).
     mástil central siguen siendo cajas). Las vitrinas del salón (`kit.vitrine`: cuerpo, zócalo, cornisa, divisores y estantes) y los sillones (`kit.sofa`:
     tela + almohadones con `split`, se estira en x al ancho de cada uno). Los ascensores (`kit.lift_front`: tableros tallados + cornisa; `lift_brass`: marco de la puerta, indicador,
     placas y pasamanos; `lift_door`: la hoja; `lift_cabin`: tableros y molduras de adentro; `createElevator(..., kit)`).
+    **Naturaleza en Ultra** (sin Blender, todo en `tier.ultra`, Alta queda igual): (a) el **campo de viento** `windGust(p, t)`
+    (`WIND_GLSL` en `world.js`, dirección `WIND_DIR`; la copia en `air.js` tiene que ser idéntica): frentes de ráfaga que
+    cruzan el jardín; lo leen el pasto (hojas de 6 filas, `makeBladeHD`), las copas y las tarjetas de hojas; `withWind`
+    sólo lo agrega si el GLSL lo nombra. (b) Árboles: troncos de 16 lados con corteza (surcos que se retuercen), copas de
+    detalle 2 con normales suaves y `buildLeafCards` (64 hojitas con recorte alrededor de cada mata, un `InstancedMesh`,
+    textura `leafCardTexture`). (c) Agua del río (`river.js`, `defines.ULTRA`): capa extra de arruguitas, estrellas que se
+    reflejan y titilan, cáusticas en el fondo cerca de las orillas. (d) `scene/air.js` (`createAir`, sólo si `ultra`):
+    polen dorado y ~150 pétalos/hojitas que giran y suben en las ráfagas, alrededor de la cámara, todo en la GPU.
     **`applySurfaces` tiene que copiar `emissiveMap`** al pasar de Lambert a Standard: sin eso el emisivo blanco de
     las maderas se volvía un brillo parejo y las paredes salían lavadas (bug del 9/12, ya corregido). También los pilares del arco de entrada (`kit.gate_pillar`: una malla con dos materiales, fuste pintado y
     piedra; `split` en la cabecera de `models.bin` marca dónde cambia, y `boxUV` en `ultra.js` le da UV). El kit llega por `buildHall(..., kit)` y `createCozy(..., kit)` → `buildRiver({ kit })`. Los materiales de esas piezas son **copias** con `vertexColors` (`withAO` en
