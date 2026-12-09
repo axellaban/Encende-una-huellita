@@ -197,6 +197,7 @@ compu, modo demo y sin WebGL pasaron antes del ascensor, y SE también con el as
 - **Muro del salón, fuente, mesa baja y macetas en HD (9/12/2026), hecho** (cornisa, zócalo/barandas, listones y plinto exteriores; fuente ~3.900 triángulos).
 - `scripts/recorrido.mjs` ya cubre Ultra: `... recorrido.mjs http://localhost:8787 ultra` (lento: tiempos x4; no va en la lista por defecto).
 - Macetas del altar y de las entradas de pasillo con `kit.pot` escalada; discos de agua del camino con arruguitas y destellos (Ultra).
+- **Velas, flores, fuente con reflejos, personajes, espíritus y obituario en Ultra (10/12/2026), hecho** (`AGENTS.md` → "Velas, flores, fuente, personajes y espíritus en Ultra"). Falta mirarlo en una placa real; el recorrido Ultra en swiftshader (<1 fps) falla por tiempos en pasos de interacción (regalito, editar, caminar 0,7 m...), no por errores de JS.
 - Siguiente: lo que se vaya viendo en una placa real (FPS) y hojitas en las copas del valle abierto.
 - Ojo con el recorrido (`scripts/recorrido.mjs`): no cubre Ultra; correrlo con `huellita.quality=ultra`.
 

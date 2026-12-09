@@ -82,22 +82,31 @@ function serapeTexture(hue, outfit = 0) {
   return t;
 }
 
+// Ultra: siluetas más suaves (más segmentos) y materiales físicos: con el cielo horneado de Ultra la piel,
+// el sarape y los zapatos reciben reflejos y luz ambiente de verdad. Hay que prenderlo antes del primer personaje.
+let ultraChars = false;
+export function setUltraCharacters(v) { ultraChars = !!v; }
+const M = (p) => (ultraChars
+  ? new THREE.MeshStandardMaterial({ roughness: 0.74, metalness: 0, envMapIntensity: 0.85, ...p })
+  : new THREE.MeshLambertMaterial(p));
+const SEG = (n) => (ultraChars ? Math.round(n * 1.9) : n);
+
 const shared = {};
 function sharedGeo() {
   if (shared.leg) return shared;
-  shared.leg = new THREE.CapsuleGeometry(0.065, 0.26, 4, 8).translate(0, -0.18, 0);
-  shared.shoe = new THREE.SphereGeometry(0.075, 10, 8).scale(1, 0.55, 1.5).translate(0, -0.36, 0.035);
-  shared.torso = new THREE.CylinderGeometry(0.19, 0.27, 0.48, 16, 1);
-  shared.arm = new THREE.CapsuleGeometry(0.052, 0.26, 4, 8).translate(0, -0.17, 0);
-  shared.hand = new THREE.SphereGeometry(0.058, 10, 8).translate(0, -0.35, 0);
-  shared.head = new THREE.SphereGeometry(0.235, 24, 18);
-  shared.face = new THREE.SphereGeometry(0.237, 24, 16, Math.PI / 2 - 1.15, 2.3, 0.62, 1.42);
+  shared.leg = new THREE.CapsuleGeometry(0.065, 0.26, SEG(4), SEG(8)).translate(0, -0.18, 0);
+  shared.shoe = new THREE.SphereGeometry(0.075, SEG(10), SEG(8)).scale(1, 0.55, 1.5).translate(0, -0.36, 0.035);
+  shared.torso = new THREE.CylinderGeometry(0.19, 0.27, 0.48, SEG(16), 1);
+  shared.arm = new THREE.CapsuleGeometry(0.052, 0.26, SEG(4), SEG(8)).translate(0, -0.17, 0);
+  shared.hand = new THREE.SphereGeometry(0.058, SEG(10), SEG(8)).translate(0, -0.35, 0);
+  shared.head = new THREE.SphereGeometry(0.235, SEG(24), SEG(18));
+  shared.face = new THREE.SphereGeometry(0.237, SEG(24), SEG(16), Math.PI / 2 - 1.15, 2.3, 0.62, 1.42);
   shared.neck = new THREE.CylinderGeometry(0.07, 0.08, 0.08, 10);
   // Pelo: todo menos la cara pintada (atrás, arriba y una línea en la frente).
-  shared.hairBack = new THREE.SphereGeometry(0.246, 24, 16, Math.PI / 2 + 1.12, Math.PI * 2 - 2.24, 0, 2.15);
-  shared.hairTop = new THREE.SphereGeometry(0.246, 24, 8, Math.PI / 2 - 1.2, 2.4, 0, 0.66);
-  shared.brim = new THREE.CylinderGeometry(0.4, 0.4, 0.025, 28);
-  shared.crown = new THREE.CylinderGeometry(0.15, 0.19, 0.2, 18);
+  shared.hairBack = new THREE.SphereGeometry(0.246, SEG(24), SEG(16), Math.PI / 2 + 1.12, Math.PI * 2 - 2.24, 0, 2.15);
+  shared.hairTop = new THREE.SphereGeometry(0.246, SEG(24), SEG(8), Math.PI / 2 - 1.2, 2.4, 0, 0.66);
+  shared.brim = new THREE.CylinderGeometry(0.4, 0.4, 0.025, SEG(28));
+  shared.crown = new THREE.CylinderGeometry(0.15, 0.19, 0.2, SEG(18));
   shared.band = new THREE.CylinderGeometry(0.192, 0.192, 0.04, 18);
   shared.flower = marigoldGeometry(0.06, '#ff9a1f');
   shared.lantern = new THREE.CylinderGeometry(0.06, 0.05, 0.13, 8);
@@ -130,8 +139,8 @@ export function createCharacter({ hue = 30, hat = null, light = false } = {}) {
   const rawHue = Math.max(0, Math.round(hue));
   const baseHue = ((rawHue % 360) + 360) % 360;
   const outfit = rawHue >= 360 ? Math.floor(rawHue / 360) % 4 : (Math.round(baseHue / 7) % 3 === 0 ? 1 : 0);
-  const skin = new THREE.MeshLambertMaterial({ color: '#fbf1e2', emissive: '#4a3434', emissiveIntensity: 0.55 });
-  const clothes = new THREE.MeshLambertMaterial({ map: serapeTexture(baseHue, outfit), emissive: new THREE.Color().setHSL(baseHue / 360, 0.5, 0.14) });
+  const skin = M({ color: '#fbf1e2', emissive: '#4a3434', emissiveIntensity: 0.55 });
+  const clothes = M({ map: serapeTexture(baseHue, outfit), emissive: new THREE.Color().setHSL(baseHue / 360, 0.5, 0.14) });
   // Luz de borde cálida sobre el sarape para que el personaje tenga relieve de noche.
   clothes.onBeforeCompile = (sh) => {
     sh.fragmentShader = sh.fragmentShader.replace(
@@ -141,9 +150,9 @@ export function createCharacter({ hue = 30, hat = null, light = false } = {}) {
        totalEmissiveRadiance += vec3(0.42, 0.26, 0.12) * rimC;`,
     );
   };
-  clothes.customProgramCacheKey = () => 'char-clothes-rim-1';
-  const pants = new THREE.MeshLambertMaterial({ color: new THREE.Color().setHSL(((baseHue + 200) % 360) / 360, 0.25, 0.22), emissive: '#140c18' });
-  const shoeMat = new THREE.MeshLambertMaterial({ color: '#5a3522', emissive: '#1a0d08' });
+  clothes.customProgramCacheKey = () => (ultraChars ? 'char-clothes-rim-u1' : 'char-clothes-rim-1');
+  const pants = M({ color: new THREE.Color().setHSL(((baseHue + 200) % 360) / 360, 0.25, 0.22), emissive: '#140c18' });
+  const shoeMat = M({ color: '#5a3522', emissive: '#1a0d08' });
   const g = new THREE.Group();
   const body = new THREE.Group(); // todo lo que se mueve con el paso
   g.add(body);
@@ -179,15 +188,15 @@ export function createCharacter({ hue = 30, hat = null, light = false } = {}) {
   head.position.y = 0.72;
   torso.add(head);
   head.add(new THREE.Mesh(G.head, skin));
-  const face = new THREE.Mesh(G.face, new THREE.MeshLambertMaterial({ map: calaveraTexture(baseHue), emissive: '#3a2a2a', emissiveIntensity: 0.6, transparent: false }));
+  const face = new THREE.Mesh(G.face, M({ map: calaveraTexture(baseHue), emissive: '#3a2a2a', emissiveIntensity: 0.6, transparent: false }));
   head.add(face);
-  const hairMat = new THREE.MeshLambertMaterial({ color: ['#2a1a14', '#3b2418', '#1c1418', '#5a3a22'][Math.round(baseHue) % 4], emissive: '#0e0806' });
+  const hairMat = M({ color: ['#2a1a14', '#3b2418', '#1c1418', '#5a3a22'][Math.round(baseHue) % 4], emissive: '#0e0806' });
   head.add(new THREE.Mesh(G.hairBack, hairMat), new THREE.Mesh(G.hairTop, hairMat));
   const useHat = hat ?? Math.round(baseHue) % 2 === 1;
   // El peinado viaja escondido en el color (baseHue % 8: el bit 0 es el sombrero, los bits 1-2 el
   // peinado), así los demás te ven igual sin tocar el servidor.
   const hairStyle = Math.floor((Math.round(baseHue) % 8) / 2);
-  const ribbon = new THREE.MeshLambertMaterial({ color: new THREE.Color().setHSL(((baseHue + 150) % 360) / 360, 0.75, 0.55), emissive: '#2a0a1a' });
+  const ribbon = M({ color: new THREE.Color().setHSL(((baseHue + 150) % 360) / 360, 0.75, 0.55), emissive: '#2a0a1a' });
   if (hairStyle === 1) {
     // Trenzas que caen detrás de los hombros, con moñitos.
     for (const sd of [-1, 1]) {
@@ -220,8 +229,8 @@ export function createCharacter({ hue = 30, hat = null, light = false } = {}) {
     head.add(tie);
   }
   if (useHat) {
-    const hatMat = new THREE.MeshLambertMaterial({ color: '#2a1d2e', emissive: '#120a14' });
-    const bandMat = new THREE.MeshLambertMaterial({ color: new THREE.Color().setHSL(((baseHue + 150) % 360) / 360, 0.75, 0.5), emissive: '#3a0a1a' });
+    const hatMat = M({ color: '#2a1d2e', emissive: '#120a14' });
+    const bandMat = M({ color: new THREE.Color().setHSL(((baseHue + 150) % 360) / 360, 0.75, 0.5), emissive: '#3a0a1a' });
     const brim = new THREE.Mesh(G.brim, hatMat);
     brim.position.y = 0.17;
     const crown = new THREE.Mesh(G.crown, hatMat);
@@ -259,7 +268,7 @@ export function createCharacter({ hue = 30, hat = null, light = false } = {}) {
     lanternLight = l;
   }
   // Ojos que parpadean: párpados del color de la cara pintada, encima de los ojos del dibujo.
-  const lidMat = new THREE.MeshLambertMaterial({ color: '#fbf3e6', emissive: '#4a3a34', emissiveIntensity: 0.5 });
+  const lidMat = M({ color: '#fbf3e6', emissive: '#4a3a34', emissiveIntensity: 0.5 });
   const lids = [-1, 1].map((sd) => {
     const l = new THREE.Mesh(G.lid, lidMat);
     l.position.set(sd * 0.079, 0.08, 0.214);
@@ -298,16 +307,16 @@ export function createCharacter({ hue = 30, hat = null, light = false } = {}) {
   }
   // Flecos del sarape y detalles según la ropa elegida (rebozo, cuello tejido o chaleco).
   if (outfit !== 3) {
-    const fringe = new THREE.Mesh(G.fringe, new THREE.MeshLambertMaterial({ color: '#fbefd9', emissive: '#3a2a20' }));
+    const fringe = new THREE.Mesh(G.fringe, M({ color: '#fbefd9', emissive: '#3a2a20' }));
     fringe.position.y = 0.0;
     torso.add(fringe);
   }
   if (outfit === 1) {
-    const reb = new THREE.Mesh(G.rebozo, new THREE.MeshLambertMaterial({ color: new THREE.Color().setHSL(((baseHue + 160) % 360) / 360, 0.55, 0.42), emissive: '#1a0d14' }));
+    const reb = new THREE.Mesh(G.rebozo, M({ color: new THREE.Color().setHSL(((baseHue + 160) % 360) / 360, 0.55, 0.42), emissive: '#1a0d14' }));
     reb.position.set(0, 0.45, -0.02);
     torso.add(reb);
   } else if (outfit === 2) {
-    const collar = new THREE.Mesh(G.rebozo, new THREE.MeshLambertMaterial({ color: '#fbefd9', emissive: '#3a2a20' }));
+    const collar = new THREE.Mesh(G.rebozo, M({ color: '#fbefd9', emissive: '#3a2a20' }));
     collar.scale.set(0.88, 0.85, 0.88);
     collar.position.set(0, 0.46, 0.0);
     torso.add(collar);

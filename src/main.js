@@ -25,8 +25,9 @@ import { createCozy, JAR_POS } from './scene/cozy.js';
 import { createAvatars } from './scene/avatars.js';
 import { createElevator } from './scene/elevator.js';
 import { createSpirits, MEADOW } from './scene/spirits.js';
+import { setUltraPets } from './scene/petRig.js';
 import { createHeaven, FLOORS } from './scene/heaven.js';
-import { createCharacter } from './scene/character.js';
+import { createCharacter, setUltraCharacters } from './scene/character.js';
 import { createOfferFx } from './scene/gifts3d.js';
 import { createSparkles } from './scene/sparkles.js';
 import { createAir } from './scene/air.js';
@@ -42,7 +43,7 @@ const ARRIVAL = arrival();
 import { createGame } from './game.js';
 import { GIFTS, SAYINGS, EMOTES, STAGES, stageOf } from '../server/glow.js';
 import { BACKGROUNDS } from '../server/plans.js';
-import { papelPicadoTexture, backgroundThumb, PICADO_COLORS } from './scene/muertos.js';
+import { papelPicadoTexture, backgroundThumb, PICADO_COLORS, setUltraFlowers } from './scene/muertos.js';
 import { GUIDE_STEPS, ART, renderGuide } from './guide.js';
 
 // Tira de papel picado para paneles y entrada: banderitas pastel con caritas de calavera.
@@ -544,7 +545,12 @@ async function buildScene() {
     try {
       const mod = await import('./ultra/ultra.js');
       const loaded = await mod.loadPack();
-      if (loaded) ultra = { mod, ...loaded };
+      if (loaded) {
+        ultra = { mod, ...loaded };
+        setUltraFlowers(true);
+        setUltraCharacters(true);
+        setUltraPets(true);
+      }
     } catch { /* sin paquete: queda como "Alta" */ }
   }
   setupRenderer();

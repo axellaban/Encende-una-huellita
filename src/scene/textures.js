@@ -550,6 +550,45 @@ export function glowTexture() {
 }
 
 let flameTex;
+let flameTexHD;
+// Ultra: llama en capas (halo anaranjado, cuerpo amarillo, centro casi blanco y la base azulada), más fina arriba.
+export function flameTextureHD() {
+  if (flameTexHD) return flameTexHD;
+  const [c, g] = canvas(96, 192);
+  const body = (grad, w) => {
+    g.fillStyle = grad;
+    g.beginPath();
+    g.moveTo(48, 6);
+    g.bezierCurveTo(48 + w * 0.5, 50, 48 + w, 100, 48 + w * 0.8, 150);
+    g.bezierCurveTo(48 + w * 0.5, 184, 48 - w * 0.5, 184, 48 - w * 0.8, 150);
+    g.bezierCurveTo(48 - w, 100, 48 - w * 0.5, 50, 48, 6);
+    g.fill();
+  };
+  let grad = g.createRadialGradient(48, 130, 2, 48, 120, 80);
+  grad.addColorStop(0, 'rgba(255,200,110,0.55)');
+  grad.addColorStop(1, 'rgba(255,90,20,0)');
+  body(grad, 40);
+  grad = g.createLinearGradient(0, 8, 0, 175);
+  grad.addColorStop(0, 'rgba(255,160,50,0)');
+  grad.addColorStop(0.3, 'rgba(255,170,60,0.85)');
+  grad.addColorStop(0.7, 'rgba(255,214,110,0.98)');
+  grad.addColorStop(1, 'rgba(255,190,90,0.9)');
+  body(grad, 26);
+  grad = g.createLinearGradient(0, 60, 0, 175);
+  grad.addColorStop(0, 'rgba(255,255,230,0)');
+  grad.addColorStop(0.5, 'rgba(255,252,225,0.95)');
+  grad.addColorStop(1, 'rgba(255,240,200,0.6)');
+  body(grad, 13);
+  grad = g.createRadialGradient(48, 172, 1, 48, 168, 20);
+  grad.addColorStop(0, 'rgba(110,150,255,0.9)');
+  grad.addColorStop(1, 'rgba(70,110,255,0)');
+  g.fillStyle = grad;
+  g.beginPath();
+  g.ellipse(48, 168, 17, 15, 0, 0, Math.PI * 2);
+  g.fill();
+  flameTexHD = toTexture(c, { release: true });
+  return flameTexHD;
+}
 export function flameTexture() {
   if (flameTex) return flameTex;
   const [c, g] = canvas(64, 128);

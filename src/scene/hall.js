@@ -6,7 +6,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { HALL_CENTER, ROOM_R, ROOM_WALL_H, CORRIDOR, CORRIDOR_DEG, ROOM_ARCS, LIFT_ARCS, corridorFrame, rand, uTime } from './world.js';
-import { portraitTexture, photoTexture, vacantCellTexture, labelTexture, twoSided, flameTexture, glowTexture, woodTexture, lightConeTexture, emojiTexture, lanternTexture } from './textures.js';
+import { portraitTexture, photoTexture, vacantCellTexture, labelTexture, twoSided, flameTexture, flameTextureHD, glowTexture, woodTexture, lightConeTexture, emojiTexture, lanternTexture } from './textures.js';
 import { stageOf } from '../../server/glow.js';
 import { giftMesh, idleGift } from './gifts3d.js';
 import { CORRIDOR_NAMES } from '../floors.js';
@@ -93,14 +93,17 @@ function setStage(fx, stage, eternal = false) {
 // Veladoras de vidrio de colores (como las de las ofrendas), con la cera y la llamita adentro.
 const VELA_COLS = ['#d6246e', '#f7951f', '#7b2cbf', '#14b3b0', '#e63946', '#ffc61a'];
 let velaKit = null;
+let velaGlassHD = null; // Ultra: vaso acanalado horneado (kit.candle_glass)
 function velaParts() {
   if (velaKit) return velaKit;
-  const glass = new THREE.CylinderGeometry(0.036, 0.032, 1, 16, 1, true).translate(0, 0.5, 0);
+  const glass = velaGlassHD ?? new THREE.CylinderGeometry(0.036, 0.032, 1, 16, 1, true).translate(0, 0.5, 0);
   const bottom = new THREE.CylinderGeometry(0.032, 0.032, 0.008, 16).translate(0, 0.004, 0);
   const wax = new THREE.CylinderGeometry(0.031, 0.031, 1, 16).translate(0, 0.5, 0);
   const rim = new THREE.TorusGeometry(0.036, 0.004, 6, 20).rotateX(Math.PI / 2);
   const band = new THREE.CylinderGeometry(0.0365, 0.0345, 1, 16, 1, true).translate(0, 0.5, 0);
-  const mats = VELA_COLS.map((c) => new THREE.MeshLambertMaterial({ color: c, emissive: c, emissiveIntensity: 0.85, transparent: true, opacity: 0.82, side: THREE.DoubleSide, depthWrite: false }));
+  const mats = VELA_COLS.map((c) => (velaGlassHD
+    ? new THREE.MeshStandardMaterial({ color: c, emissive: c, emissiveIntensity: 0.8, roughness: 0.12, metalness: 0.05, envMapIntensity: 1.6, transparent: true, opacity: 0.8, side: THREE.DoubleSide, depthWrite: false })
+    : new THREE.MeshLambertMaterial({ color: c, emissive: c, emissiveIntensity: 0.85, transparent: true, opacity: 0.82, side: THREE.DoubleSide, depthWrite: false })));
   const glowCols = VELA_COLS.map((c) => new THREE.Color(c).lerp(new THREE.Color('#ffd9a0'), 0.55));
   const waxMat = new THREE.MeshLambertMaterial({ color: '#fff3e0', emissive: '#ffb36b', emissiveIntensity: 0.8 });
   const goldMat = new THREE.MeshLambertMaterial({ color: '#e0b04a', emissive: '#6b4300', emissiveIntensity: 0.6 });
@@ -124,7 +127,7 @@ function makeCandle(_waxMat, h, flames, bloom) {
   const band = new THREE.Mesh(K.band, K.bandMat);
   band.scale.y = h * 0.3;
   band.position.y = h * 0.3;
-  const flame = new THREE.Sprite(new THREE.SpriteMaterial({ map: flameTexture(), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, color: new THREE.Color(1.9, 1.5, 1.1) }));
+  const flame = new THREE.Sprite(new THREE.SpriteMaterial({ map: velaGlassHD ? flameTextureHD() : flameTexture(), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, color: velaGlassHD ? new THREE.Color(2.1, 1.7, 1.2) : new THREE.Color(1.9, 1.5, 1.1) }));
   flame.scale.set(0.05, 0.1, 1);
   flame.position.y = h * 0.82 + 0.045;
   const glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTexture(), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: bloom ? 0.32 : 0.5, color: K.glowCols[ci] }));
@@ -520,7 +523,66 @@ const potHDMat = (kind) => (potHDCache[kind] ??= kind === 'cream'
 
 // `kit` (nivel Ultra, sólo escritorio): piezas horneadas en Blender con la oclusión en el color de los vértices
 // (blender/bake_models.py → src/ultra/ultra.js). Sin kit todo queda como siempre.
+// Ultra: el agua de la fuente de los pisos altos. Ondas que salen de cada velita flotante, el reflejo de sus llamas
+// (rayo de la cámara al punto espejado de la llama) y un cielo suave que se ve de refilón; cáusticas en el fondo.
+function fountainWaterUltra(U) {
+  return new THREE.ShaderMaterial({
+    uniforms: { uT: U.uT, uC: U.uC },
+    transparent: true,
+    depthWrite: false,
+    vertexShader: `varying vec3 vW; varying vec2 vL;
+      void main(){ vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz; vL = position.xz; gl_Position = projectionMatrix * viewMatrix * w; }`,
+    fragmentShader: `uniform float uT; uniform vec3 uC[7]; varying vec3 vW; varying vec2 vL;
+      float h(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+      float n2(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+        return mix(mix(h(i), h(i + vec2(1, 0)), f.x), mix(h(i + vec2(0, 1)), h(i + vec2(1, 1)), f.x), f.y); }
+      void main(){
+        float rad = length(vL) / 1.95;
+        vec2 q = vW.xz * 2.6 + vec2(0.6, 0.4) * uT * 0.16;
+        float e = 0.05;
+        float f0 = n2(q), fx = n2(q + vec2(e, 0.0)), fy = n2(q + vec2(0.0, e));
+        vec2 grad = vec2(fx - f0, fy - f0) / e * 0.035;
+        vec3 V = normalize(cameraPosition - vW);
+        vec3 glow = vec3(0.0);
+        float lvl = 0.34;
+        for (int i = 0; i < 7; i++) {
+          vec3 c = uC[i];
+          vec2 d = vW.xz - c.xz;
+          float dist = length(d);
+          // Ondas que se abren desde la vela.
+          float ph = dist * 14.0 - uT * 1.8 + float(i) * 1.7;
+          grad += normalize(d + 1e-4) * sin(ph) * 0.05 * exp(-dist * 2.6);
+          // Reflejo: el punto espejado de la llama, visto desde la cámara.
+          vec3 m = vec3(c.x, 2.0 * lvl - c.y, c.z);
+          vec3 rd = normalize(vW - cameraPosition);
+          vec3 cm = m - cameraPosition;
+          float t0 = dot(cm, rd);
+          float miss = length(cm - rd * t0);
+          float shim = 0.75 + 0.25 * sin(uT * 7.0 + float(i) * 2.0 + dist * 20.0);
+          glow += vec3(1.0, 0.62, 0.22) * (exp(-miss * miss * 90.0) * 1.8 + exp(-miss * miss * 8.0) * 0.13) * shim;
+          glow += vec3(1.0, 0.7, 0.35) * exp(-dist * 3.2) * 0.05;
+        }
+        vec3 N = normalize(vec3(-grad.x, 1.0, -grad.y));
+        vec3 R = reflect(-V, N);
+        float fres = 0.05 + 0.95 * pow(clamp(1.0 - dot(N, V), 0.0, 1.0), 4.0);
+        float y = clamp(R.y, 0.0, 1.0);
+        vec3 sky = mix(vec3(0.95, 0.62, 0.45), vec3(0.34, 0.5, 0.86), smoothstep(0.0, 0.55, y));
+        sky = mix(sky, vec3(0.14, 0.2, 0.5), smoothstep(0.5, 1.0, y));
+        vec3 body = mix(vec3(0.07, 0.3, 0.38), vec3(0.03, 0.14, 0.26), smoothstep(0.0, 1.0, rad));
+        float ca = pow(1.0 - abs(n2(vW.xz * 4.0 + uT * 0.3) - n2(vW.xz * 5.3 - uT * 0.26)), 8.0);
+        body += vec3(0.12, 0.42, 0.42) * ca * (1.0 - rad * 0.5);
+        body += vec3(0.18, 0.1, 0.03) * smoothstep(0.82, 1.0, rad);
+        vec3 col = mix(body, sky, clamp(fres, 0.0, 1.0) * 0.8) + glow;
+        float a = clamp(0.9 + dot(glow, vec3(0.33)), 0.0, 1.0) * smoothstep(1.0, 0.95, rad);
+        if (a < 0.01) discard;
+        gl_FragColor = vec4(col, a);
+      }`,
+  });
+}
+
 export function buildHall(scene, colliders, tier, kit = null) {
+  // Las veladoras comparten piezas entre todas: se rearman si cambia el nivel (Ultra trae el vaso acanalado).
+  if ((kit?.candle_glass ?? null) !== velaGlassHD) { velaGlassHD = kit?.candle_glass ?? null; velaKit = null; }
   const r = rand(11);
   // Copia de un material para usarlo con una pieza del kit (no se prende vertexColors en el compartido).
   const withAO = (m) => { const c = m.clone(); c.vertexColors = true; return c; };
@@ -1757,6 +1819,7 @@ export function buildHall(scene, colliders, tier, kit = null) {
   const fountainCol = { x: EASEL_POS.x, z: EASEL_POS.z, r: -100 };
   colliders.circles.push(fountainCol);
   const floaters = [];
+  const fountainWater = { uT: { value: 0 }, uC: { value: Array.from({ length: 7 }, () => new THREE.Vector3(0, -9, 0)) } };
   // En el piso 99 ("El cielo de las huellitas"): un arco dorado con una huellita de luz y estrellas que giran sobre la fuente.
   const crown99 = new THREE.Group();
   crown99.visible = false;
@@ -1766,7 +1829,7 @@ export function buildHall(scene, colliders, tier, kit = null) {
     rim.position.y = 0.42;
     const wallB = new THREE.Mesh(new THREE.CylinderGeometry(2.0, 2.05, 0.42, 48, 1, true), new THREE.MeshLambertMaterial({ map: talavera, side: THREE.DoubleSide }));
     wallB.position.y = 0.21;
-    const water = new THREE.Mesh(new THREE.CircleGeometry(1.95, 48).rotateX(-Math.PI / 2), new THREE.MeshLambertMaterial({ color: '#1b4d6b', emissive: '#0f3a5a', emissiveIntensity: 0.8, transparent: true, opacity: 0.92 }));
+    const water = new THREE.Mesh(new THREE.CircleGeometry(1.95, 64).rotateX(-Math.PI / 2), kit ? fountainWaterUltra(fountainWater) : new THREE.MeshLambertMaterial({ color: '#1b4d6b', emissive: '#0f3a5a', emissiveIntensity: 0.8, transparent: true, opacity: 0.92 }));
     water.position.y = 0.34;
     if (kit?.fountain) {
       // Ultra: la pared con zócalo, labio redondeado y tableros viene horneada (talavera con UV cilíndrico).
@@ -2514,6 +2577,11 @@ export function buildHall(scene, colliders, tier, kit = null) {
       animators.forEach((fn) => fn(t));
       if (fountain.visible) {
         for (const f of floaters) { const a = f.a + t * f.s; f.c.position.x = Math.cos(a) * f.d; f.c.position.z = Math.sin(a) * f.d; f.c.position.y = 0.35 + Math.sin(t * 1.3 + f.a) * 0.01; }
+        if (kit) {
+          // Ultra: el agua refleja las llamitas de las velas flotantes y les dibuja ondas alrededor (posiciones en el mundo).
+          fountainWater.uT.value = t;
+          for (let i = 0; i < floaters.length && i < 7; i++) fountainWater.uC.value[i].set(fountain.position.x + floaters[i].c.position.x, floaters[i].c.position.y + 0.24, fountain.position.z + floaters[i].c.position.z);
+        }
         if (crown99.visible && crown99.userData.paw) {
           crown99.userData.paw.rotation.y = Math.sin(t * 0.7) * 0.35;
           crown99.userData.paw.position.y = 1.95 + Math.sin(t * 1.4) * 0.08;

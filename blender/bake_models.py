@@ -828,7 +828,25 @@ def build_plinth():
     return m
 
 
+def build_candle_glass():
+    """Vaso acanalado de la veladora (hall.js, `velaParts`): tubo de altura 1 (la app lo estira a la del vaso), radio de 0,036
+    arriba a 0,032 abajo, con 14 canaladuras verticales. Abierto arriba y abajo; se ve de los dos lados."""
+    nu, ribs = 56, 14
+    ang = np.linspace(0, 2 * math.pi, nu, endpoint=False)
+    rows = []
+    for y, r0 in ((0.0, 0.032), (1.0, 0.036)):
+        rr = r0 * (1 + 0.055 * np.cos(ang * ribs)) * (1 + 0.0 * y)
+        rows.append(np.stack([np.cos(ang) * rr, np.full(nu, y), np.sin(ang) * rr], -1))
+    P = np.stack(rows, 0)
+    q = []
+    for k in range(nu):
+        k2 = (k + 1) % nu
+        q.append([k, k2, nu + k2, nu + k])
+    return Mesh().add(P.reshape(-1, 3), quads_to_tris(q))
+
+
 PIECES = {
+    'candle_glass': build_candle_glass,
     'batten': build_batten,
     'plinth': build_plinth,
     'pot': build_pot,

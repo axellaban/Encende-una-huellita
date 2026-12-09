@@ -167,6 +167,18 @@ Node 22. Sin dependencias de servidor (sólo `three` y `vite`).
     textura `leafCardTexture`). (c) Agua del río (`river.js`, `defines.ULTRA`): capa extra de arruguitas, estrellas que se
     reflejan y titilan, cáusticas en el fondo cerca de las orillas. (c2) El estanque (`pondUltraMaterial` en `world.js`: olitas empujadas por el viento, cielo y estrellas reflejados, gotas con anillos, cáusticas) y el valle abierto (pasto con `windGust`, copas con normales suaves que se mecen con la ráfaga). (d) `scene/air.js` (`createAir`, sólo si `ultra`):
     polen dorado y ~150 pétalos/hojitas que giran y suben en las ráfagas, alrededor de la cámara, todo en la GPU.
+    **Velas, flores, fuente, personajes y espíritus en Ultra** (10/12/2026, sin Blender salvo el vasito): (a) `kit.candle_glass`
+    (vasito acanalado de 14 estrías, `build_candle_glass()`): `velaParts()` en `hall.js` lo usa con un Standard transparente
+    **sin** `vertexColors` (la oclusión horneada lo oscurecía) y una llama `flameTextureHD` en capas (halo, cuerpo, núcleo blanco, base
+    azulada); `buildHall` reinicia `velaKit` si cambia el kit. (b) Cempasúchil: `setUltraFlowers(true)` (desde `main.js`, **antes** de
+    `buildWorld`) hace que `marigoldGeometry` arme 5 vueltas de pétalos curvos con normales suaves y color que va del rojizo del centro al dorado
+    del borde, y `marigoldMaterial` suma terciopelo (borde y trasluz cálido; clave `marigold-velvet-u1`). (c) Fuente de los pisos altos:
+    `fountainWaterUltra` (`hall.js`): ondas que salen de cada velita flotante, **reflejo de las llamas** (rayo de la cámara al punto espejado de
+    cada llama; las posiciones van por el uniform `uC`, se actualizan sólo con la fuente visible), cielo de refilón y cáusticas.
+    (d) Personajes: `setUltraCharacters(true)` en `character.js` (silueta con ~1,9x segmentos y materiales Standard con reflejos; el sarape
+    conserva su luz de borde). (e) Espíritus: `setUltraPets(true)` en `petRig.js` (Standard + pelaje con dos escalas de hebras y brillo a contraluz).
+    (f) Obituario (`styles.css`, al final): viñeta cálida, nombre dorado, años con filetes, barra y flechas de vidrio con borde dorado, vela encendida
+    que respira y motas de luz que suben (sólo con mouse: se apagan en celular y con `prefers-reduced-motion`).
     **`applySurfaces` tiene que copiar `emissiveMap`** al pasar de Lambert a Standard: sin eso el emisivo blanco de
     las maderas se volvía un brillo parejo y las paredes salían lavadas (bug del 9/12, ya corregido). También los pilares del arco de entrada (`kit.gate_pillar`: una malla con dos materiales, fuste pintado y
     piedra; `split` en la cabecera de `models.bin` marca dónde cambia, y `boxUV` en `ultra.js` le da UV). El kit llega por `buildHall(..., kit)` y `createCozy(..., kit)` → `buildRiver({ kit })`. Los materiales de esas piezas son **copias** con `vertexColors` (`withAO` en

@@ -275,7 +275,79 @@ const MARIGOLD_LAYERS = [
   [9, 0.66, 0.98, 0.09, 0.08],
   [6, 0.46, 1.35, 0.03, 0.22],
 ];
+// Ultra: seis vueltas de pétalos con la punta dentada y colores que van del rojizo del centro al dorado del borde.
+let ultraFlowers = false;
+export function setUltraFlowers(v) { ultraFlowers = !!v; }
+const MARIGOLD_LAYERS_HD = [
+  [14, 0.92, 0.18, 0.2, -0.22],
+  [12, 0.82, 0.5, 0.15, -0.1],
+  [10, 0.7, 0.85, 0.1, 0.02],
+  [8, 0.56, 1.2, 0.06, 0.14],
+  [5, 0.38, 1.45, 0.02, 0.26],
+];
+function marigoldGeometryHD(r, color, rnd) {
+  const pos = [];
+  const col = [];
+  const base = new THREE.Color(color);
+  const push = (p, k) => {
+    pos.push(p[0], p[1], p[2]);
+    // El centro se enrojece y se oscurece; el borde se aclara y se calienta.
+    const warm = Math.min(1, k * k);
+    col.push(base.r * k, base.g * k * (0.72 + 0.28 * warm), base.b * k * (0.45 + 0.55 * warm));
+  };
+  for (const [n, len, elev, b0, y0] of MARIGOLD_LAYERS_HD) {
+    const off = rnd() * Math.PI * 2;
+    for (let i = 0; i < n; i++) {
+      const a = off + (i / n) * Math.PI * 2 + (rnd() - 0.5) * 0.3;
+      const e = elev + (rnd() - 0.5) * 0.3;
+      const L = r * len * (0.85 + rnd() * 0.3);
+      const w = L * 0.74;
+      const ca = Math.cos(a);
+      const sa = Math.sin(a);
+      const dx = ca * Math.cos(e);
+      const dy = Math.sin(e);
+      const dz = sa * Math.cos(e);
+      const ox = ca * r * b0;
+      const oy = r * y0;
+      const oz = sa * r * b0;
+      const P = (t, s, curl = 0) => [ox + dx * L * t - sa * w * s, oy + dy * L * t - curl * r, oz + dz * L * t + ca * w * s];
+      const j = 0.92 + rnd() * 0.16;
+      const bl = P(0, -0.16);
+      const br = P(0, 0.16);
+      const ml = P(0.55, -0.55, -0.03);
+      const mr = P(0.55, 0.55, -0.03);
+      const tl = P(0.97, -0.26 + (rnd() - 0.5) * 0.12, 0.07);
+      const tr = P(0.97, 0.26 + (rnd() - 0.5) * 0.12, 0.07);
+      const kb = 0.34 * j;
+      const km = 0.86 * j;
+      const kt = 1.14 * j;
+      push(bl, kb); push(br, kb); push(mr, km);
+      push(bl, kb); push(mr, km); push(ml, km);
+      push(ml, km); push(mr, km); push(tr, kt);
+      push(ml, km); push(tr, kt); push(tl, kt);
+    }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  g.computeVertexNormals();
+  // Normales suaves: la de la cara mezclada con la que sale del centro de la flor (si no, cada pétalo es un plano duro).
+  const nn = g.attributes.normal;
+  const pp = g.attributes.position;
+  const v = new THREE.Vector3();
+  const f = new THREE.Vector3();
+  for (let i = 0; i < nn.count; i++) {
+    v.set(pp.getX(i), pp.getY(i) + r * 0.25, pp.getZ(i)).normalize();
+    f.set(nn.getX(i), nn.getY(i), nn.getZ(i));
+    if (f.dot(v) < 0) f.negate();
+    f.multiplyScalar(0.55).addScaledVector(v, 0.45).normalize();
+    nn.setXYZ(i, f.x, f.y, f.z);
+  }
+  return g;
+}
+
 export function marigoldGeometry(r = 0.1, color = PALETTE.cempasuchil, rnd = Math.random) {
+  if (ultraFlowers) return marigoldGeometryHD(r, color, rnd);
   const pos = [];
   const col = [];
   const base = new THREE.Color(color);
@@ -322,7 +394,21 @@ export function marigoldGeometry(r = 0.1, color = PALETTE.cempasuchil, rnd = Mat
 }
 
 export function marigoldMaterial() {
-  const mat = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true, side: THREE.DoubleSide, emissive: '#752d00', emissiveIntensity: 0.62 });
+  const mat = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: !ultraFlowers, side: THREE.DoubleSide, emissive: '#752d00', emissiveIntensity: ultraFlowers ? 0.5 : 0.62 });
+  if (ultraFlowers) {
+    // Terciopelo: de cerca, la luz que pasa por los pétalos por detrás se ve cálida y el borde brilla.
+    mat.onBeforeCompile = (sh) => {
+      sh.fragmentShader = sh.fragmentShader.replace(
+        '#include <emissivemap_fragment>',
+        `#include <emissivemap_fragment>
+         float rimM = 1.0 - clamp(abs(dot(normalize(normal), normalize(vViewPosition))), 0.0, 1.0);
+         float back = gl_FrontFacing ? 0.0 : 1.0;
+         totalEmissiveRadiance += diffuseColor.rgb * (rimM * rimM * 0.55 + back * 0.22) + vec3(0.32, 0.12, 0.0) * back * diffuseColor.r;`,
+      );
+    };
+    mat.customProgramCacheKey = () => 'marigold-velvet-u1';
+    return mat;
+  }
   mat.onBeforeCompile = (sh) => {
     sh.fragmentShader = sh.fragmentShader.replace(
       '#include <emissivemap_fragment>',

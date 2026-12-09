@@ -65,8 +65,15 @@ const clamp01 = (x) => Math.max(0, Math.min(1, x));
 const lerp = (a, b, k) => a + (b - a) * k;
 const TAU = Math.PI * 2;
 
+// Ultra: material físico (reflejos suaves del cielo horneado) y un pelaje con dos escalas de hebras y brillo a contraluz.
+let ultraPets = false;
+export function setUltraPets(v) { ultraPets = !!v; }
+
 function spiritMaterial(rim) {
-  const mat = new THREE.MeshLambertMaterial({ vertexColors: true });
+  const mat = ultraPets
+    ? new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.7, metalness: 0, envMapIntensity: 0.9 })
+    : new THREE.MeshLambertMaterial({ vertexColors: true });
+  const furHD = ultraPets ? '1.0' : '0.0';
   const u = { uRim: { value: new THREE.Color(rim) }, uPulse: { value: 0 }, uInner: { value: 0.26 }, uTime };
   mat.userData.u = u;
   mat.onBeforeCompile = (sh) => {
@@ -86,12 +93,17 @@ function spiritMaterial(rim) {
        // Brillo aterciopelado de pelaje con luz cálida desde arriba y destellitos estelares que viajan por el cuerpo.
        float sheen = pow(max(0.0, N.y), 2.4) * 0.24;
        float furStrand = sin(vSpiritPos.x * 130.0 + vSpiritPos.y * 90.0) * cos(vSpiritPos.z * 120.0) * 0.045;
+       if (${furHD} > 0.5) {
+         // Segunda escala de hebras (más finas, cruzadas) y un brillo cálido en los filos, como pelo a contraluz.
+         furStrand += sin(vSpiritPos.x * 310.0 - vSpiritPos.z * 170.0) * cos(vSpiritPos.y * 260.0 + vSpiritPos.x * 90.0) * 0.03;
+         furStrand += pow(1.0 - ndv, 3.0) * (0.5 + 0.5 * N.y) * 0.18;
+       }
        float starMote = smoothstep(0.84, 0.99, sin(vSpiritPos.x * 26.0 + uTime * 2.1) * cos(vSpiritPos.y * 28.0 - uTime * 1.7) * sin(vSpiritPos.z * 24.0 + uTime * 1.5));
        totalEmissiveRadiance += diffuseColor.rgb * (uInner + vGlow + sheen + furStrand)
          + uRim * (fres * (0.92 + uPulse) + rimHalo * 0.45 + starMote * 0.42);`,
     );
   };
-  mat.customProgramCacheKey = () => 'spirit-pet-3';
+  mat.customProgramCacheKey = () => (ultraPets ? 'spirit-pet-u1' : 'spirit-pet-3');
   return mat;
 }
 
