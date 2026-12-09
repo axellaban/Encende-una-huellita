@@ -30,7 +30,7 @@ function loadImage(url) {
 // La oclusión va como color de vértice: los materiales que la usan necesitan `vertexColors: true` (y se clonan,
 // nunca se prende en uno compartido: sin atributo de color sale negro).
 // `grain: 'x'`: la veta (las rayas verticales del canvas) corre a lo largo de x, como en una tabla de banco.
-const UV_BOX = new Map([['gate_pillar', {}], ['lift_front', {}], ['lift_door', {}], ['bench', { grain: 'x' }], ['hall_post', {}], ['hall_beam', {}], ['hall_pole', {}]]);
+const UV_BOX = new Map([['gate_pillar', {}], ['lift_front', {}], ['lift_door', {}], ['bench', { grain: 'x' }], ['hall_post', {}], ['hall_beam', {}], ['hall_pole', {}], ['easel_legs', {}]]);
 
 function boxUV(g, k, grain) {
   const p = g.attributes.position;

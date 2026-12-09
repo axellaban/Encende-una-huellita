@@ -1618,6 +1618,11 @@ export function buildHall(scene, colliders, tier, kit = null) {
     }
 
     // Atriles de madera de pie con cuadritos ("Luz de hoy") y macetita blanca al lado (como en la tercera imagen).
+    // Nivel Ultra: patas, marco dorado con arquito y maceta horneados (los clones llevan la oclusión en el color de los vértices).
+    const easelHD = kit?.easel_legs && kit?.easel_gold ? {
+      wood: Object.assign(easelWoodMat.clone(), { vertexColors: true }),
+      gold: [goldMat, potWhiteMat].map((m) => Object.assign(m.clone(), { vertexColors: true })),
+    } : null;
     const makeStandingEasel = (x, z, rotY) => {
       const eg = new THREE.Group();
       eg.position.set(x, 0.16, z);
@@ -1629,7 +1634,8 @@ export function buildHall(scene, colliders, tier, kit = null) {
         box(0.06, 1.75, 0.06, 0, 0.84, -0.36).rotateX(0.24),
         box(1.18, 0.07, 0.12, 0, 0.72, 0.1),
       ]);
-      eg.add(new THREE.Mesh(legs, easelWoodMat));
+      if (!easelHD) eg.add(new THREE.Mesh(legs, easelWoodMat));
+      else eg.add(new THREE.Mesh(kit.easel_legs, easelHD.wood));
       // Marco dorado con arquito ornamental arriba.
       const fw = 1.08;
       const fh = 1.34;
@@ -1666,7 +1672,9 @@ export function buildHall(scene, colliders, tier, kit = null) {
       // Maceta blanca con planta verde al pie del atril.
       const pot = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.15, 0.34, 16), potWhiteMat);
       pot.position.set(-0.78, 0.17, -0.08);
-      eg.add(frame, topOrn, cardBg, headerLbl, photo, nameLbl, pot);
+      if (easelHD) eg.add(new THREE.Mesh(kit.easel_gold, easelHD.gold));
+      else eg.add(frame, topOrn, pot);
+      eg.add(cardBg, headerLbl, photo, nameLbl);
       for (let i = 0; i < 6; i++) {
         const a = (i / 6) * Math.PI * 2;
         const leaf = new THREE.Mesh(new THREE.SphereGeometry(0.11, 8, 6).scale(0.55, 2.2, 0.25), plantGreenMat);

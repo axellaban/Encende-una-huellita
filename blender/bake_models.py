@@ -731,7 +731,40 @@ def build_hall_pole():
     return lathe(prof, sides=16)
 
 
+def rot_x(m, ang):
+    c, s_ = math.cos(ang), math.sin(ang)
+    return m.transformed(lambda v: np.stack([v[:, 0], v[:, 1] * c - v[:, 2] * s_, v[:, 1] * s_ + v[:, 2] * c], 1))
+
+
+def build_easel_legs():
+    """Patas y travesaño del atril de pie (hall.js, `makeStandingEasel`), en el sistema del atril (y=0 es el piso del atril)."""
+    m = Mesh()
+    for x in (-0.42, 0.42):
+        m.extend(rot_x(at(rbox(0.06, 1.85, 0.06, 0.012, step=0.7), x, 0.9, 0.02), -0.08))
+    m.extend(rot_x(at(rbox(0.06, 1.75, 0.06, 0.012, step=0.7), 0, 0.84, -0.36), 0.24))
+    m.extend(at(rbox(1.18, 0.07, 0.12, 0.014, step=0.6), 0, 0.72, 0.1))
+    m.extend(at(rbox(1.2, 0.03, 0.05, 0.01, step=0.6), 0, 0.775, 0.17))
+    return m
+
+
+def build_easel_gold():
+    """Marco dorado del atril (moldura + fondo + arquito de arriba, ya inclinado -0,06) y, tras el `split`, la maceta blanca."""
+    fw, fh, dp = 1.08, 1.34, 0.055
+    m = Mesh()
+    fr = moulded_frame(fw, fh, 0.055, dp, -dp / 2, corner=0.02, segs=3)
+    fr.extend(at(rbox(fw - 0.06, fh - 0.06, dp * 0.4, 0.006, step=0.7), 0, 0, -dp * 0.3))
+    m.extend(at(rot_x(fr, -0.06), 0, 1.42, 0.08))
+    arc = [(0.14 * math.cos(a), 0.14 * math.sin(a), 0.0) for a in np.linspace(0, math.pi, 14)]
+    m.extend(at(rot_x(tube(arc, 0.028, sides=8, closed=False), -0.06), 0, 2.1, 0.04))
+    m.split = len(m.f)
+    pot = [(0, 0), (0.15, 0), (0.155, 0.02), (0.185, 0.28), (0.2, 0.3), (0.215, 0.305), (0.215, 0.345), (0.19, 0.345), (0.19, 0.32), (0, 0.32)]
+    m.extend(at(lathe(pot, sides=24), -0.78, 0, -0.08))
+    return m
+
+
 PIECES = {
+    'easel_legs': build_easel_legs,
+    'easel_gold': build_easel_gold,
     'hall_beam': build_hall_beam,
     'hall_pole': build_hall_pole,
     'planter': build_planter,
