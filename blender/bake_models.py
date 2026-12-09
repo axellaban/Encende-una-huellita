@@ -871,7 +871,16 @@ def build_char_hand():
     return m
 
 
+def build_char_torso():
+    """Torso del personaje (character.js, `G.torso`): sarape que se ensancha en el dobladillo y redondea en los hombros. Eje en el
+    origen y alto de -0,24 a 0,245 (el cilindro original: 0,19 arriba, 0,27 abajo, 0,48 de alto). La app le calcula el UV."""
+    prof = [(0.0, -0.24), (0.27, -0.24), (0.272, -0.226), (0.262, -0.19), (0.238, -0.1), (0.218, 0.0), (0.207, 0.1), (0.2, 0.16), (0.193, 0.205),
+            (0.17, 0.236), (0.1, 0.246), (0.0, 0.246)]
+    return lathe(prof, sides=32)
+
+
 PIECES = {
+    'char_torso': build_char_torso,
     'char_leg': build_char_leg,
     'char_shoe': build_char_shoe,
     'char_hand': build_char_hand,

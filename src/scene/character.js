@@ -86,7 +86,30 @@ function serapeTexture(hue, outfit = 0) {
 // el sarape y los zapatos reciben reflejos y luz ambiente de verdad. Hay que prenderlo antes del primer personaje.
 let ultraChars = false;
 let charKit = null; // piezas horneadas en Blender (pierna, zapato, manito) con la oclusión en el color de los vértices
-export function setUltraCharacters(v, kit = null) { ultraChars = !!v; charKit = v && kit?.char_leg && kit?.char_shoe && kit?.char_hand ? kit : null; }
+let torsoHD = null;
+export function setUltraCharacters(v, kit = null) {
+  ultraChars = !!v;
+  charKit = v && kit?.char_leg && kit?.char_shoe && kit?.char_hand ? kit : null;
+  torsoHD = null;
+  if (charKit && kit.char_torso) {
+    // El sarape se pinta como en el cilindro de antes: u = ángulo desde el frente (+z), v = altura. Sin índice, para
+    // arreglar a mano el triángulo que cruza la costura (si no, la textura se estira en una tira).
+    const g = kit.char_torso.toNonIndexed();
+    const p = g.attributes.position;
+    const uv = new Float32Array(p.count * 2);
+    for (let i = 0; i < p.count; i++) {
+      const a = Math.atan2(p.getX(i), p.getZ(i)) / (Math.PI * 2);
+      uv[i * 2] = a < 0 ? a + 1 : a;
+      uv[i * 2 + 1] = (p.getY(i) + 0.24) / 0.48;
+    }
+    for (let t = 0; t < p.count; t += 3) {
+      const us = [uv[t * 2], uv[(t + 1) * 2], uv[(t + 2) * 2]];
+      if (Math.max(...us) - Math.min(...us) > 0.5) for (let k = 0; k < 3; k++) if (us[k] < 0.25) uv[(t + k) * 2] += 1;
+    }
+    g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+    torsoHD = g;
+  }
+}
 const M = (p) => (ultraChars
   ? new THREE.MeshStandardMaterial({ roughness: 0.74, metalness: 0, envMapIntensity: 0.6, ...p })
   : new THREE.MeshLambertMaterial(p));
@@ -176,7 +199,14 @@ export function createCharacter({ hue = 30, hat = null, light = false } = {}) {
   const torso = new THREE.Group();
   torso.position.y = 0.0;
   hips.add(torso);
-  const tor = new THREE.Mesh(G.torso, clothes);
+  let torsoMat = clothes;
+  if (torsoHD) {
+    torsoMat = clothes.clone();
+    torsoMat.onBeforeCompile = clothes.onBeforeCompile;
+    torsoMat.customProgramCacheKey = () => 'char-clothes-rim-u2';
+    torsoMat.vertexColors = true;
+  }
+  const tor = new THREE.Mesh(torsoHD || G.torso, torsoMat);
   tor.position.y = 0.23;
   torso.add(tor);
   const arms = [-1, 1].map((sd) => {
