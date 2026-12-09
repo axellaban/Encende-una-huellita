@@ -165,7 +165,7 @@ Node 22. Sin dependencias de servidor (sólo `three` y `vite`).
     sólo lo agrega si el GLSL lo nombra. (b) Árboles: troncos de 16 lados con corteza (surcos que se retuercen), copas de
     detalle 2 con normales suaves y `buildLeafCards` (64 hojitas con recorte alrededor de cada mata, un `InstancedMesh`,
     textura `leafCardTexture`). (c) Agua del río (`river.js`, `defines.ULTRA`): capa extra de arruguitas, estrellas que se
-    reflejan y titilan, cáusticas en el fondo cerca de las orillas. (d) `scene/air.js` (`createAir`, sólo si `ultra`):
+    reflejan y titilan, cáusticas en el fondo cerca de las orillas. (c2) El estanque (`pondUltraMaterial` en `world.js`: olitas empujadas por el viento, cielo y estrellas reflejados, gotas con anillos, cáusticas) y el valle abierto (pasto con `windGust`, copas con normales suaves que se mecen con la ráfaga). (d) `scene/air.js` (`createAir`, sólo si `ultra`):
     polen dorado y ~150 pétalos/hojitas que giran y suben en las ráfagas, alrededor de la cámara, todo en la GPU.
     **`applySurfaces` tiene que copiar `emissiveMap`** al pasar de Lambert a Standard: sin eso el emisivo blanco de
     las maderas se volvía un brillo parejo y las paredes salían lavadas (bug del 9/12, ya corregido). También los pilares del arco de entrada (`kit.gate_pillar`: una malla con dos materiales, fuste pintado y

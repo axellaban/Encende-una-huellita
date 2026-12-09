@@ -177,6 +177,61 @@ function withWind(material, key, glsl) {
   return material;
 }
 
+// Ultra: el agua del estanque con olitas que el viento empuja, el cielo y las estrellas reflejados, la luna que
+// tiembla y gotas que dibujan anillos (como las del río, pero quieta).
+function pondUltraMaterial() {
+  return new THREE.ShaderMaterial({
+    uniforms: { uTime },
+    transparent: true,
+    depthWrite: false,
+    vertexShader: `varying vec3 vW; varying vec2 vL;
+      void main(){ vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz; vL = position.xz; gl_Position = projectionMatrix * viewMatrix * w; }`,
+    fragmentShader: `uniform float uTime; varying vec3 vW; varying vec2 vL;
+      float h(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+      float n2(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+        return mix(mix(h(i), h(i + vec2(1, 0)), f.x), mix(h(i + vec2(0, 1)), h(i + vec2(1, 1)), f.x), f.y); }
+      void main(){
+        float rad = length(vL) / ${POND.r.toFixed(2)};
+        vec2 q = vW.xz * 1.6 + vec2(0.82, 0.57) * uTime * 0.18;
+        float e = 0.05;
+        float f0 = n2(q), fx = n2(q + vec2(e, 0.0)), fy = n2(q + vec2(0.0, e));
+        vec2 q2 = vW.xz * 4.5 - vec2(0.82, 0.57) * uTime * 0.35;
+        float g0 = n2(q2), gx = n2(q2 + vec2(e, 0.0)), gy = n2(q2 + vec2(0.0, e));
+        vec2 grad = vec2(fx - f0, fy - f0) / e * 0.05 + vec2(gx - g0, gy - g0) / e * 0.018;
+        // Gotas: cada pocos segundos, un anillo que se abre desde un punto.
+        for (int i = 0; i < 3; i++) {
+          float fi = float(i);
+          float period = 3.4 + fi * 1.3;
+          float t = fract(uTime / period + fi * 0.37);
+          float id = floor(uTime / period + fi * 0.37);
+          vec2 c = (vec2(h(vec2(id, fi)), h(vec2(fi, id + 3.0))) - 0.5) * ${(POND.r * 1.3).toFixed(2)};
+          vec2 d = vW.xz - (vec2(${POND.x.toFixed(2)}, ${POND.z.toFixed(2)}) + c);
+          float dist = length(d);
+          float ring = exp(-pow((dist - t * 1.1) * 9.0, 2.0)) * (1.0 - t);
+          grad += normalize(d + 1e-4) * ring * 0.18;
+        }
+        vec3 N = normalize(vec3(-grad.x, 1.0, -grad.y));
+        vec3 V = normalize(cameraPosition - vW);
+        vec3 R = reflect(-V, N);
+        float fres = 0.04 + 0.96 * pow(clamp(1.0 - dot(N, V), 0.0, 1.0), 5.0);
+        float y = clamp(R.y, 0.0, 1.0);
+        vec3 sky = mix(vec3(0.22, 0.06, 0.16), vec3(0.06, 0.025, 0.11), smoothstep(0.0, 0.2, y));
+        sky = mix(sky, vec3(0.008, 0.01, 0.03), smoothstep(0.2, 0.75, y));
+        vec2 sp = R.xz / max(R.y, 0.06) * 30.0;
+        float sh = h(floor(sp));
+        float st = step(0.975, sh) * (1.0 - smoothstep(0.0, 0.32, length(fract(sp) - 0.5)));
+        sky += vec3(0.75, 0.82, 1.2) * st * (0.55 + 0.45 * sin(uTime * (1.5 + sh * 3.0) + sh * 50.0)) * smoothstep(0.02, 0.2, R.y) * 1.5;
+        float km = max(dot(R, normalize(vec3(-150.0, 150.0, -300.0) - vW)), 0.0);
+        sky += vec3(0.85, 0.88, 1.0) * (pow(km, 600.0) * 4.0 + pow(km, 50.0) * 0.12);
+        vec3 body = mix(vec3(0.01, 0.04, 0.05), vec3(0.004, 0.014, 0.03), smoothstep(0.1, 0.9, rad));
+        body += vec3(0.04, 0.12, 0.14) * pow(1.0 - abs(n2(vW.xz * 2.2 + uTime * 0.3) - n2(vW.xz * 2.9 - uTime * 0.25)), 9.0) * (1.0 - rad * 0.6);
+        vec3 c = mix(body, sky, clamp(fres, 0.0, 1.0));
+        gl_FragColor = vec4(c, 0.95 * smoothstep(1.0, 0.94, rad) + 0.0);
+        if (gl_FragColor.a < 0.01) discard;
+      }`,
+  });
+}
+
 // Ultra: la copa deja de ser sólo matas lisas; alrededor de cada una se reparten hojitas (tarjetas con recorte) que
 // forman el borde irregular y se agitan con las ráfagas. `blobs`: [{ blob: geometría de la mata ya en su lugar, col }].
 function leafCardTexture() {
@@ -1340,7 +1395,7 @@ export function buildWorld(scene, tier, kit = null) {
     // Estanque: agua oscura que brilla con la luna, borde de piedras, nenúfares y juncos.
     stones.push(...stoneRing(POND.x, POND.z, POND.r + 0.1, 30, 0.16));
     groundRoot.add(new THREE.Mesh(mergeGeometries(stones), stoneMat));
-    const pondWater = new THREE.Mesh(new THREE.CircleGeometry(POND.r, 40).rotateX(-Math.PI / 2), new THREE.MeshPhongMaterial({ color: '#0b1a2c', emissive: '#050b16', specular: '#9fb4ff', shininess: 90, transparent: true, opacity: 0.94 }));
+    const pondWater = new THREE.Mesh(new THREE.CircleGeometry(POND.r, tier.ultra ? 64 : 40).rotateX(-Math.PI / 2), tier.ultra ? pondUltraMaterial() : new THREE.MeshPhongMaterial({ color: '#0b1a2c', emissive: '#050b16', specular: '#9fb4ff', shininess: 90, transparent: true, opacity: 0.94 }));
     pondWater.position.set(POND.x, 0.04, POND.z);
     groundRoot.add(pondWater);
     const pads = new THREE.Group();
@@ -1400,9 +1455,15 @@ export function buildWorld(scene, tier, kit = null) {
     const openTrunks = new THREE.InstancedMesh(trunkUnitGeo, new THREE.MeshLambertMaterial({ color: '#38251a', emissive: '#120a06', flatShading: true }), MAX_TREES);
     openTrunks.frustumCulled = false;
 
-    const crownUnitGeo = lumpy(1.35, 1, rand(99), 0.15);
-    const crownMat = withWind(new THREE.MeshLambertMaterial({ flatShading: true }), 'open-leaves',
+    let crownUnitGeo = lumpy(1.35, tier.ultra ? 2 : 1, rand(99), 0.15);
+    if (tier.ultra) {
+      crownUnitGeo.deleteAttribute('normal');
+      crownUnitGeo = mergeVertices(crownUnitGeo);
+      crownUnitGeo.computeVertexNormals();
+    }
+    const crownMat = withWind(new THREE.MeshLambertMaterial({ flatShading: !tier.ultra }), 'open-leaves',
       `float k = max(0.0, position.y + 1.0);
+       ${tier.ultra ? 'vec3 ipc = instanceMatrix[3].xyz; k *= 0.7 + windGust(ipc.xz, uTime) * 1.8;' : ''}
        transformed.x += sin(uTime * 1.1 + position.x * 0.4 + position.z * 0.3) * 0.045 * k;
        transformed.z += cos(uTime * 0.9 + position.z * 0.35) * 0.035 * k;`);
     const cw = crownMat.onBeforeCompile;
@@ -1414,7 +1475,7 @@ export function buildWorld(scene, tier, kit = null) {
         float warmU = clamp(-Nl.y, 0.0, 1.0);
         totalEmissiveRadiance += vec3(0.14, 0.42, 0.92) * rimK * rimK * 0.65 + diffuseColor.rgb * warmU * 0.24;`);
     };
-    crownMat.customProgramCacheKey = () => 'open-leaves-1';
+    crownMat.customProgramCacheKey = () => (tier.ultra ? 'open-leaves-u1' : 'open-leaves-1');
     const openCrowns = new THREE.InstancedMesh(crownUnitGeo, crownMat, MAX_CROWNS);
     openCrowns.frustumCulled = false;
 
@@ -1440,8 +1501,14 @@ export function buildWorld(scene, tier, kit = null) {
     };
     const openGrass = new THREE.InstancedMesh(
       mergeGeometries([bladeG(0.052, 1, 0, 0.08, 0), bladeG(0.044, 0.85, -0.05, 0.1, 1.1), bladeG(0.044, 0.88, 0.05, -0.1, -1.0)]),
-      withWind(new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide }), 'open-grass',
-        `vec3 ip = instanceMatrix[3].xyz;
+      withWind(new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide }), tier.ultra ? 'open-grass-u' : 'open-grass',
+        tier.ultra
+          ? `vec3 ip = instanceMatrix[3].xyz;
+         float h = clamp(position.y, 0.0, 1.2);
+         float G = windGust(ip.xz, uTime);
+         float bend = (0.12 + G * 1.05 + sin(uTime * 3.1 + ip.x * 1.1 - ip.z * 0.85) * 0.07 * (0.3 + G)) * h * h;
+         transformed.x += bend * 0.26 * 0.82; transformed.z += bend * 0.26 * 0.57;`
+          : `vec3 ip = instanceMatrix[3].xyz;
          float h = clamp(position.y, 0.0, 1.2);
          float bend = (sin(uTime * 1.45 + ip.x * 0.26 + ip.z * 0.19) * 0.6 + 0.3) * h * h;
          transformed.x += bend * 0.22; transformed.z += bend * 0.11;`),
