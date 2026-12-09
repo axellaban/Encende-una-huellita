@@ -181,7 +181,8 @@ compu, modo demo y sin WebGL pasaron antes del ascensor, y SE también con el as
   marco de Luca horneados en Blender con oclusión por vértice (`blender/bake_models.py` → `models.bin`, 1,5 MB;
   `AGENTS.md` → "Nivel Ultra"). Sin medir FPS: el marco de Luca (~12k triángulos) y el mantel (~27k) son los más
   pesados; si hace falta, bajarles la densidad en `bake_models.py`. Cada nicho ocupado suma ~450 triángulos.
-- Siguiente (no pedido todavía): puente, ascensor y el resto de los modelos con el mismo kit.
+- **Puente del Arcoíris en HD (9/12/2026), hecho** (`bridge_wood` ~15k triángulos, `bridge_stone`).
+- Siguiente: ascensor, arco de entrada (pilares) y el resto de los modelos con el mismo kit.
 - Ojo con el recorrido (`scripts/recorrido.mjs`): no cubre Ultra; correrlo con `huellita.quality=ultra`.
 
 **Pedidos nuevos del dueño (24/11), sin empezar — hacer primero:**

@@ -559,7 +559,7 @@ async function buildScene() {
   lanterns = createLanterns(scene, tier);
   offerFx = createOfferFx(scene);
   if (!reduced) sparkles = createSparkles(scene, tier, renderer.getPixelRatio());
-  cozy = createCozy(scene, tier, world.colliders, world.ground);
+  cozy = createCozy(scene, tier, world.colliders, world.ground, ultra?.kit ?? null);
   await breathe();
   avatars = createAvatars(scene);
   elevator = createElevator(scene, world.colliders, Math.random);

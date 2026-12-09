@@ -20,7 +20,7 @@ python -m venv .venv && .venv/bin/pip install -r blender/requirements.txt   # bp
 |---|---|
 | `bake_surfaces.py` | Arma con geometría real (tablas, adoquines y azulejos con bisel, repetidos alrededor para que encastren) madera, madera pintada, piso del salón, piedra, talavera y suelo. Renderiza desde arriba color, rugosidad, altura y oclusión ambiental, y de la altura saca las normales. |
 | `bake_env.py` | Cielo de crepúsculo violeta con resplandor de cempasúchil, como HDR equirectangular. Lo usan los reflejos del oro y el brillo de los materiales. |
-| `bake_models.py` | Arma con numpy los marcos (nicho, cuadrito de vitrina, retrato de Luca con rosetones), el mantel de los tres escalones y el cordón dorado, hornea la oclusión ambiental en los vértices con Cycles y escribe `models.bin`. Las medidas calzan con `hall.js` (`PW`/`PH`, `steps`, `fBorder`). |
+| `bake_models.py` | Arma con numpy los marcos (nicho, cuadrito de vitrina, retrato de Luca con rosetones), el mantel de los tres escalones, el cordón dorado y el Puente del Arcoíris (tablas, vigas, postes, pasamanos y bases), hornea la oclusión ambiental en los vértices con Cycles y escribe `models.bin`. Las medidas calzan con `hall.js` (`PW`/`PH`, `steps`, `fBorder`). |
 | `common.py` | Ayudas de escena, nodos y numpy. |
 
 Salida en `public/ultra/`: `<clave>.n.webp` (normales), `<clave>.orm.webp` (R oclusión, G rugosidad, B metal),

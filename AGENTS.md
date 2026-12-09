@@ -151,7 +151,9 @@ Node 22. Sin dependencias de servidor (sólo `three` y `vite`).
     geometrías con la oclusión en `color`, y `buildHall(scene, colliders, tier, kit)` las usa: marco de los nichos
     (`kit.niche`), cuadritos de las vitrinas (`kit.cell`), mantel de los tres escalones de la ofrenda con cordón
     dorado (`kit.altar_cloth`/`altar_trim`; los papeles picados siguen aparte) y el marco de Luca con rosetones y
-    corona (`kit.featured`). Los materiales de esas piezas son **copias** con `vertexColors` (`withAO` en
+    corona (`kit.featured`) y el Puente del Arcoíris (`kit.bridge_wood`: tablas con huecos, vigas, postes y dos
+    pasamanos; `kit.bridge_stone`: las bases; `river.js` los usa en vez de las cajas; las flores, faroles y choques
+    siguen en JS). El kit llega por `buildHall(..., kit)` y `createCozy(..., kit)` → `buildRiver({ kit })`. Los materiales de esas piezas son **copias** con `vertexColors` (`withAO` en
     `hall.js`): nunca prender `vertexColors` en uno compartido (sin atributo de color sale negro). Sin kit (Alta,
     celular o si no carga) quedan las cajas de siempre. Si cambiás medidas en `hall.js` (`PW`/`PH`, `steps`, el
     marco `fBorder`), cambiá también `blender/bake_models.py` y volvé a hornear. Si el paquete no carga, queda

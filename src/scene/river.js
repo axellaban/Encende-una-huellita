@@ -8,7 +8,7 @@ import { CREEK_HALF, BRIDGE, creekZ, uTime } from './world.js';
 import { glowTexture, labelTexture, woodTexture, twoSided } from './textures.js';
 import { paintedWallTexture, talaveraTexture, marigoldCluster, picadoBanner, PALETTE } from './muertos.js';
 
-export function buildRiver({ ground, animated, colliders, r, density = 1 }) {
+export function buildRiver({ ground, animated, colliders, r, density = 1, kit = null }) {
   // ---------- el cauce ----------
   const pts = [];
   for (let x = -72; x <= 72; x += 2) pts.push(new THREE.Vector3(x, 0.03, creekZ(x)));
@@ -433,45 +433,53 @@ export function buildRiver({ ground, animated, colliders, r, density = 1 }) {
     const bridge = new THREE.Group();
     bridge.position.set(BRIDGE.x, 0, BRIDGE.z);
     const parts = [];
-    const n = 22;
-    for (let i = 0; i <= n; i++) {
-      const t = i / n;
-      const z = (t - 0.5) * L;
-      const y = Math.sin(t * Math.PI) * ARCH + 0.1;
-      const pg = new THREE.BoxGeometry(BW * 2 + 0.06, 0.07, L / n + 0.02);
-      pg.rotateX(-Math.cos(t * Math.PI) * Math.atan(ARCH * Math.PI / L));
-      pg.translate(0, y, z);
-      parts.push(pg);
-    }
-    // Vigas debajo y postes.
-    for (const s of [-1, 1]) {
+    // Con kit (nivel Ultra): tablas, vigas, postes, pasamanos y bases salen de Blender con la oclusión horneada.
+    if (kit?.bridge_wood && kit?.bridge_stone) {
+      bridge.add(
+        new THREE.Mesh(kit.bridge_wood, new THREE.MeshLambertMaterial({ color: '#9a6a46', emissive: '#1a0e06', vertexColors: true })),
+        new THREE.Mesh(kit.bridge_stone, new THREE.MeshLambertMaterial({ color: '#8a8290', vertexColors: true })),
+      );
+    } else {
+      const n = 22;
       for (let i = 0; i <= n; i++) {
         const t = i / n;
-        const beam = new THREE.BoxGeometry(0.12, 0.16, L / n + 0.05);
-        beam.rotateX(-Math.cos(t * Math.PI) * Math.atan(ARCH * Math.PI / L));
-        beam.translate(s * (BW - 0.08), Math.sin(t * Math.PI) * ARCH - 0.02, (t - 0.5) * L);
-        parts.push(beam);
+        const z = (t - 0.5) * L;
+        const y = Math.sin(t * Math.PI) * ARCH + 0.1;
+        const pg = new THREE.BoxGeometry(BW * 2 + 0.06, 0.07, L / n + 0.02);
+        pg.rotateX(-Math.cos(t * Math.PI) * Math.atan(ARCH * Math.PI / L));
+        pg.translate(0, y, z);
+        parts.push(pg);
       }
-      for (let i = 0; i <= 10; i++) {
-        const t = i / 10;
-        const post = new THREE.BoxGeometry(0.08, 0.75, 0.08);
-        post.translate(s * BW, Math.sin(t * Math.PI) * ARCH + 0.48, (t - 0.5) * L);
-        parts.push(post);
+      // Vigas debajo y postes.
+      for (const s of [-1, 1]) {
+        for (let i = 0; i <= n; i++) {
+          const t = i / n;
+          const beam = new THREE.BoxGeometry(0.12, 0.16, L / n + 0.05);
+          beam.rotateX(-Math.cos(t * Math.PI) * Math.atan(ARCH * Math.PI / L));
+          beam.translate(s * (BW - 0.08), Math.sin(t * Math.PI) * ARCH - 0.02, (t - 0.5) * L);
+          parts.push(beam);
+        }
+        for (let i = 0; i <= 10; i++) {
+          const t = i / 10;
+          const post = new THREE.BoxGeometry(0.08, 0.75, 0.08);
+          post.translate(s * BW, Math.sin(t * Math.PI) * ARCH + 0.48, (t - 0.5) * L);
+          parts.push(post);
+        }
+        const railPts = [];
+        for (let i = 0; i <= 20; i++) {
+          const t = i / 20;
+          railPts.push(new THREE.Vector3(s * BW, Math.sin(t * Math.PI) * ARCH + 0.86, (t - 0.5) * L));
+        }
+        bridge.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(railPts), 30, 0.045, 6, false), wood));
       }
-      const railPts = [];
-      for (let i = 0; i <= 20; i++) {
-        const t = i / 20;
-        railPts.push(new THREE.Vector3(s * BW, Math.sin(t * Math.PI) * ARCH + 0.86, (t - 0.5) * L));
+      bridge.add(new THREE.Mesh(mergeGeometries(parts.map((g) => g.toNonIndexed())), wood));
+      // Bases de piedra en las dos puntas.
+      const stoneMat = new THREE.MeshLambertMaterial({ color: '#8a8290', flatShading: true });
+      for (const e of [-1, 1]) {
+        const base = new THREE.Mesh(new THREE.BoxGeometry(BW * 2 + 0.6, 0.35, 0.8), stoneMat);
+        base.position.set(0, 0.12, e * (halfL - 0.25));
+        bridge.add(base);
       }
-      bridge.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(railPts), 30, 0.045, 6, false), wood));
-    }
-    bridge.add(new THREE.Mesh(mergeGeometries(parts.map((g) => g.toNonIndexed())), wood));
-    // Bases de piedra en las dos puntas.
-    const stoneMat = new THREE.MeshLambertMaterial({ color: '#8a8290', flatShading: true });
-    for (const e of [-1, 1]) {
-      const base = new THREE.Mesh(new THREE.BoxGeometry(BW * 2 + 0.6, 0.35, 0.8), stoneMat);
-      base.position.set(0, 0.12, e * (halfL - 0.25));
-      bridge.add(base);
     }
     // Faroles en las cuatro puntas.
     for (const s of [-1, 1]) for (const e of [-1, 1]) {

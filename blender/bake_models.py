@@ -33,21 +33,25 @@ class Mesh:
     def __init__(self):
         self.v = np.zeros((0, 3), np.float32)
         self.f = np.zeros((0, 3), np.int32)
+        self.shade = np.zeros(0, np.float32)  # multiplica la oclusión de cada vértice (variación de tono de la madera)
 
-    def add(self, verts, faces):
+    def add(self, verts, faces, shade=1.0):
         verts = np.asarray(verts, np.float32).reshape(-1, 3)
         faces = np.asarray(faces, np.int32).reshape(-1, 3)
         self.f = np.vstack([self.f, faces + len(self.v)])
         self.v = np.vstack([self.v, verts])
+        self.shade = np.concatenate([self.shade, np.broadcast_to(np.asarray(shade, np.float32), (len(verts),))])
         return self
 
-    def extend(self, other):
-        return self.add(other.v, other.f)
+    def extend(self, other, shade=None):
+        sh = other.shade if shade is None else other.shade * shade
+        return self.add(other.v, other.f, sh)
 
     def transformed(self, fn):
         m = Mesh()
         m.v = fn(self.v.copy()).astype(np.float32)
         m.f = self.f.copy()
+        m.shade = self.shade.copy()
         return m
 
 
@@ -346,7 +350,94 @@ def build_altar_trim():
     return m
 
 
+# ---------- el Puente del Arcoíris (river.js: BRIDGE en world.js) ----------
+BRIDGE_HW, BRIDGE_HL, BRIDGE_ARCH = 1.05, 4.3, 1.0
+
+
+def edge_coords(L, r, step):
+    """Posiciones de -L/2 a L/2: más juntas en los extremos redondeados."""
+    r = min(r, L / 2 - 1e-5)
+    n = max(1, int(round((L - 2 * r) / step)))
+    mid = np.linspace(r, L - r, n + 1)
+    if r < 0.02:  # aristas finas: un chaflán alcanza
+        pts = np.concatenate([[0], mid, [L]])
+    else:
+        pts = np.concatenate([[0, r * 0.3, r * 0.7], mid, [L - r * 0.7, L - r * 0.3, L]])
+    return np.unique(np.round(pts, 6)) - L / 2
+
+
+def rbox(sx, sy, sz, r, step=0.5, bottom=True):
+    """Caja centrada con aristas redondeadas (sin la cara de abajo si bottom=False)."""
+    half = np.array([sx, sy, sz], np.float32) / 2
+    ax = [edge_coords(sx, r, step), edge_coords(sy, r, step), edge_coords(sz, r, step)]
+    m = Mesh()
+    for a, b, c in ((0, 1, 2), (1, 2, 0), (2, 0, 1)):
+        for sgn in (-1, 1):
+            if a == 1 and sgn == -1 and not bottom:
+                continue
+            A, B = np.meshgrid(ax[b], ax[c], indexing='ij')
+            P = np.zeros(A.shape + (3,), np.float32)
+            P[..., a] = sgn * half[a]
+            P[..., b] = A
+            P[..., c] = B
+            P = rounded_project(P, half, r)
+            g = grid_mesh(P)
+            # Hacia afuera: la normal de cada triángulo tiene que apuntar lejos del centro.
+            fn = face_normals(g)
+            cen = g.v[g.f].mean(1)
+            bad = (fn * cen).sum(1) < 0
+            g.f[bad] = g.f[bad][:, ::-1]
+            m.extend(g)
+    return m
+
+
+def place(m, ang=0.0, at=(0, 0, 0)):
+    """Gira alrededor de X (igual que rotateX de three) y mueve."""
+    c, s_ = math.cos(ang), math.sin(ang)
+    return m.transformed(lambda v: np.stack([v[:, 0], v[:, 1] * c - v[:, 2] * s_, v[:, 1] * s_ + v[:, 2] * c], 1) + np.asarray(at, np.float32))
+
+
+def build_bridge_wood():
+    """Tablas con huecos entre sí, vigas, postes y pasamanos (un tubo y otro más fino abajo). Cada tabla lleva
+    un tono propio (se multiplica con la oclusión), así la madera no queda pareja."""
+    rng = np.random.default_rng(7)
+    L = BRIDGE_HL * 2
+    slope = math.atan(BRIDGE_ARCH * math.pi / L)
+    m = Mesh()
+    n = 44
+    for i in range(n):
+        t = (i + 0.5) / n
+        ang = -math.cos(t * math.pi) * slope
+        ln = (L / n) / math.cos(ang) - 0.014
+        pl = rbox(BRIDGE_HW * 2 + 0.06, 0.07, ln, 0.012, step=0.7, bottom=False)
+        m.extend(place(pl, ang, (0, math.sin(t * math.pi) * BRIDGE_ARCH + 0.1, (t - 0.5) * L)), shade=float(rng.uniform(0.82, 1.0)))
+    for sx in (-1, 1):
+        for i in range(23):
+            t = i / 22
+            ang = -math.cos(t * math.pi) * slope
+            bm = rbox(0.12, 0.16, L / 22 / math.cos(ang) + 0.04, 0.014, step=0.6, bottom=False)
+            m.extend(place(bm, ang, (sx * (BRIDGE_HW - 0.08), math.sin(t * math.pi) * BRIDGE_ARCH - 0.02, (t - 0.5) * L)), shade=float(rng.uniform(0.86, 1.0)))
+        for i in range(11):
+            t = i / 10
+            po = rbox(0.08, 0.75, 0.08, 0.012, step=0.4)
+            m.extend(place(po, 0, (sx * BRIDGE_HW, math.sin(t * math.pi) * BRIDGE_ARCH + 0.48, (t - 0.5) * L)), shade=float(rng.uniform(0.88, 1.0)))
+        for dy, rad in ((0.86, 0.045), (0.5, 0.022)):
+            pts = [(sx * BRIDGE_HW, math.sin(k / 40 * math.pi) * BRIDGE_ARCH + dy, (k / 40 - 0.5) * L) for k in range(41)]
+            m.extend(tube(pts, rad, sides=8, closed=False))
+    return m
+
+
+def build_bridge_stone():
+    """Las dos bases de piedra de las puntas, con aristas gastadas."""
+    m = Mesh()
+    for e in (-1, 1):
+        m.extend(place(rbox(BRIDGE_HW * 2 + 0.6, 0.35, 0.8, 0.05, step=0.4), 0, (0, 0.12, e * (BRIDGE_HL - 0.25))))
+    return m
+
+
 PIECES = {
+    'bridge_wood': build_bridge_wood,
+    'bridge_stone': build_bridge_stone,
     'niche': build_niche,
     'cell': build_cell,
     'featured': build_featured,
@@ -387,7 +478,7 @@ def finish(name, mesh):
     ao = bake_ao(name, mesh)
     nrm = loop_normals(mesh)
     pos = mesh.v[mesh.f].reshape(-1, 3)
-    col = ao[mesh.f].reshape(-1)
+    col = (ao * mesh.shade)[mesh.f].reshape(-1)
     nor = nrm.reshape(-1, 3)
     # Se juntan los vértices iguales (misma posición, normal y oclusión).
     key = np.concatenate([np.round(pos / 1e-5), np.round(nor * 100), np.round(col[:, None] * 255)], axis=1)
@@ -488,7 +579,7 @@ def preview(parts):
         size = float(max(hi - lo)) * 1.15
         cam = sc.camera
         cam.data.ortho_scale = size
-        if n.startswith('altar'):
+        if n.startswith(('altar', 'bridge')):
             from mathutils import Vector
             eye = Vector((c[0] + size * 0.6, c[1] - size * 0.9, c[2] + size * 0.8))
             cam.location = eye

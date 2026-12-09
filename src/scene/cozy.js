@@ -14,7 +14,7 @@ import { paperLantern, flickerLantern } from './lanterns.js';
 export const JAR_POS = new THREE.Vector3(-4.5, 0, 12.2);
 
 // `ground`: lo que está en el suelo del jardín (se esconde en los pisos de arriba).
-export function createCozy(scene, tier, colliders, ground = scene) {
+export function createCozy(scene, tier, colliders, ground = scene, kit = null) {
   const r = rand(23);
   const animated = [];
   const pickables = [];
@@ -243,7 +243,7 @@ export function createCozy(scene, tier, colliders, ground = scene) {
   }
 
   // ---------- el río, el Puente del Arcoíris y el arco de entrada (river.js) ----------
-  const river = buildRiver({ ground, animated, colliders, r, density: tierCount(tier, 100) / 100 });
+  const river = buildRiver({ ground, animated, colliders, r, density: tierCount(tier, 100) / 100, kit });
 
   // ---------- cartel con flecha en la entrada: por acá al Prado ----------
   {
