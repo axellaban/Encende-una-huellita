@@ -146,8 +146,17 @@ Node 22. Sin dependencias de servidor (sólo `three` y `vite`).
     canvas más grandes y les multiplica el detalle (`setSurfacePack`), y `applySurfaces` cambia los Lambert
     marcados con `userData.surface` por Standard; (2) cielo HDR horneado como luz y reflejos
     (`scene.environment`); (3) un pase de color final (viñeta + tonos); (4) más pasto/flores/luces y sombras
-    del sol a 2048. Si el paquete no carga, queda como "Alta". Las superficies nuevas creadas **después** de
-    armar el jardín (p. ej. al cambiar de piso) no se mejoran. Cómo regenerar el paquete: `blender/README.md`.
+    del sol a 2048; (5) **modelos horneados** (`public/ultra/models.bin`, formato propio, sin glTF: cabecera JSON
+    + posiciones, normales con filos duros, oclusión por vértice e índices): `loadKit()` en `ultra.js` arma
+    geometrías con la oclusión en `color`, y `buildHall(scene, colliders, tier, kit)` las usa: marco de los nichos
+    (`kit.niche`), cuadritos de las vitrinas (`kit.cell`), mantel de los tres escalones de la ofrenda con cordón
+    dorado (`kit.altar_cloth`/`altar_trim`; los papeles picados siguen aparte) y el marco de Luca con rosetones y
+    corona (`kit.featured`). Los materiales de esas piezas son **copias** con `vertexColors` (`withAO` en
+    `hall.js`): nunca prender `vertexColors` en uno compartido (sin atributo de color sale negro). Sin kit (Alta,
+    celular o si no carga) quedan las cajas de siempre. Si cambiás medidas en `hall.js` (`PW`/`PH`, `steps`, el
+    marco `fBorder`), cambiá también `blender/bake_models.py` y volvé a hornear. Si el paquete no carga, queda
+    como "Alta". Las superficies nuevas creadas **después** de armar el jardín (p. ej. al cambiar de piso) no se
+    mejoran. Cómo regenerar el paquete: `blender/README.md`.
   - `src/api.js`: cliente HTTP + **modo demo** (localStorage) si no hay base de datos.
     Una vez usado el jardín compartido, un corte de internet ofrece reintentar y no abre otro jardín
     privado. `src/migrate.js` recupera huellitas, fotos, voz, diarios, libros, regalos, notas y gestos

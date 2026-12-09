@@ -212,7 +212,7 @@ let mist = null; // la bruma en capas del jardín (mist.js)
 let glideFx = 0; // para la estela de viento al planear
 let bloomPass = null;
 let aoPass = null; // sombras de contacto (sólo compu en Alta o Ultra)
-let ultra = null; // { mod, pack, env } si el nivel Ultra cargó bien (src/ultra/ultra.js)
+let ultra = null; // { mod, pack, env, kit } si el nivel Ultra cargó bien (src/ultra/ultra.js)
 let composer = null;
 let adaptive = null;
 let watercolor = null; // estilo acuarela (pase final)
@@ -553,7 +553,7 @@ async function buildScene() {
   await fonts;
   mark('tipografias');
   await breathe();
-  hall = buildHall(scene, world.colliders, tier);
+  hall = buildHall(scene, world.colliders, tier, ultra?.kit ?? null);
   mark('salon');
   await breathe();
   lanterns = createLanterns(scene, tier);

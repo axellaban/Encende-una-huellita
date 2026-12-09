@@ -177,8 +177,11 @@ compu, modo demo y sin WebGL pasaron antes del ascensor, y SE también con el as
 - Superficies PBR, cielo HDR y pase de color sólo en escritorio (`AGENTS.md` → "Nivel Ultra",
   `blender/README.md`). Probado con capturas (swiftshader) y tests; **sin medir FPS**. Si en alguna compu va
   lento: Opciones → Calidad → Alta, o ajustar `ultraCapable()` en `src/quality.js`.
-- Siguiente paso acordado: ofrenda de Luca y muro de marcos en HD con luz horneada (lightmaps), después puente,
-  ascensor y el resto de los modelos (glTF + Draco, sólo escritorio). Está sin empezar.
+- **Ofrenda de Luca y muro de marcos en HD (9/12/2026), hecho**: marcos de nichos y vitrinas, mantel con cordón y
+  marco de Luca horneados en Blender con oclusión por vértice (`blender/bake_models.py` → `models.bin`, 1,5 MB;
+  `AGENTS.md` → "Nivel Ultra"). Sin medir FPS: el marco de Luca (~12k triángulos) y el mantel (~27k) son los más
+  pesados; si hace falta, bajarles la densidad en `bake_models.py`. Cada nicho ocupado suma ~450 triángulos.
+- Siguiente (no pedido todavía): puente, ascensor y el resto de los modelos con el mismo kit.
 - Ojo con el recorrido (`scripts/recorrido.mjs`): no cubre Ultra; correrlo con `huellita.quality=ultra`.
 
 **Pedidos nuevos del dueño (24/11), sin empezar — hacer primero:**

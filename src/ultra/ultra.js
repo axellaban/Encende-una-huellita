@@ -24,6 +24,37 @@ function loadImage(url) {
   });
 }
 
+// ---------- modelos horneados ----------
+// models.bin (blender/bake_models.py): 4 bytes con el largo de la cabecera JSON, la cabecera y los datos.
+// Cada pieza trae posiciones, normales (con filos duros), la oclusión ambiental por vértice y los triángulos.
+// La oclusión va como color de vértice: los materiales que la usan necesitan `vertexColors: true` (y se clonan,
+// nunca se prende en uno compartido: sin atributo de color sale negro).
+async function loadKit() {
+  try {
+    const buf = await (await fetch(`${BASE}models.bin`)).arrayBuffer();
+    const headLen = new DataView(buf).getUint32(0, true);
+    const head = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 4, headLen)));
+    const base = 4 + headLen;
+    const kit = {};
+    for (const [name, e] of Object.entries(head)) {
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(buf.slice(base + e.pos, base + e.pos + e.vertices * 12)), 3));
+      g.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(buf.slice(base + e.nor, base + e.nor + e.vertices * 12)), 3));
+      // La oclusión pura deja muy negros los huecos: se levanta un poco (la luz ambiente nunca es cero).
+      const ao = new Uint8Array(buf, base + e.ao, e.vertices);
+      const col = new Uint8Array(e.vertices * 3);
+      for (let i = 0; i < e.vertices; i++) col.fill(Math.round(255 * (0.3 + 0.7 * ao[i] / 255)), i * 3, i * 3 + 3);
+      g.setAttribute('color', new THREE.BufferAttribute(col, 3, true));
+      g.setIndex(new THREE.BufferAttribute(new Uint32Array(buf.slice(base + e.idx, base + e.idx + e.triangles * 12)), 1));
+      g.computeBoundingSphere();
+      kit[name] = g;
+    }
+    return kit;
+  } catch {
+    return null;
+  }
+}
+
 // Descarga todo el paquete. Hay que esperarlo ANTES de armar el jardín: las texturas de canvas se dibujan
 // con el detalle encima.
 export async function loadPack() {
@@ -35,9 +66,12 @@ export async function loadPack() {
       const [d, n, orm] = await Promise.all(['d', 'n', 'orm'].map((s) => loadImage(`${BASE}${key}.${s}.webp`)));
       pack[key] = { d, n, orm, gain: manifest[key].gain || 1 };
     }));
-    const env = await new HDRLoader().loadAsync(`${BASE}env.hdr`).catch(() => null);
+    const [env, kit] = await Promise.all([
+      new HDRLoader().loadAsync(`${BASE}env.hdr`).catch(() => null),
+      loadKit(),
+    ]);
     setSurfacePack(pack);
-    return { pack, env };
+    return { pack, env, kit };
   } catch {
     return null;
   }

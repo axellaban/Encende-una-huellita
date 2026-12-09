@@ -1,0 +1,512 @@
+"""Hornea los modelos HD del nivel Ultra: la ofrenda de Luca (escalones con mantel plegado y ribetes), el marco
+dorado de su retrato y los marcos moldurados del muro (nichos de los pasillos y vitrinas del salón).
+
+Cada pieza se arma con geometría de verdad (molduras barridas, mantel con pliegues, rosetones de cempasúchil) y
+después Blender (Cycles) hornea la oclusión ambiental en los vértices: las juntas, los pliegues y el contacto
+entre escalones salen oscurecidos sin costar nada en tiempo real. Los colores y materiales los pone la app
+(`src/ultra/models.js`), para que el oro, el mantel y la madera sigan siendo los mismos de siempre.
+
+Salida: public/ultra/models.bin (cabecera JSON + posiciones, normales, oclusión e índices de cada pieza).
+
+Uso:  python blender/bake_models.py [pieza ...]        (sin nombres, las hornea todas)
+      python blender/bake_models.py --preview          (además deja PNG de cada una en $TMPDIR/huellita-preview)
+"""
+import json
+import math
+import os
+import struct
+import sys
+
+import bpy
+import numpy as np
+
+sys.path.insert(0, os.path.dirname(__file__))
+import common as C  # noqa: E402
+
+OUT = os.path.join(os.path.dirname(__file__), '..', 'public', 'ultra', 'models.bin')
+
+
+# ---------- malla en numpy ----------
+class Mesh:
+    """Triángulos sueltos (cada cara con sus vértices) más una etiqueta de material opcional."""
+
+    def __init__(self):
+        self.v = np.zeros((0, 3), np.float32)
+        self.f = np.zeros((0, 3), np.int32)
+
+    def add(self, verts, faces):
+        verts = np.asarray(verts, np.float32).reshape(-1, 3)
+        faces = np.asarray(faces, np.int32).reshape(-1, 3)
+        self.f = np.vstack([self.f, faces + len(self.v)])
+        self.v = np.vstack([self.v, verts])
+        return self
+
+    def extend(self, other):
+        return self.add(other.v, other.f)
+
+    def transformed(self, fn):
+        m = Mesh()
+        m.v = fn(self.v.copy()).astype(np.float32)
+        m.f = self.f.copy()
+        return m
+
+
+def quads_to_tris(q):
+    q = np.asarray(q, np.int32)
+    return np.concatenate([q[:, [0, 1, 2]], q[:, [0, 2, 3]]])
+
+
+def grid_mesh(P, flip=False):
+    """P: (nu, nv, 3) puntos de una grilla -> triángulos (u hacia un lado, v hacia el otro)."""
+    nu, nv = P.shape[:2]
+    idx = np.arange(nu * nv).reshape(nu, nv)
+    q = np.stack([idx[:-1, :-1], idx[1:, :-1], idx[1:, 1:], idx[:-1, 1:]], axis=-1).reshape(-1, 4)
+    if flip:
+        q = q[:, ::-1]
+    return Mesh().add(P.reshape(-1, 3), quads_to_tris(q))
+
+
+def face_normals(m):
+    a, b, c = m.v[m.f[:, 0]], m.v[m.f[:, 1]], m.v[m.f[:, 2]]
+    return np.cross(b - a, c - a)  # sin normalizar: el largo es el doble del área
+
+
+def loop_normals(m, angle_deg=38.0):
+    """Normales suaves salvo en los filos duros (más de `angle_deg` entre caras vecinas). Devuelve (N,3) por vértice
+    de cada cara (3 por triángulo)."""
+    fn = face_normals(m)
+    area = np.linalg.norm(fn, axis=1)
+    unit = fn / np.maximum(area[:, None], 1e-12)
+    key = np.round(m.v / 1e-5).astype(np.int64)
+    _, inv = np.unique(key, axis=0, return_inverse=True)
+    inv = inv.reshape(-1)
+    from collections import defaultdict
+    by_pos = defaultdict(list)
+    for fi in range(len(m.f)):
+        for k in range(3):
+            by_pos[inv[m.f[fi, k]]].append(fi)
+    cos_t = math.cos(math.radians(angle_deg))
+    out = np.zeros((len(m.f), 3, 3), np.float32)
+    for fi in range(len(m.f)):
+        for k in range(3):
+            acc = np.zeros(3)
+            for fj in by_pos[inv[m.f[fi, k]]]:
+                if np.dot(unit[fi], unit[fj]) >= cos_t:
+                    acc += fn[fj]
+            n = np.linalg.norm(acc)
+            out[fi, k] = acc / n if n > 1e-12 else unit[fi]
+    return out
+
+
+# ---------- piezas ----------
+def coords(L, r, step, ends=(True, True)):
+    """Posiciones 1D de 0 a L, más juntas cerca de los extremos redondeados (así el redondeo se ve suave)."""
+    n = max(2, int(round((L - 2 * r) / step)))
+    mid = np.linspace(r, L - r, n + 1)
+    lo = [0, r * 0.18, r * 0.42, r * 0.7] if ends[0] else []
+    hi = [L - r * 0.7, L - r * 0.42, L - r * 0.18, L] if ends[1] else []
+    if not ends[0]:
+        mid = np.linspace(0, L - r, n + 1)
+    if not ends[1]:
+        mid = np.concatenate([mid[:-1], [L]]) if not ends[0] else mid
+    pts = np.unique(np.round(np.concatenate([lo, mid, hi]), 6))
+    return pts
+
+
+def rounded_project(p, half, r):
+    """Lleva puntos de la superficie de una caja (centrada) a la de la misma caja con aristas redondeadas."""
+    inner = np.maximum(half - r, 0)
+    q = np.clip(p, -inner, inner)
+    d = p - q
+    ln = np.linalg.norm(d, axis=-1, keepdims=True)
+    return np.where(ln > 1e-9, q + d / np.maximum(ln, 1e-9) * r, p)
+
+
+def cloth_tier(w, h, d, zc, r=0.03, folds=True, seed=0.0):
+    """Un escalón cubierto por un mantel: arriba, frente y los dos costados, con aristas redondeadas y pliegues que
+    caen del borde de arriba (hacia adentro, para no pisar el papel picado que cuelga adelante)."""
+    rng = np.random.default_rng(int(seed * 1000) + 3)
+    hx, hy, hz = w / 2, h / 2, d / 2
+    step = 0.04
+    cx = coords(w, r, step)          # de 0 a w
+    cz = coords(d, r, step)
+    cy = coords(h + 0.2, r, step, ends=(False, True))  # el suelo queda 0.2 por debajo (no se ve): se recorta abajo
+    cy = cy[cy >= 0.2 - 1e-6] - 0.2 if False else cy
+    ys = np.unique(np.round(np.concatenate([np.linspace(0, h - r, max(3, int(h / 0.05))), h - np.array([r * 0.7, r * 0.42, r * 0.18, 0])]), 6))
+    # Caja centrada con el piso 'r' por debajo de y=0, así el redondeo de abajo queda bajo tierra.
+    box_half = np.array([hx, (h + r) / 2, hz])
+    box_c = np.array([0.0, (h - r) / 2, zc])
+
+    def project(P):
+        return rounded_project(P - box_c, box_half, r) + box_c
+
+    xs = cx - hx
+    zs = cz - hz
+    m = Mesh()
+    # arriba
+    X, Z = np.meshgrid(xs, zs, indexing='ij')
+    top = np.stack([X, np.full_like(X, h), Z + zc], -1)
+    m.extend(grid_mesh(project(top), flip=True))
+    # frente (z = +hz)
+    X, Y = np.meshgrid(xs, ys, indexing='ij')
+    front = np.stack([X, Y, np.full_like(X, hz + zc)], -1)
+    # costados
+    Zs, Y2 = np.meshgrid(zs, ys, indexing='ij')
+    left = np.stack([np.full_like(Zs, -hx), Y2, Zs + zc], -1)
+    right = np.stack([np.full_like(Zs, hx), Y2, Zs + zc], -1)
+
+    def fold(P, axis_coord, normal_sign, phase):
+        """Empuja hacia adentro: pliegues verticales que se abren hacia abajo."""
+        s = P[..., axis_coord]
+        t = np.clip((h - P[..., 1]) / max(h, 1e-6), 0, 1)       # 0 arriba, 1 en el piso
+        mask = np.clip((t - 0.12) / 0.5, 0, 1) ** 1.2
+        a = np.sin(s * 22.0 + phase + 0.9 * np.sin(s * 5.3 + phase * 2.0))
+        b = np.sin(s * 9.0 + phase * 1.7)
+        depth = (0.5 + 0.5 * a) * 0.012 + (0.5 + 0.5 * b) * 0.006
+        return depth * mask
+
+    if folds:
+        fd = fold(front, 0, 1, 0.6 + seed)
+        front = front.copy()
+        front[..., 2] -= fd
+        for P, sx, ph in ((left, -1, 1.7 + seed), (right, 1, 3.1 + seed)):
+            dd = fold(P, 2, 1, ph)
+            P[..., 0] -= sx * dd
+    # Los costados y el frente se redondean con la misma caja (el redondeo ya está en `project`).
+    m.extend(grid_mesh(project(front)))
+    m.extend(grid_mesh(project(left), flip=True))
+    m.extend(grid_mesh(project(right)))
+    return m
+
+
+def tube(path, radius, sides=8, closed=True):
+    """Tubo (cordón) siguiendo una poligonal."""
+    path = np.asarray(path, np.float32)
+    n = len(path)
+    ring = []
+    for i in range(n):
+        t = path[(i + 1) % n] - path[i - 1] if closed else path[min(i + 1, n - 1)] - path[max(i - 1, 0)]
+        t /= max(np.linalg.norm(t), 1e-9)
+        up = np.array([0, 1, 0], np.float32) if abs(t[1]) < 0.9 else np.array([1, 0, 0], np.float32)
+        a = np.cross(t, up)
+        a /= np.linalg.norm(a)
+        b = np.cross(t, a)
+        ring.append([path[i] + radius * (math.cos(k / sides * 2 * math.pi) * a + math.sin(k / sides * 2 * math.pi) * b) for k in range(sides)])
+    ring = np.array(ring)
+    rows = n if closed else n - 1
+    q = []
+    for i in range(rows):
+        j = (i + 1) % n
+        for k in range(sides):
+            k2 = (k + 1) % sides
+            q.append([i * sides + k, i * sides + k2, j * sides + k2, j * sides + k])
+    return Mesh().add(ring.reshape(-1, 3), quads_to_tris(q))
+
+
+def rect_path(hx, hz, y, per_side=20, r=0.03, z0=0.0, sides=('front', 'left', 'right')):
+    """Camino por el borde de arriba del escalón (frente y costados) a la altura y."""
+    pts = []
+    for t in np.linspace(0, 1, per_side):
+        pts.append([-hx, y, z0 - hz + t * 2 * hz])  # costado izquierdo, de atrás hacia adelante
+    for t in np.linspace(0, 1, per_side * 2)[1:]:
+        pts.append([-hx + t * 2 * hx, y, z0 + hz])
+    for t in np.linspace(1, 0, per_side)[1:]:
+        pts.append([hx, y, z0 - hz + t * 2 * hz])
+    return np.array(pts, np.float32)
+
+
+def sphere(center, radii, rot_z=0.0, rot_y=0.0, nu=10, nv=7):
+    u = np.linspace(0, 2 * math.pi, nu, endpoint=False)
+    v = np.linspace(0, math.pi, nv)
+    U, V = np.meshgrid(u, v, indexing='ij')
+    P = np.stack([np.cos(U) * np.sin(V) * radii[0], np.sin(U) * np.sin(V) * radii[1], np.cos(V) * radii[2]], -1)
+    cz, sz = math.cos(rot_z), math.sin(rot_z)
+    R = np.array([[cz, -sz, 0], [sz, cz, 0], [0, 0, 1]], np.float32)
+    P = P @ R.T
+    P = P + np.asarray(center, np.float32)
+    idx = np.arange(nu * nv).reshape(nu, nv)
+    q = []
+    for i in range(nu):
+        i2 = (i + 1) % nu
+        for j in range(nv - 1):
+            q.append([idx[i, j], idx[i, j + 1], idx[i2, j + 1], idx[i2, j]])
+    return Mesh().add(P.reshape(-1, 3), quads_to_tris(q))
+
+
+def rosette(center, size, petals=12, layers=2):
+    """Flor de cempasúchil de relieve: capas de pétalos alargados alrededor de un botón, mirando a +z."""
+    m = Mesh()
+    cx, cy, cz = center
+    for L in range(layers):
+        k = petals - L * 3
+        rad = size * (0.55 - L * 0.17)
+        for i in range(k):
+            a = (i + 0.5 * (L % 2)) / k * 2 * math.pi
+            px, py = math.cos(a) * rad, math.sin(a) * rad
+            m.extend(sphere((cx + px, cy + py, cz + size * (0.1 + L * 0.12)), (size * 0.5, size * 0.17, size * 0.13), rot_z=a, nu=8, nv=5))
+    m.extend(sphere((cx, cy, cz + size * 0.34), (size * 0.28, size * 0.28, size * 0.2), nu=10, nv=6))
+    return m
+
+
+# ---------- marcos ----------
+# Perfil de la moldura, de afuera hacia adentro: (cuánto hacia adentro, altura) en fracción del ancho `t`
+# y del alto `depth`. Un listón con bisel, un cordón, un cavetto y un labio que mira al retrato.
+PROFILE = [(0.00, 0.00), (0.00, 0.50), (0.07, 0.66), (0.20, 0.72), (0.30, 0.96), (0.42, 0.78), (0.58, 0.58), (0.72, 0.50),
+           (0.82, 0.74), (0.94, 0.66), (1.00, 0.56), (1.00, 0.00)]
+
+
+def rounded_rect_ring(hw, hh, r, segs):
+    """Anillo de vértices (en sentido antihorario visto desde +z) de un rectángulo con esquinas redondeadas."""
+    r = max(min(r, hw - 1e-4, hh - 1e-4), 1e-4)
+    pts = []
+    for (cx, cy, a0) in ((hw - r, hh - r, 0), (-hw + r, hh - r, 90), (-hw + r, -hh + r, 180), (hw - r, -hh + r, 270)):
+        for s in range(segs + 1):
+            a = math.radians(a0 + 90 * s / segs)
+            pts.append((cx + r * math.cos(a), cy + r * math.sin(a)))
+    return np.array(pts, np.float32)
+
+
+def moulded_frame(outer_w, outer_h, t, depth, z0, corner=0.012, segs=3, profile=PROFILE):
+    """Marco hueco: la moldura barrida alrededor de un rectángulo exterior outer_w x outer_h, de ancho t."""
+    rings = []
+    for d, z in profile:
+        off = d * t
+        ring = rounded_rect_ring(outer_w / 2 - off, outer_h / 2 - off, corner * (1 - d * 0.8), segs)
+        rings.append(np.column_stack([ring, np.full(len(ring), z0 + z * depth, np.float32)]))
+    rings = np.array(rings)
+    nr, nk = rings.shape[:2]
+    q = []
+    for i in range(nr - 1):
+        for k in range(nk):
+            k2 = (k + 1) % nk
+            q.append([i * nk + k, i * nk + k2, (i + 1) * nk + k2, (i + 1) * nk + k])
+    return Mesh().add(rings.reshape(-1, 3), quads_to_tris(q))
+
+
+def stud(center, r):
+    return sphere(center, (r, r, r * 0.6), nu=8, nv=4)
+
+
+def build_niche():
+    # Nicho del pasillo: foto 0.43 x 0.53, marco de 0.05 (ver PW, PH y `frameGeo` en hall.js).
+    m = moulded_frame(0.53, 0.63, 0.05, 0.034, -0.015, corner=0.01, segs=2)
+    for sx in (-1, 1):
+        for sy in (-1, 1):
+            m.extend(stud((sx * 0.245, sy * 0.295, 0.0165), 0.0105))
+    return m
+
+
+def build_cell():
+    # Cuadrito de las vitrinas: foto 0.494 x 0.458, marco de 0.0325.
+    m = moulded_frame(0.559, 0.523, 0.0325, 0.026, -0.015, corner=0.008, segs=2)
+    return m
+
+
+def build_featured():
+    # Marco del retrato de Luca: ventana de 1.24 x 1.56 (el paspartú), moldura de 0.16 y rosetones de cempasúchil.
+    t = 0.16
+    ow, oh = 1.24 + 2 * t, 1.56 + 2 * t
+    m = moulded_frame(ow, oh, t, 0.13, -0.02, corner=0.05, segs=5)
+    for sx in (-1, 1):
+        for sy in (-1, 1):
+            m.extend(rosette((sx * (ow / 2 - 0.02), sy * (oh / 2 - 0.02), 0.095), 0.12, petals=11, layers=2))
+    # Corona: un rosetón grande y dos chicos, con hojitas a los costados.
+    top = oh / 2
+    m.extend(rosette((0, top + 0.1, 0.07), 0.19, petals=14, layers=3))
+    for sx in (-1, 1):
+        m.extend(rosette((sx * 0.36, top + 0.015, 0.075), 0.12, petals=11, layers=2))
+        for i, (dx, dy) in enumerate(((0.2, 0.06), (0.52, -0.01), (0.66, -0.09))):
+            m.extend(sphere((sx * dx, top + dy + 0.03, 0.06), (0.1, 0.028, 0.02), rot_z=sx * (0.5 + i * 0.1), nu=8, nv=5))
+    # Perlas a lo largo de la moldura de arriba y de abajo.
+    for sy in (-1, 1):
+        for x in np.linspace(-ow / 2 + 0.3, ow / 2 - 0.3, 9):
+            m.extend(stud((x, sy * (oh / 2 - 0.045), 0.098), 0.018))
+    return m
+
+
+# ---------- ofrenda ----------
+STEPS = [(3.0, 0.35, 1.7, -0.15), (2.4, 0.7, 1.15, -0.42), (1.8, 1.05, 0.6, -0.7)]  # (ancho, alto, hondo, z): igual que en hall.js
+
+
+def build_altar_cloth():
+    m = Mesh()
+    for i, (w, h, d, z) in enumerate(STEPS):
+        m.extend(cloth_tier(w, h, d, z, r=0.035, seed=i * 0.37))
+    return m
+
+
+def build_altar_trim():
+    """Cordón dorado en el borde de arriba de cada escalón y un ribete en el pie del primero."""
+    m = Mesh()
+    for (w, h, d, z) in STEPS:
+        m.extend(tube(rect_path(w / 2 - 0.02, d / 2 - 0.02, h - 0.012, per_side=24, z0=z), 0.013, sides=8, closed=False))
+    w, h, d, z = STEPS[0]
+    path = rect_path(w / 2 + 0.004, d / 2 + 0.004, 0.05, per_side=24, z0=z)
+    m.extend(tube(path, 0.016, sides=8, closed=False))
+    return m
+
+
+PIECES = {
+    'niche': build_niche,
+    'cell': build_cell,
+    'featured': build_featured,
+    'altar_cloth': build_altar_cloth,
+    'altar_trim': build_altar_trim,
+}
+
+
+# ---------- oclusión en Blender ----------
+def bake_ao(name, mesh, samples=48, distance=0.6):
+    """Hornea oclusión ambiental (Cycles) en los vértices de la malla y la devuelve como (N,) en 0..1."""
+    sc = C.reset(64, samples=samples)
+    sc.cycles.max_bounces = 0
+    me = bpy.data.meshes.new(name)
+    me.from_pydata(mesh.v.tolist(), [], mesh.f.tolist())
+    me.update()
+    ob = bpy.data.objects.new(name, me)
+    sc.collection.objects.link(ob)
+    for p in me.polygons:
+        p.use_smooth = True
+    attr = me.color_attributes.new('AO', 'FLOAT_COLOR', 'POINT')
+    me.color_attributes.active_color = attr
+    mat = bpy.data.materials.new('m')
+    mat.use_nodes = True
+    ob.data.materials.append(mat)
+    C.set_world((1, 1, 1), 1.0)
+    bpy.context.view_layer.objects.active = ob
+    ob.select_set(True)
+    sc.cycles.bake_type = 'AO'
+    bpy.ops.object.bake(type='AO', target='VERTEX_COLORS')
+    arr = np.zeros(len(me.vertices) * 4, np.float32)
+    attr.data.foreach_get('color', arr)
+    return arr.reshape(-1, 4)[:, 0]
+
+
+def finish(name, mesh):
+    """AO por vértice + normales con filos duros, listo para exportar."""
+    ao = bake_ao(name, mesh)
+    nrm = loop_normals(mesh)
+    pos = mesh.v[mesh.f].reshape(-1, 3)
+    col = ao[mesh.f].reshape(-1)
+    nor = nrm.reshape(-1, 3)
+    # Se juntan los vértices iguales (misma posición, normal y oclusión).
+    key = np.concatenate([np.round(pos / 1e-5), np.round(nor * 100), np.round(col[:, None] * 255)], axis=1)
+    _, first, inv = np.unique(key, axis=0, return_index=True, return_inverse=True)
+    inv = inv.reshape(-1)
+    return pos[first], nor[first], np.clip(col[first], 0, 1), inv.reshape(-1, 3).astype(np.uint32)
+
+
+def main():
+    args = [a for a in sys.argv[1:] if not a.startswith('--')]
+    names = args or list(PIECES)
+    # Lo que ya estaba horneado se conserva si sólo se rehacen algunas piezas.
+    old = read_bin(OUT) if os.path.exists(OUT) else {}
+    parts = dict(old)
+    for n in names:
+        mesh = PIECES[n]()
+        pos, nor, ao, idx = finish(n, mesh)
+        parts[n] = (pos.astype(np.float32), nor.astype(np.float32), (ao * 255 + 0.5).astype(np.uint8), idx)
+        print(f'{n}: {len(pos)} vértices, {len(idx)} triángulos, AO {ao.min():.2f}–{ao.mean():.2f}', flush=True)
+    write_bin(OUT, parts)
+    print('models.bin:', os.path.getsize(OUT) // 1024, 'KB')
+    if '--preview' in sys.argv:
+        preview(parts)
+
+
+# ---------- archivo ----------
+def write_bin(path, parts):
+    head = {}
+    blob = bytearray()
+    for n, (pos, nor, ao, idx) in parts.items():
+        entry = {'vertices': len(pos), 'triangles': len(idx)}
+        for key, arr in (('pos', pos.astype('<f4')), ('nor', nor.astype('<f4')), ('ao', ao.astype('u1')), ('idx', idx.astype('<u4'))):
+            while len(blob) % 4:
+                blob.append(0)
+            entry[key] = len(blob)
+            blob += arr.tobytes()
+        head[n] = entry
+    hb = json.dumps(head, sort_keys=True).encode()
+    while len(hb) % 4:
+        hb += b' '
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, 'wb') as f:
+        f.write(struct.pack('<I', len(hb)))
+        f.write(hb)
+        f.write(blob)
+
+
+def read_bin(path):
+    data = open(path, 'rb').read()
+    hl = struct.unpack('<I', data[:4])[0]
+    head = json.loads(data[4:4 + hl])
+    base = 4 + hl
+    out = {}
+    for n, e in head.items():
+        v, t = e['vertices'], e['triangles']
+        out[n] = (
+            np.frombuffer(data, '<f4', v * 3, base + e['pos']).reshape(-1, 3).copy(),
+            np.frombuffer(data, '<f4', v * 3, base + e['nor']).reshape(-1, 3).copy(),
+            np.frombuffer(data, 'u1', v, base + e['ao']).copy(),
+            np.frombuffer(data, '<u4', t * 3, base + e['idx']).reshape(-1, 3).copy(),
+        )
+    return out
+
+
+def preview(parts):
+    """Una imagen de cada pieza de frente, con la oclusión como color (para revisar a ojo)."""
+    outdir = os.path.join(C.TMP, 'preview')
+    os.makedirs(outdir, exist_ok=True)
+    for n, (pos, nor, ao, idx) in parts.items():
+        sc = C.reset(768, samples=24)
+        me = bpy.data.meshes.new(n)
+        me.from_pydata(pos.tolist(), [], idx.tolist())
+        me.update()
+        for p in me.polygons:
+            p.use_smooth = True
+        attr = me.color_attributes.new('AO', 'FLOAT_COLOR', 'POINT')
+        col = np.repeat((ao / 255.0)[:, None], 4, axis=1).astype(np.float32)
+        attr.data.foreach_set('color', col.reshape(-1))
+        ob = bpy.data.objects.new(n, me)
+        sc.collection.objects.link(ob)
+        mat = bpy.data.materials.new('p')
+        mat.use_nodes = True
+        nt = mat.node_tree
+        bsdf = nt.nodes['Principled BSDF']
+        a = nt.nodes.new('ShaderNodeAttribute')
+        a.attribute_name = 'AO'
+        mix = nt.nodes.new('ShaderNodeMix')
+        mix.data_type = 'RGBA'
+        mix.blend_type = 'MULTIPLY'
+        mix.inputs[0].default_value = 1.0
+        mix.inputs[6].default_value = (0.85, 0.62, 0.2, 1)
+        nt.links.new(a.outputs['Color'], mix.inputs[7])
+        nt.links.new(mix.outputs[2], bsdf.inputs['Base Color'])
+        bsdf.inputs['Roughness'].default_value = 0.45
+        ob.data.materials.append(mat)
+        lo, hi = pos.min(0), pos.max(0)
+        c = (lo + hi) / 2
+        size = float(max(hi - lo)) * 1.15
+        cam = sc.camera
+        cam.data.ortho_scale = size
+        if n.startswith('altar'):
+            from mathutils import Vector
+            eye = Vector((c[0] + size * 0.6, c[1] - size * 0.9, c[2] + size * 0.8))
+            cam.location = eye
+            cam.rotation_euler = (Vector(c.tolist()) - eye).to_track_quat('-Z', 'Y').to_euler()
+        else:
+            cam.location = (c[0], c[1], 3)
+            cam.rotation_euler = (0, 0, 0)
+        bpy.ops.object.light_add(type='SUN', location=(2, 3, 4))
+        bpy.context.object.data.energy = 3.0
+        bpy.context.object.rotation_euler = (math.radians(50), 0, math.radians(35))
+        C.set_world((0.25, 0.25, 0.3), 1.0)
+        sc.cycles.max_bounces = 2
+        sc.view_settings.view_transform = 'Standard'
+        sc.render.image_settings.file_format = 'PNG'
+        sc.render.filepath = os.path.join(outdir, n + '.png')
+        bpy.ops.render.render(write_still=True)
+    print('previews en', outdir)
+
+
+if __name__ == '__main__':
+    main()

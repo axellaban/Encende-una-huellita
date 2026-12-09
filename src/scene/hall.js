@@ -512,8 +512,12 @@ function box(w, h, d, x, y, z, uvScale = 0) {
   return g.translate(x, y, z).toNonIndexed();
 }
 
-export function buildHall(scene, colliders, tier) {
+// `kit` (nivel Ultra, sólo escritorio): piezas horneadas en Blender con la oclusión en el color de los vértices
+// (blender/bake_models.py → src/ultra/ultra.js). Sin kit todo queda como siempre.
+export function buildHall(scene, colliders, tier, kit = null) {
   const r = rand(11);
+  // Copia de un material para usarlo con una pieza del kit (no se prende vertexColors en el compartido).
+  const withAO = (m) => { const c = m.clone(); c.vertexColors = true; return c; };
   const frameMat = new THREE.MeshLambertMaterial({ color: '#efe2c8', emissive: '#3a2a1a', emissiveIntensity: 0.5 });
   const goldMat = new THREE.MeshStandardMaterial({ color: '#d9a748', roughness: 0.35, metalness: 0.8, emissive: '#6b4300', emissiveIntensity: 0.55 });
   const talaveraFrameMat = new THREE.MeshLambertMaterial({ color: '#2ea8a5', emissive: '#103c42', emissiveIntensity: 0.55 });
@@ -590,6 +594,8 @@ export function buildHall(scene, colliders, tier) {
     const cabAlcoveMat = new THREE.MeshBasicMaterial({ color: '#ddd3c2' });
     const cabShelfMat = new THREE.MeshLambertMaterial({ color: '#ebe1d0', emissive: '#594836', emissiveIntensity: 0.55 });
     const darkFrameMat = new THREE.MeshLambertMaterial({ color: '#1b120c', emissive: '#0a0604' });
+    const darkFrameHD = kit ? withAO(darkFrameMat) : null;
+    const goldFrameHD = kit ? withAO(goldMat) : null;
     let vitrineIdx = 0;
 
     // Vitrina de madera oscura con 12 obituarios iluminados (3 columnas x 4 filas) y cartel superior,
@@ -633,6 +639,8 @@ export function buildHall(scene, colliders, tier) {
       const shelfParts = [];
       const frameParts = [];
       const goldParts = [];
+      const frameHD = []; // marcos con molduras (kit): geometrías indexadas, van aparte de las cajas
+      const goldHD = [];
       const cw = cellW - 0.085;
       const ch = cellH - 0.075;
       const pw = cw * 0.54;
@@ -661,9 +669,14 @@ export function buildHall(scene, colliders, tier) {
             g.add(bgPlane);
           }
 
-          const fBox = box(pw + 0.065, ph + 0.065, 0.03, cx, cy + 0.035, -0.02);
-          if (isSpecial) goldParts.push(fBox);
-          else frameParts.push(fBox);
+          if (kit) {
+            const fr = kit.cell.clone().scale((pw + 0.065) / 0.559, (ph + 0.065) / 0.523, 1).translate(cx, cy + 0.035, -0.02);
+            (isSpecial ? goldHD : frameHD).push(fr);
+          } else {
+            const fBox = box(pw + 0.065, ph + 0.065, 0.03, cx, cy + 0.035, -0.02);
+            if (isSpecial) goldParts.push(fBox);
+            else frameParts.push(fBox);
+          }
 
           // Soporte de bronce de la plaquita (unido en una sola malla por vitrina).
           goldParts.push(
@@ -690,6 +703,8 @@ export function buildHall(scene, colliders, tier) {
       g.add(new THREE.Mesh(mergeGeometries(shelfParts), cabShelfMat));
       if (frameParts.length) g.add(new THREE.Mesh(mergeGeometries(frameParts), darkFrameMat));
       if (goldParts.length) g.add(new THREE.Mesh(mergeGeometries(goldParts), goldMat));
+      if (frameHD.length) g.add(new THREE.Mesh(mergeGeometries(frameHD), darkFrameHD));
+      if (goldHD.length) g.add(new THREE.Mesh(mergeGeometries(goldHD), goldFrameHD));
       scene.add(g);
     };
 
@@ -735,7 +750,7 @@ export function buildHall(scene, colliders, tier) {
   }
 
   // Geometrías y materiales compartidos por los nichos (se usan dentro de makeSlot).
-  const frameGeo = (() => {
+  const frameGeo = kit ? kit.niche : (() => {
     const t = 0.05;
     const w = PW + 2 * t;
     const h = PH + 2 * t;
@@ -789,6 +804,11 @@ export function buildHall(scene, colliders, tier) {
   const winGlassGeoL = new THREE.PlaneGeometry(winW - winBar * 2, winH - winBar * 2).translate(winW / 2, 0, 0);
   const winGlassGeoR = new THREE.PlaneGeometry(winW - winBar * 2, winH - winBar * 2).translate(-winW / 2, 0, 0);
   const darkPictureFrameMat = new THREE.MeshLambertMaterial({ color: '#1e1612', emissive: '#0c0806' });
+  // Los marcos de los nichos: con kit son copias con color de vértice (la oclusión horneada).
+  const nicheGold = kit ? withAO(goldMat) : goldMat;
+  const nicheTal = kit ? withAO(talaveraFrameMat) : talaveraFrameMat;
+  const nicheMar = kit ? withAO(marigoldFrameMat) : marigoldFrameMat;
+  const nicheDark = kit ? withAO(darkPictureFrameMat) : darkPictureFrameMat;
   const shelfWoodMat = new THREE.MeshLambertMaterial({ map: trimWood, color: '#c48d56', emissive: '#3d2410', emissiveIntensity: 0.45 });
   const pillBadgeMat = new THREE.MeshBasicMaterial({ color: '#e2d8c8' });
   const DEFAULT_SHELF_GIFTS = ['🧸', '🎾', '🦴', '🧁', '🧶', '🦆'];
@@ -1098,7 +1118,7 @@ export function buildHall(scene, colliders, tier) {
     const { inside, local } = s;
     const mat = new THREE.Mesh(slotMatGeo, new THREE.MeshLambertMaterial({ color: '#ffffff', emissive: '#4a3828', emissiveIntensity: 0.42 }));
     mat.position.z = -DEPTH + 0.01;
-    const border = new THREE.Mesh(frameGeo, darkPictureFrameMat);
+    const border = new THREE.Mesh(frameGeo, nicheDark);
     border.position.set(0, PHOTO_Y, -DEPTH * 0.65 - 0.006);
     const photo = new THREE.Mesh(slotPhotoGeo, new THREE.MeshBasicMaterial({ color: new THREE.Color(0.92, 0.92, 0.92) }));
     photo.position.set(0, PHOTO_Y, -DEPTH * 0.65);
@@ -1692,10 +1712,14 @@ export function buildHall(scene, colliders, tier) {
   // Ofrenda de tres escalones con mantel, papel picado, flores, calaveritas y pan de muerto.
   const cloth = new THREE.MeshLambertMaterial({ color: '#fbf3e6', emissive: '#2a1a14' });
   const steps = [[3.0, 0.35, 1.7, -0.15], [2.4, 0.7, 1.15, -0.42], [1.8, 1.05, 0.6, -0.7]];
+  // Con kit, los tres escalones son un solo mantel con pliegues y aristas redondeadas, más el cordón dorado.
+  if (kit) easel.add(new THREE.Mesh(kit.altar_cloth, withAO(cloth)), new THREE.Mesh(kit.altar_trim, withAO(goldMat)));
   steps.forEach(([w, h, d, z], i) => {
-    const bx = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), cloth);
-    bx.position.set(0, h / 2, z);
-    easel.add(bx);
+    if (!kit) {
+      const bx = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), cloth);
+      bx.position.set(0, h / 2, z);
+      easel.add(bx);
+    }
     const front = z + d / 2 + 0.01;
     const b = picadoBanner(new THREE.Vector3(-w / 2, h - 0.01, front), new THREE.Vector3(w / 2, h - 0.01, front), { sag: 0.0, flags: Math.round(w / 0.32), size: 0.27, seed: i * 5 });
     b.children.forEach((ch) => { if (ch.isMesh) ch.rotation.y = 0; });
@@ -1781,7 +1805,7 @@ export function buildHall(scene, colliders, tier) {
     });
   }
 
-  const fBorder = new THREE.Mesh(new THREE.BoxGeometry(1.36, 1.68, 0.08), goldMat);
+  const fBorder = kit ? new THREE.Mesh(kit.featured, withAO(goldMat)) : new THREE.Mesh(new THREE.BoxGeometry(1.36, 1.68, 0.08), goldMat);
   fBorder.position.set(0, 1.9, -0.6);
   const fMat = new THREE.Mesh(new THREE.PlaneGeometry(1.24, 1.56), matMat.clone());
   fMat.position.set(0, 1.9, -0.555);
@@ -1892,12 +1916,12 @@ export function buildHall(scene, colliders, tier) {
     s.name.visible = true;
     if (s.innerName) s.innerName.visible = !!s.yearsText;
     s.border.material = (m.candles >= 12 || m.eternal || m.bg === 'estrellas')
-      ? goldMat
+      ? nicheGold
       : (m.bg === 'talavera' || m.bg === 'cielo')
-        ? talaveraFrameMat
+        ? nicheTal
         : (m.bg === 'cempasuchil' || m.bg === 'atardecer')
-          ? marigoldFrameMat
-          : darkPictureFrameMat;
+          ? nicheMar
+          : nicheDark;
     if (s.bg !== m.bg) {
       s.mat.material.map = backgroundTexture(m.bg || 'crema');
       s.mat.material.needsUpdate = true;
