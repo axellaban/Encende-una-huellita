@@ -676,7 +676,22 @@ def build_sofa():
     return m
 
 
+HALL_POST_H = 7.4  # POST_H en hall.js
+
+
+def build_hall_post():
+    """Pilar de la pérgola del salón: fuste (pintado) y, aparte, zócalo, anillos y ménsula (piedra). `split` separa los dos."""
+    m = Mesh()
+    m.extend(at(rbox(0.26, HALL_POST_H, 0.26, 0.018, step=2.5, bottom=False), 0, HALL_POST_H / 2, 0))
+    m.split = len(m.f)
+    for (w, h, y, r) in ((0.42, 0.26, 0.13, 0.018), (0.34, 0.10, 0.31, 0.018), (0.31, 0.06, 1.25, 0.012), (0.31, 0.06, HALL_POST_H - 0.55, 0.012),
+                         (0.36, 0.14, HALL_POST_H - 0.42, 0.018), (0.42, 0.10, HALL_POST_H - 0.30, 0.018), (0.30, 0.04, HALL_POST_H - 0.23, 0.01)):
+        m.extend(at(rbox(w, h, w, r, step=0.6), 0, y, 0))
+    return m
+
+
 PIECES = {
+    'hall_post': build_hall_post,
     'vitrine': build_vitrine,
     'sofa': build_sofa,
     'street_lamp': build_street_lamp,

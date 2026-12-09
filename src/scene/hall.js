@@ -1321,8 +1321,20 @@ export function buildHall(scene, colliders, tier, kit = null) {
   const posts = postDeg.map((d) => onRing(d, ROOM_R - 0.38));
   {
     const parts = [];
+    const postHD = kit?.hall_post ? (() => {
+      const paint = postMat.map.clone();
+      paint.wrapS = paint.wrapT = THREE.RepeatWrapping;
+      paint.needsUpdate = true;
+      return [new THREE.MeshLambertMaterial({ map: paint, vertexColors: true }), new THREE.MeshLambertMaterial({ color: '#d9c7a3', emissive: '#2a2012', vertexColors: true })];
+    })() : null;
     for (const pt of posts) {
-      parts.push(new THREE.BoxGeometry(0.26, POST_H, 0.26).translate(pt.x, POST_H / 2, pt.z).toNonIndexed());
+      if (postHD) {
+        const hd = new THREE.Mesh(kit.hall_post, postHD);
+        hd.position.set(pt.x, 0, pt.z);
+        scene.add(hd);
+      } else {
+        parts.push(new THREE.BoxGeometry(0.26, POST_H, 0.26).translate(pt.x, POST_H / 2, pt.z).toNonIndexed());
+      }
       colliders.circles.push({ x: pt.x, z: pt.z, r: 0.2 });
     }
     // Vigas entre pilares, todo alrededor (también sobre la entrada y las bocas).
