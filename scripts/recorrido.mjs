@@ -26,7 +26,7 @@ function check(tag, name, cond, extra = '') {
   if (!cond) fails++;
   console.log(`${cond ? '✓' : '✗'} [${tag}] ${name}${extra ? ` (${extra})` : ''}`);
 }
-const wait = (p, ms) => p.waitForTimeout(ms);
+const wait = (p, ms) => p.waitForTimeout(ms * SLOW); // en Ultra (swiftshader, <1 fps) todo tarda más
 const isOpen = (p, sel) => p.evaluate((s) => !!document.querySelector(s)?.open, sel);
 const visible = (p, sel) => p.evaluate((s) => {
   const el = document.querySelector(s);
@@ -43,7 +43,7 @@ const toastText = (p) => text(p, '#toast');
 const toastIs = (p, re, ms = 9000) => p.waitForFunction((src) => new RegExp(src, 'i').test(document.querySelector('#toast')?.textContent || ''), re.source, { timeout: ms }).then(() => true, () => false);
 // Clic "de verdad" (que el elemento esté visible y no tapado); si falla, cuenta como error.
 // Con Ultra el emulador por software da menos de un cuadro por segundo: los tiempos de espera se multiplican.
-const SLOW = ONLY.includes('ultra') ? 4 : 1;
+const SLOW = ONLY.includes('ultra') ? 5 : 1;
 async function tap(p, tag, sel, label = sel) {
   try { await p.click(sel, { timeout: 15000 * SLOW }); return true; } catch (e0) {
     // Con el emulador a ~1 cuadro por segundo, Playwright a veces no llega a ver el botón "quieto"
@@ -72,7 +72,7 @@ async function hub(p, tag, sel, label) {
 async function enter(p, { welcomed = true } = {}) {
   await p.goto(`${URL0}/?debug`, { waitUntil: 'load' });
   await p.waitForSelector('#enter:not([disabled])', { timeout: 90000 });
-  await p.click('#enter');
+  await p.click('#enter', { timeout: 30000 * SLOW });
   await wait(p, 1500);
   // Un toque en el canvas salta la intro.
   await p.mouse.click(Math.round(p.viewportSize().width * 0.7), 200);
