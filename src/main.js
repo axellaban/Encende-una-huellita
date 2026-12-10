@@ -17,7 +17,7 @@ import './styles.css';
 inject();
 import { connect, myTokens } from './api.js';
 import { downloadDemoBackup } from './migrate.js';
-import { buildWorld, SPAWN, HALL_CENTER, uTime, creekZ, CREEK_HALF, onPath, insideHall, inCorridor, onBridge, inWater, groundY } from './scene/world.js';
+import { buildWorld, SPAWN, HALL_CENTER, ROOM_R, uTime, creekZ, CREEK_HALF, onPath, insideHall, inCorridor, onBridge, inWater, groundY } from './scene/world.js';
 import { buildHall, SLOTS_PER_FLOOR, EASEL_POS } from './scene/hall.js';
 import { createControls } from './scene/controls.js';
 import { createLanterns } from './scene/lanterns.js';
@@ -589,6 +589,7 @@ async function buildScene() {
   await breathe();
   hall = buildHall(scene, world.colliders, tier, ultra?.kit ?? null);
   mark('salon');
+  if (ultra?.hallLight) ultra.mod.createHallLight(scene, ultra.hallLight, HALL_CENTER, ROOM_R - 0.05);
   await breathe();
   lanterns = createLanterns(scene, tier);
   offerFx = createOfferFx(scene);

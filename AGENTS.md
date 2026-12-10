@@ -191,6 +191,10 @@ Node 22. Sin dependencias de servidor (sólo `three` y `vite`).
     (`spiritMaterial(rim, k, uniformsCompartidos, largo)`): el vértice se infla a lo largo de la normal (`uShell`) y el fragmento descarta hebras por
     celda (hash de `vSpiritPos`), cada capa con menos hebras; el aro de luz va al 30 % en las capas. Cuestan ~54k triángulos por mascota, así que
     `setFur(on)` las apaga a más de 15 m de la cámara (`FUR2` en `spirits.js`). Si tocás `createPet`, acordate de `shells` en `setOpacity`/`dispose`.
+    (o) **Luz horneada del piso del salón** (`blender/bake_hall_light.py` → `public/ultra/hall_ao.webp`, `hall_gi.webp`, `hall_light.json`; `loadHallLight`/`createHallLight` en `ultra.js`, se arma en `main.js` justo después de `buildHall`): un solo disco a y=0,185 que
+    MULTIPLICA el piso (blend `Zero`/`SrcColor`, el buffer es de punto flotante): la oclusión del cielo (Cycles; rincones del muro, pilares y ofrenda) y un rebote cálido de un rebote
+    de velas y faroles contra el muro y el mantel (numpy: el compositor de Blender 5 no anda sin GPU). Multiplicar (y no sumar) conserva la veta de la madera.
+    Si cambiás el plano del salón, la ofrenda o los faroles del salón, cambiá las constantes de arriba del script y volvé a hornear.
     (m) Rebote cálido aproximado: en Ultra el color de abajo de la luz hemisférica (`hemi` en `world.js`) es madera (`#523119`) en vez de marrón apagado; da calidez a los vientres de vigas, mesas y flores. No es luz horneada: eso sigue pendiente.
     (j) **Presupuesto de triángulos** (medido con `?perf`, contando todos los pases): Ultra pasó de ~4,4M a ~2,2M en el salón (Alta: ~1,7M). Pasto de 5 filas
     y 24.000 matas, cempasúchil de 4 vueltas, y el pase de sombras de contacto (`ao.js`) deja afuera toda malla instanciada de 250+ copias (pasto, flores,

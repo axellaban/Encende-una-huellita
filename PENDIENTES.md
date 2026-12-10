@@ -199,6 +199,7 @@ compu, modo demo y sin WebGL pasaron antes del ascensor, y SE también con el as
 - Macetas del altar y de las entradas de pasillo con `kit.pot` escalada; discos de agua del camino con arruguitas y destellos (Ultra).
 - **Velas, flores, fuente con reflejos, personajes, espíritus y obituario en Ultra (10/12/2026), hecho** (`AGENTS.md` → "Velas, flores, fuente, personajes y espíritus en Ultra"). Falta mirarlo en una placa real; el recorrido Ultra en swiftshader (<1 fps) falla por tiempos en pasos de interacción (regalito, editar, caminar 0,7 m...), no por errores de JS.
 - Siguiente: lo que se vaya viendo en una placa real (FPS) y hojitas en las copas del valle abierto.
+- Luz horneada del salón (10/12/2026): hecha una primera versión (oclusión + rebote en el piso, `AGENTS.md` → (o)). Queda hornear también paredes y techo de las vigas (hoy sólo el piso).
 - Ojo con el recorrido (`scripts/recorrido.mjs`): no cubre Ultra; correrlo con `huellita.quality=ultra`.
 
 **Pedidos nuevos del dueño (24/11), sin empezar — hacer primero:**

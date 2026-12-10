@@ -117,10 +117,75 @@ export async function loadPack() {
       loadKit(),
     ]);
     setSurfacePack(pack);
-    return { pack, env, kit };
+    const hallLight = await loadHallLight();
+    return { pack, env, kit, hallLight };
   } catch {
     return null;
   }
+}
+
+// ---------- luz horneada del salón ----------
+// blender/bake_hall_light.py: oclusión del cielo (se multiplica sobre el piso) y rebote cálido de velas y faroles
+// contra el muro y el mantel (se suma). Si algo falta, el salón queda como en "Alta".
+async function loadHallLight() {
+  try {
+    const [meta, ao, gi] = await Promise.all([
+      fetch(`${BASE}hall_light.json`).then((r) => r.json()),
+      loadImage(`${BASE}hall_ao.webp`),
+      loadImage(`${BASE}hall_gi.webp`),
+    ]);
+    if (!ao || !gi) return null;
+    const tex = (img) => {
+      const t = new THREE.Texture(img);
+      t.colorSpace = THREE.NoColorSpace;
+      t.minFilter = THREE.LinearFilter;
+      t.magFilter = THREE.LinearFilter;
+      t.generateMipmaps = false;
+      t.needsUpdate = true;
+      return t;
+    };
+    return { size: meta.size, scale: meta.scale, ao: tex(ao), gi: tex(gi) };
+  } catch {
+    return null;
+  }
+}
+
+// Un disco sobre el piso del salón (centro `center`, radio `radius`) que MULTIPLICA lo que ya hay: la oclusión
+// oscurece los rincones (muro, pilares, ofrenda) y el rebote cálido tiñe el piso junto al muro y la ofrenda sin
+// borrar la veta de la madera (sumar un color liso lo lavaba). El mapa mira a -Z en la fila de arriba.
+export function createHallLight(scene, light, center, radius, y = 0.185) {
+  const geo = new THREE.CircleGeometry(radius, 72).rotateX(-Math.PI / 2);
+  const mat = new THREE.ShaderMaterial({
+    uniforms: { uAO: { value: light.ao }, uGI: { value: light.gi } },
+    vertexShader: `varying vec2 vUv;
+      void main() {
+        vUv = vec2(position.x / ${light.size.toFixed(3)} + 0.5, 0.5 - position.z / ${light.size.toFixed(3)});
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }`,
+    fragmentShader: `uniform sampler2D uAO; uniform sampler2D uGI; varying vec2 vUv;
+      void main() {
+        float o = mix(1.0, texture2D(uAO, vUv).r, 0.8);
+        float g = texture2D(uGI, vUv).r;
+        g = g * g;
+        vec3 warm = vec3(1.0, 0.55, 0.22) * g * 1.1;
+        gl_FragColor = vec4(vec3(o) * (vec3(1.0) + warm), 1.0);
+      }`,
+    transparent: true,
+    depthWrite: false,
+    polygonOffset: true,
+    polygonOffsetFactor: -2,
+    polygonOffsetUnits: -2,
+    blending: THREE.CustomBlending,
+    blendEquation: THREE.AddEquation,
+    blendSrc: THREE.ZeroFactor,
+    blendDst: THREE.SrcColorFactor,
+  });
+  const m = new THREE.Mesh(geo, mat);
+  m.position.set(center.x, y, center.z);
+  m.frustumCulled = false;
+  m.renderOrder = 1;
+  scene.add(m);
+  return m;
 }
 
 // ---------- materiales ----------
