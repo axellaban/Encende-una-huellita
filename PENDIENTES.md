@@ -14,8 +14,9 @@ Del 1/12 al 6/1, en todos los niveles (celular incluido), se apaga en Opciones. 
       aurora, luces que titilan, papel picado de posada, gorros de Papá Noel, farolitos navideños, cascabeles.
 - [ ] Probar en un iPhone real: memoria (suma ~1 MB de geometría y ~160k triángulos) y que la nieve no tape
       la interfaz. En el emulador anduvo en Ahorro, Media, Alta y Ultra sin errores.
-- [ ] Ideas: villancico propio sintetizado en `audio.js`, que los renos caminen un poco, guirnalda en el ascensor,
-      y nieve en los pisos altos (ahora sólo cae en el jardín).
+- [x] Vals navideño propio (cajita de música y cascabeles), coronas sobre los ascensores y festones de luces dentro del salón.
+- [ ] Ideas: que los renos caminen un poco (habría que hornear patas que se muevan), un arbolito chico
+      dentro del salón, y más nieve en los pisos altos (ahora cae al 35 %).
 
 ## 🆕 27/11/2026: el libro de "La sexta etapa" en el piso 99
 

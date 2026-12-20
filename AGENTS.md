@@ -224,10 +224,10 @@ Node 22. Sin dependencias de servidor (sólo `three` y `vite`).
     salón y los pasillos) y lo marcado `userData.noSnow`; cantidad por material en `userData.snowCover` (suelo 1, camino 0,22).
     Encadena el `customProgramCacheKey` original. (4) `createNavidad`: nieve que cae (Points alrededor de la cámara; 3400/2400/1500/900
     según calidad; se apaga bajo techo y arriba), el árbol en la plazoleta con bolitas que titilan (instanceColor HDR → bloom), regalos,
-    renos con trineo, muñecos, coronas en los faroles y en la entrada del salón, bastones con guirnaldas de luces en el camino y luces
-    sobre el muro del salón. (5) En `main.js`: papel picado de posada (`PICADO_COLORS`), gorros de Papá Noel (`setXmasHats`),
-    farolitos de papel rojos/dorados/verdes (`setXmasLanterns`, antes de armar el jardín), pisadas en nieve y sin grillos
-    (`setWinter`), la patada a la pelota levanta nieve (`offerFx.setSnowKick`) y un aviso una vez por sesión al terminar la intro.
+    renos con trineo, muñecos, coronas en los faroles, en la entrada del salón y sobre la puerta de cada ascensor, bastones con guirnaldas
+    de luces en el camino, luces sobre el muro del salón y festones de lamparitas por dentro, bajo la cornisa (salvo frente a los ascensores). (5) En `main.js`: papel picado de posada (`PICADO_COLORS`), gorros de Papá Noel (`setXmasHats`),
+    farolitos de papel rojos/dorados/verdes (`setXmasLanterns`, antes de armar el jardín), pisadas en nieve, sin grillos y, en el jardín, un **vals navideño
+    propio** de cajita de música con cascabeles (`WINTER_WALTZ` en `audio.js`, en Sol mayor como el colchón; `setWinter`), la patada a la pelota levanta nieve (`offerFx.setSnowKick`) y un aviso una vez por sesión al terminar la intro.
     Costo medido en el celular (Ahorro, plazoleta): +15 dibujos, +12 shaders, +160k triángulos. Si cambiás el plano (plazoleta,
     camino, faroles, salón) revisá que no quede nada encimado (`findClear` busca lugar libre para renos y muñecos).
     Los halos de los farolitos de papel se apagan cerca de la cámara (`nearFade` en `lanterns.js`): a 2 m lavaban media pantalla.

@@ -11,7 +11,7 @@
 import * as THREE from 'three';
 import {
   uTime, HALL_CENTER, ROOM_R, ROOM_WALL_H, ROOM_ARCS, CORRIDOR, corridorFrame, CORRIDOR_DEG, PLAZA, LAMP_SPOTS,
-  PATH_HALF, PATH_START, BRIDGE, WIND_DIR, onPath, inFeature, inWater, insideHall, nearCreek, MEADOW, MEADOW_R,
+  PATH_HALF, PATH_START, BRIDGE, WIND_DIR, ELEVATOR_POSITIONS, LIFT_DEGS, LIFT_WIDTH, onPath, inFeature, inWater, insideHall, nearCreek, MEADOW, MEADOW_R,
 } from './world.js';
 import { glowTexture } from './textures.js';
 
@@ -556,6 +556,12 @@ export function createNavidad(scene, { kit, tier, colliders, ground, pixelRatio 
       const r = ROOM_R + 0.42;
       spots.push({ p: [HALL_CENTER.x + Math.sin(a) * r, 3.1, HALL_CENTER.z + Math.cos(a) * r], rotY: a, s: 1.55, hall: true });
     }
+    // Una sobre la puerta de cada ascensor, por dentro, entre el indicador de piso y el cartel.
+    ELEVATOR_POSITIONS.forEach((pos, i) => {
+      const rotY = THREE.MathUtils.degToRad(LIFT_DEGS[i]) + Math.PI;
+      const front = new THREE.Vector3(Math.sin(rotY), 0, Math.cos(rotY)).multiplyScalar(0.27);
+      spots.push({ p: [pos.x + front.x, 3.5, pos.z + front.z], rotY, s: 0.6, hall: true });
+    });
     const mat = kitMaterial(tier, { roughness: 0.85 });
     const byPlace = [spots.filter((s) => !s.hall), spots.filter((s) => s.hall)];
     byPlace.forEach((list, k) => {
@@ -610,6 +616,7 @@ export function createNavidad(scene, { kit, tier, colliders, ground, pixelRatio 
 
   // ---------- guirnalda de luces sobre el muro del salón (se ve de lejos) ----------
   const hallPts = [];
+  const innerPts = [];
   const hallWire = [];
   for (const [d0, d1] of ROOM_ARCS) {
     const n = Math.max(1, Math.round(((d1 - d0) * Math.PI / 180 * ROOM_R) / 2.2));
@@ -621,6 +628,22 @@ export function createNavidad(scene, { kit, tier, colliders, ground, pixelRatio 
       stringBetween([HALL_CENTER.x + Math.sin(a0) * r, y, HALL_CENTER.z + Math.cos(a0) * r], [HALL_CENTER.x + Math.sin(a1) * r, y, HALL_CENTER.z + Math.cos(a1) * r], 0.34, 0.3, hallPts, hallWire);
     }
   }
+  // Y por dentro, festones de lamparitas cálidas bajo la cornisa (salvo frente a los ascensores, que son planos).
+  const liftHalf = THREE.MathUtils.radToDeg(Math.asin(LIFT_WIDTH / 2 / ROOM_R)) + 1.5;
+  for (const [d0, d1] of ROOM_ARCS) {
+    const n = Math.max(1, Math.round(((d1 - d0) * Math.PI / 180 * ROOM_R) / 1.9));
+    for (let i = 0; i < n; i++) {
+      const e0 = d0 + (d1 - d0) * (i / n);
+      const e1 = d0 + (d1 - d0) * ((i + 1) / n);
+      if (LIFT_DEGS.some((L) => Math.max(e0, e1) > L - liftHalf && Math.min(e0, e1) < L + liftHalf)) continue;
+      const a0 = THREE.MathUtils.degToRad(e0);
+      const a1 = THREE.MathUtils.degToRad(e1);
+      const r = ROOM_R - 0.32;
+      const y = ROOM_WALL_H - 0.12;
+      stringBetween([HALL_CENTER.x + Math.sin(a0) * r, y, HALL_CENTER.z + Math.cos(a0) * r], [HALL_CENTER.x + Math.sin(a1) * r, y, HALL_CENTER.z + Math.cos(a1) * r], 0.28, 0.26, innerPts, hallWire);
+    }
+  }
+  if (innerPts.length) inHall.add(bulbs(innerPts, (i) => (i % 3 ? WARM : BULB_COLORS[(i / 3 | 0) % BULB_COLORS.length]), 0.038, 0.8));
   if (hallPts.length) inHall.add(bulbs(hallPts, (i) => (i % 2 ? WARM : BULB_COLORS[(i >> 1) % BULB_COLORS.length]), 0.045, 0.8));
   if (lightPts.length) root.add(bulbs(lightPts, (i) => lightCol[i], 0.04, 1));
   const wireMat = new THREE.LineBasicMaterial({ color: '#1a2a1e', fog: true });

@@ -167,6 +167,38 @@ function bell(midi, t, vel = 1) {
   }
   g.connect(music);
 }
+// Navidad: vals de cajita de música en Sol mayor (composición propia), campanitas en la melodía y
+// cascabeles suaves en el 2 y el 3. Cada compás: [bajo, acorde, [[nota, tiempo], ...]].
+// G – Em – C – D – G – Bm – Am – D7 – C – G/B – Am – D – G – Em – D7 – G.
+const G = [59, 62, 67], EM = [59, 64, 67], C = [60, 64, 67], D = [57, 62, 66], BM = [59, 62, 66], AM = [57, 60, 64], D7 = [57, 60, 66];
+const WINTER_WALTZ = [
+  [43, G, [[83, 0], [81, 1], [79, 2]]], [40, EM, [[76, 0], [79, 2]]], [48, C, [[84, 0], [83, 2]]], [50, D, [[81, 0]]],
+  [43, G, [[79, 0], [83, 1], [86, 2]]], [47, BM, [[86, 0], [83, 2]]], [45, AM, [[81, 0], [84, 1], [83, 2]]], [50, D7, [[81, 0], [78, 2]]],
+  [48, C, [[79, 0], [76, 2]]], [47, G, [[79, 0], [83, 2]]], [45, AM, [[84, 0], [83, 1], [81, 2]]], [50, D, [[78, 0], [81, 2]]],
+  [43, G, [[83, 0], [86, 2]]], [40, EM, [[88, 0], [86, 1], [83, 2]]], [50, D7, [[81, 0], [84, 1], [78, 2]]], [43, G, [[79, 0]]],
+];
+let noiseBuf = null;
+// Cascabeles del vals: un soplo de ruido agudo muy corto.
+function shaker(t, vel = 1) {
+  if (!noiseBuf) {
+    noiseBuf = ctx.createBuffer(1, Math.floor(ctx.sampleRate * 0.25), ctx.sampleRate);
+    const d = noiseBuf.getChannelData(0);
+    for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+  }
+  const src = ctx.createBufferSource();
+  src.buffer = noiseBuf;
+  const hp = ctx.createBiquadFilter();
+  hp.type = 'highpass';
+  hp.frequency.value = 6500;
+  const g = ctx.createGain();
+  g.gain.setValueAtTime(0.0001, t);
+  g.gain.linearRampToValueAtTime(0.03 * vel, t + 0.008);
+  g.gain.exponentialRampToValueAtTime(0.0001, t + 0.16);
+  src.connect(hp).connect(g).connect(music);
+  src.start(t);
+  src.stop(t + 0.2);
+}
+
 // 'garden' (vals en menor con guitarra), 'hall' (más lento, con campanitas en la melodía)
 // o 'sky' (mayor, campanitas y guitarra suave, más lento).
 let mood = 'garden';
@@ -180,6 +212,19 @@ function scheduleChime() {
       const chords = mood === 'sky' ? SKY_CHORDS : CHORDS;
       const melody = mood === 'sky' ? SKY_MELODY : MELODY;
       if (nextT < ctx.currentTime) nextT = ctx.currentTime + 0.1;
+      while (winter && mood === 'garden' && nextT < ctx.currentTime + 1.2) {
+        const wb = 60 / 84;
+        const [bass, chord, mel] = WINTER_WALTZ[bar % WINTER_WALTZ.length];
+        pluck(bass, nextT, 0.8);
+        chord.forEach((n, i) => bell(n, nextT + wb + i * 0.02, 0.22));
+        chord.forEach((n, i) => bell(n, nextT + wb * 2 + i * 0.02, 0.18));
+        // La primera vuelta sin melodía (entra de a poco); después, siempre.
+        if (bar >= WINTER_WALTZ.length / 2) for (const [n, b] of mel) bell(n, nextT + b * wb + 0.01, 0.75);
+        shaker(nextT + wb, 0.7);
+        shaker(nextT + wb * 2, 0.5);
+        nextT += wb * 3;
+        bar++;
+      }
       while (nextT < ctx.currentTime + 1.2) {
         const [bass, chord] = chords[bar % chords.length];
         pluck(bass, nextT, mood === 'sky' ? 0.7 : 1);
