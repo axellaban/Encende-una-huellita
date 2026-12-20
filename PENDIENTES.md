@@ -4,6 +4,19 @@ Lista para quien siga el proyecto (persona o IA). Leé primero [`AGENTS.md`](AGE
 Prioridad: **P0** = verificar/arreglar antes de mostrarlo a más gente, **P1** = lo que más suma,
 **P2** = completa el relevamiento del sitio de referencia, **P3** = deuda técnica y mejoras.
 
+## 🆕 20/12/2026: modo Navidad (nieve, árbol gigante, renos), horneado con Blender
+
+Pedido del dueño: "transformemos todo en Navidad… árbol gigante hermosísimo, copos de nieve, muy cozy, renos".
+Del 1/12 al 6/1, en todos los niveles (celular incluido), se apaga en Opciones. Ver AGENTS → Modo Navidad.
+- [x] Paquete horneado (`blender/bake_navidad.py` → `public/navidad/navidad.bin`, ~1 MB): árbol, guirnalda, estrella,
+      renos (parado, echado, cabeza que mira), trineo, muñeco de nieve, coronas, bastones y regalos.
+- [x] Nieve que cae, nieve acumulada en todo lo que mira para arriba (salvo bajo techo), cielo de invierno con
+      aurora, luces que titilan, papel picado de posada, gorros de Papá Noel, farolitos navideños, cascabeles.
+- [ ] Probar en un iPhone real: memoria (suma ~1 MB de geometría y ~160k triángulos) y que la nieve no tape
+      la interfaz. En el emulador anduvo en Ahorro, Media, Alta y Ultra sin errores.
+- [ ] Ideas: villancico propio sintetizado en `audio.js`, que los renos caminen un poco, guirnalda en el ascensor,
+      y nieve en los pisos altos (ahora sólo cae en el jardín).
+
 ## 🆕 27/11/2026: el libro de "La sexta etapa" en el piso 99
 
 En el último piso, frente a la fuente, un atril con un libro grande abierto; tocándolo se lee "La sexta

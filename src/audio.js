@@ -235,6 +235,28 @@ export function step(surface = 'grass') {
     }
     return;
   }
+  if (surface === 'snow') {
+    // Nieve: un crujido granulado (chasquidos sueltos, apagados).
+    const len = 0.16;
+    const b = ctx.createBuffer(1, Math.ceil(ctx.sampleRate * len), ctx.sampleRate);
+    const d = b.getChannelData(0);
+    for (let i = 0; i < d.length; i++) {
+      const env = Math.sin(Math.PI * i / d.length) ** 0.7;
+      d[i] = (Math.random() < 0.22 ? Math.random() * 2 - 1 : (Math.random() * 2 - 1) * 0.15) * env;
+    }
+    const src = ctx.createBufferSource();
+    src.buffer = b;
+    src.playbackRate.value = 0.8 + Math.random() * 0.35;
+    const f = ctx.createBiquadFilter();
+    f.type = 'bandpass';
+    f.frequency.value = 1500 + Math.random() * 500;
+    f.Q.value = 0.6;
+    const g = ctx.createGain();
+    g.gain.value = 0.075;
+    src.connect(f).connect(g).connect(sfx);
+    src.start(t);
+    return;
+  }
   const len = surface === 'grass' ? 0.08 : 0.05;
   const b = ctx.createBuffer(1, Math.ceil(ctx.sampleRate * len), ctx.sampleRate);
   const d = b.getChannelData(0);
@@ -357,6 +379,26 @@ export function clink() {
   }
 }
 
+// Cascabeles (el collar de un reno, el trineo): golpecitos metálicos brillantes, inarmónicos, uno atrás del otro.
+export function jingle(hits = 7) {
+  if (!ctx || !soundsOn) return;
+  const t0 = ctx.currentTime;
+  for (let h = 0; h < hits; h++) {
+    const t = t0 + h * (0.055 + Math.random() * 0.05);
+    const base = 2600 + Math.random() * 700;
+    for (const k of [1, 1.47, 2.09, 2.76]) {
+      const o = ctx.createOscillator();
+      o.frequency.value = base * k;
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.018 / k, t);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + 0.18 + Math.random() * 0.1);
+      o.connect(g).connect(sfx);
+      o.start(t);
+      o.stop(t + 0.3);
+    }
+  }
+}
+
 // Grillos: ráfagas cortas de un tono agudo.
 function cricket() {
   const t0 = ctx.currentTime;
@@ -380,9 +422,13 @@ function cricket() {
   if (pan) pan.connect(nature);
 }
 
+// Navidad: en la nieve no hay grillos.
+let winter = false;
+export function setWinter(on) { winter = on; }
+
 function scheduleCricket() {
   cricketTimer = setTimeout(() => {
-    if (soundsOn && nature.gain.value > 0.01) cricket();
+    if (soundsOn && !winter && nature.gain.value > 0.01) cricket();
     scheduleCricket();
   }, 600 + Math.random() * 2200);
 }

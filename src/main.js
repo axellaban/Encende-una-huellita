@@ -20,14 +20,15 @@ import { downloadDemoBackup } from './migrate.js';
 import { buildWorld, SPAWN, HALL_CENTER, ROOM_R, uTime, creekZ, CREEK_HALF, onPath, insideHall, inCorridor, onBridge, inWater, groundY } from './scene/world.js';
 import { buildHall, SLOTS_PER_FLOOR, EASEL_POS } from './scene/hall.js';
 import { createControls } from './scene/controls.js';
-import { createLanterns } from './scene/lanterns.js';
+import { createLanterns, setXmasLanterns } from './scene/lanterns.js';
 import { createCozy, JAR_POS } from './scene/cozy.js';
 import { createAvatars } from './scene/avatars.js';
 import { createElevator } from './scene/elevator.js';
 import { createSpirits, MEADOW } from './scene/spirits.js';
 import { setUltraPets } from './scene/petRig.js';
-import { createHeaven, FLOORS } from './scene/heaven.js';
-import { createCharacter, setUltraCharacters } from './scene/character.js';
+import { createHeaven, FLOORS, NIGHT } from './scene/heaven.js';
+import { navidadOn, setNavidadChoice, loadNavidadKit, applyWinter, snowCover, createNavidad } from './scene/navidad.js';
+import { createCharacter, setUltraCharacters, setXmasHats } from './scene/character.js';
 import { createOfferFx } from './scene/gifts3d.js';
 import { createSparkles } from './scene/sparkles.js';
 import { createAir } from './scene/air.js';
@@ -100,7 +101,7 @@ import { GUIDE_STEPS, ART, renderGuide } from './guide.js';
   void PICADO_COLORS;
 }
 import { portraitCanvas } from './scene/textures.js';
-import { setMusic, setSounds, isMusicOn, isSoundsOn, sparkle, tick, pauseAll, ding, setRiver, setMood, step, boop, clink, liftDoors, liftHum, petVoice } from './audio.js';
+import { setMusic, setSounds, isMusicOn, isSoundsOn, sparkle, tick, pauseAll, ding, setRiver, setMood, step, boop, clink, liftDoors, liftHum, petVoice, jingle, setWinter } from './audio.js';
 import { TIERS, isMobile, pickTier, savedQuality, saveQuality, stepDownForSession, bootOk, bootAlive, createQualityMonitor, createAdaptiveResolution, reducedMotion } from './quality.js';
 import { FEATURED } from '../server/seed.js';
 
@@ -200,6 +201,9 @@ let controls;
 let lanterns;
 let offerFx; // los gestos de la ofrenda en 3D (llamita, flor, regalito, corazones)
 let sparkles; // brillitos que caen en el aire
+// Navidad (diciembre y hasta Reyes): nieve, el árbol de la plazoleta, renos... ver scene/navidad.js.
+const NAVIDAD = navidadOn();
+let xmas = null;
 let air; // Ultra: polen, pétalos y hojitas que lleva el viento (scene/air.js)
 let sunShadows = null; // la luz del sol con sombras (pisos del cielo, calidad alta)
 const sunDir = new THREE.Vector3();
@@ -579,8 +583,15 @@ async function buildScene() {
       }
     } catch { /* sin paquete: queda como "Alta" */ }
   }
+  // El paquete de Navidad se baja mientras se arma el jardín.
+  const xmasKit = NAVIDAD ? loadNavidadKit() : null;
+  setXmasHats(NAVIDAD);
+  setXmasLanterns(NAVIDAD);
+  // Papel picado de posada: rojo, verde, blanco, dorado y celeste escarcha.
+  if (NAVIDAD) PICADO_COLORS.splice(0, PICADO_COLORS.length, '#d4202f', '#1f8a4c', '#f4efe6', '#e8b33c', '#b3122a', '#2f9d63', '#9fc4e8');
   setupRenderer();
   world = buildWorld(scene, tier, ultra?.kit ?? null);
+  if (NAVIDAD) applyWinter(scene, world, NIGHT, tier);
   const savedSky = store.get('huellita.sky') || 'night';
   world.setSkyMood?.(savedSky);
   mark('mundo');
@@ -597,10 +608,14 @@ async function buildScene() {
   if (!reduced && ultra) air = createAir(scene, renderer.getPixelRatio());
   cozy = createCozy(scene, tier, world.colliders, world.ground, ultra?.kit ?? null);
   await breathe();
+  const beforeAvatars = new Set(scene.children);
   avatars = createAvatars(scene);
+  const avatarRoots = scene.children.filter((c) => !beforeAvatars.has(c));
   elevator = createElevator(scene, world.colliders, Math.random, ultra?.kit ?? null);
   // El libro de "La sexta etapa" en el piso 99, frente a la fuente.
   tome3d = createTome(scene, world.colliders, EASEL_POS);
+  // Lo que se arma de acá en adelante (tu personaje, los espíritus, los visitantes) no junta nieve.
+  const snowRoots = NAVIDAD ? scene.children.filter((c) => !avatarRoots.includes(c)) : [];
   avatars.visible = store.get('huellita.quiet') !== '1';
   controls = createControls(camera, canvas, world.colliders, { reduced });
   // Al aterrizar de un planeo: un puf de brillitos y un pasito.
@@ -620,6 +635,13 @@ async function buildScene() {
     // Relieve y brillo en las superficies horneadas, y el cielo como ambiente (antes de precompilar los shaders).
     ultra.mod.applySurfaces(scene, ultra, renderer);
     ultra.mod.applyEnvironment(scene, renderer, ultra);
+  }
+  if (NAVIDAD) {
+    // Nieve sobre todo lo que mira hacia arriba (después de applySurfaces, que cambia materiales) y las piezas de Blender.
+    snowCover(snowRoots);
+    xmas = createNavidad(scene, { kit: await xmasKit, tier, colliders: world.colliders, ground: world.ground, pixelRatio: renderer.getPixelRatio(), reduced });
+    offerFx.setSnowKick(true);
+    setWinter(true);
   }
   // Bruma en capas sobre el río y a lo lejos (se esconde con el jardín en los pisos del cielo).
   mist = createMist(world.ground, { tier, reduced });
@@ -647,8 +669,10 @@ async function buildScene() {
   controls.onTap((e) => {
     if (document.body.classList.contains('intro')) return skipIntro();
     if (!sheetEl.hidden) { closeSheet(); return; }
-    const hit = cast(e, [...hall.pickables(), ...hall.blockers, ...(world.colliders.up ? [] : cozy.pickables), ...spirits.pickables, ...elevator.hits, ...(tome3d?.visible ? [tome3d.hit] : []), ...world.walkable]);
+    const hit = cast(e, [...hall.pickables(), ...hall.blockers, ...(world.colliders.up ? [] : [...cozy.pickables, ...(xmas?.pickables ?? [])]), ...spirits.pickables, ...elevator.hits, ...(tome3d?.visible ? [tome3d.hit] : []), ...world.walkable]);
     if (!hit) return;
+    // Un reno: sacude la cabeza y suena su cascabel.
+    if (hit.object.userData.kind === 'reindeer') { xmas.poke(hit.object); jingle(); haptic(8); return; }
     // Un muro: caminar hacia él (no abrir lo que haya del otro lado).
     if (hit.object.userData.kind === 'wall') { controls.walkTo(hit.point.clone().setY(0)); hideHint(); return; }
     if (hit.object.userData.kind === 'jar') { clink(); return openJar(); }
@@ -682,7 +706,7 @@ async function buildScene() {
     hideHint();
   });
   controls.onHover((e) => {
-    const hit = cast(e, [...hall.pickables(), ...hall.blockers, ...(world.colliders.up ? [] : cozy.pickables), ...spirits.pickables, ...elevator.hits, ...(tome3d?.visible ? [tome3d.hit] : [])]);
+    const hit = cast(e, [...hall.pickables(), ...hall.blockers, ...(world.colliders.up ? [] : [...cozy.pickables, ...(xmas?.pickables ?? [])]), ...spirits.pickables, ...elevator.hits, ...(tome3d?.visible ? [tome3d.hit] : [])]);
     const key = hit && hit.distance < 16 ? slotKeyFromHit(hit.object) : null;
     hall.setHover(key);
     canvas.style.cursor = hit && hit.distance < 16 && (key !== null || (hit.object.userData.kind && hit.object.userData.kind !== 'wall')) ? 'pointer' : '';
@@ -781,7 +805,7 @@ async function buildScene() {
         const z = P.pos.z;
         const wet = !world.colliders.up && inWater(x, z);
         if (wet) spirits?.splash(x, z, Math.min(1.25, Math.max(0.6, P.speed / 2.2)));
-        step(world.colliders.up ? 'cloud' : onBridge(x, z, 0.1) ? 'wood' : wet ? 'water' : insideHall(x, z) ? 'wood' : onPath(x, z, 0.1) ? 'stone' : 'grass');
+        step(world.colliders.up ? 'cloud' : onBridge(x, z, 0.1) ? 'wood' : wet ? 'water' : insideHall(x, z) ? 'wood' : onPath(x, z, 0.1) ? 'stone' : NAVIDAD ? 'snow' : 'grass');
       }
     }
     // Si otro visitante pasa cerca, se saludan.
@@ -803,6 +827,7 @@ async function buildScene() {
     }
     sparkles?.update(camera.position);
     air?.update(camera.position);
+    xmas?.update(dt, t, camera.position, P.pos, inCorridor(P.pos.x, P.pos.z) || document.body.classList.contains('riding'), world.colliders.up);
     // El murmullo del río sube al acercarte (en los pisos de arriba no hay río).
     riverT -= dt;
     if (riverT < 0) {
@@ -2258,6 +2283,7 @@ function openMenu() {
   $('#opt-sounds').checked = isSoundsOn();
   $('#opt-watercolor').checked = watercolorOn();
   $('#opt-watercolor').disabled = !watercolor;
+  $('#opt-navidad').checked = NAVIDAD;
   const q = savedQuality();
   syncQualityStatus();
   $('#q-ultra').hidden = isMobile(); // Ultra es sólo para escritorio
@@ -2279,6 +2305,11 @@ $('#opt-music').onchange = (e) => { setMusic(e.target.checked); syncMusicBtn(); 
 $('#opt-watercolor').onchange = (e) => {
   store.set('huellita.watercolor', e.target.checked ? '1' : '0');
   if (watercolor) watercolor.amount = e.target.checked ? 1 : 0;
+};
+$('#opt-navidad').onchange = (e) => {
+  setNavidadChoice(e.target.checked);
+  toast(e.target.checked ? '🎄 Preparando la Navidad…' : '🌼 Volviendo al jardín de siempre…');
+  setTimeout(() => location.reload(), 500);
 };
 $('#opt-sounds').onchange = (e) => { setSounds(e.target.checked); store.set('huellita.sounds', e.target.checked ? '1' : '0'); };
 $$('#opt-quality button').forEach((b) => {
@@ -4565,7 +4596,10 @@ function finishIntro() {
   checkMuertos();
   const st = game.visit();
   setTimeout(() => {
-    if (awayMsg) toast(awayMsg);
+    if (NAVIDAD && !sessionStorage.getItem('huellita.navidad.saludo')) {
+      try { sessionStorage.setItem('huellita.navidad.saludo', '1'); } catch { /* nada */ }
+      toast('🎄 Nieva en el jardín. ¡Feliz Navidad! Hay un árbol enorme en la plazoleta y renos esperándote.');
+    } else if (awayMsg) toast(awayMsg);
     else if (st.isNew && st.n > 1) toast(`🌙 ${st.n} noches seguidas visitando el jardín`);
   }, 1200);
 }

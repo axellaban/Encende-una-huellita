@@ -1,0 +1,689 @@
+// Navidad en el jardín (del 1 de diciembre al 6 de enero, en todos los niveles y también en el celular):
+// nieve que cae alrededor de la cámara, nieve acumulada sobre todo lo que mira hacia arriba (techos, copas,
+// bancos, faroles, el suelo), cielo de invierno, y las piezas horneadas en Blender (blender/bake_navidad.py →
+// public/navidad/navidad.bin): el árbol gigante de la plazoleta con adornos, luces que titilan, guirnalda y
+// estrella; renos que pastan y te miran cuando pasás; el trineo cargado de regalos; muñecos de nieve; coronas
+// en los faroles y en la entrada del salón; bastones de caramelo y guirnaldas de luces por el camino.
+//
+// Se puede apagar en Opciones (o con ?navidad=0) y prender fuera de temporada (?navidad=1).
+// Los colores de las piezas vienen pintados en los vértices (con la oclusión de Cycles ya multiplicada):
+// cada pieza es un solo material, sin texturas.
+import * as THREE from 'three';
+import {
+  uTime, HALL_CENTER, ROOM_R, ROOM_WALL_H, ROOM_ARCS, CORRIDOR, corridorFrame, CORRIDOR_DEG, PLAZA, LAMP_SPOTS,
+  PATH_HALF, PATH_START, BRIDGE, WIND_DIR, onPath, inFeature, inWater, insideHall, nearCreek, MEADOW, MEADOW_R,
+} from './world.js';
+import { glowTexture } from './textures.js';
+
+const KEY = 'huellita.navidad';
+
+// ¿Está la Navidad? La URL manda, después lo que eligió la persona y si no, el calendario.
+export function navidadOn(now = new Date()) {
+  try {
+    const q = new URLSearchParams(location.search).get('navidad');
+    if (q === '0' || q === '1') return q === '1';
+    const s = localStorage.getItem(KEY);
+    if (s === 'on' || s === 'off') return s === 'on';
+  } catch { /* sin almacenamiento: el calendario */ }
+  return inSeason(now);
+}
+export const inSeason = (d) => d.getMonth() === 11 || (d.getMonth() === 0 && d.getDate() <= 6);
+// Lo que coincide con el calendario no se guarda: así, el año que viene vuelve sola.
+export function setNavidadChoice(on) {
+  try {
+    if (on === inSeason(new Date())) localStorage.removeItem(KEY);
+    else localStorage.setItem(KEY, on ? 'on' : 'off');
+  } catch { /* nada */ }
+}
+
+// ---------- el paquete horneado ----------
+// navidad.bin: 4 bytes con el largo de la cabecera JSON, la cabecera y por pieza: posiciones en 16 bits (dentro de
+// su caja lo..hi), normales en 8 bits con signo, color RGB en 8 bits e índices de 16 o 32 bits.
+const toLin = (c) => (c < 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
+const LIN = new Uint16Array(256).map((_, i) => Math.round(toLin(i / 255) * 65535));
+export async function loadNavidadKit() {
+  try {
+    const res = await fetch(`${import.meta.env.BASE_URL}navidad/navidad.bin`);
+    if (!res.ok) return null;
+    const buf = await res.arrayBuffer();
+    const headLen = new DataView(buf).getUint32(0, true);
+    const head = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 4, headLen)));
+    const base = 4 + headLen;
+    const kit = {};
+    for (const [name, e] of Object.entries(head)) {
+      const q = new Uint16Array(buf, base + e.pos, e.vertices * 3);
+      const pos = new Float32Array(e.vertices * 3);
+      for (let i = 0; i < pos.length; i++) {
+        const k = i % 3;
+        pos[i] = e.lo[k] + (q[i] / 65535) * (e.hi[k] - e.lo[k]);
+      }
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+      g.setAttribute('normal', new THREE.BufferAttribute(new Int8Array(buf.slice(base + e.nor, base + e.nor + e.vertices * 3)), 3, true));
+      // Los colores vienen en sRGB (como se pintaron); three espera los de vértice en lineal. Se pasan a 16 bits
+      // para no perder los verdes oscuros del árbol.
+      const c8 = new Uint8Array(buf, base + e.col, e.vertices * 3);
+      const c16 = new Uint16Array(c8.length);
+      for (let i = 0; i < c8.length; i++) c16[i] = LIN[c8[i]];
+      g.setAttribute('color', new THREE.BufferAttribute(c16, 3, true));
+      const I = e.i32 ? Uint32Array : Uint16Array;
+      g.setIndex(new THREE.BufferAttribute(new I(buf.slice(base + e.idx, base + e.idx + e.triangles * 3 * I.BYTES_PER_ELEMENT)), 1));
+      g.computeBoundingSphere();
+      g.userData.extra = e.extra || {};
+      kit[name] = g;
+    }
+    return kit;
+  } catch {
+    return null;
+  }
+}
+
+// ---------- paleta de invierno ----------
+// Noche de nieve: azul profundo arriba, lavanda hacia el horizonte y un resplandor cálido abajo (el pueblo).
+const WINTER = {
+  top: '#060b22', mid: '#16244e', low: '#4b5a92', horizon: '#ffb784',
+  fog: '#2b3658', bg: '#0b1230', hemiSky: '#9fb2e6', hemiGround: '#3c4666', key: '#cfd8ff',
+};
+
+export function applyWinter(scene, world, nightPalette, tier) {
+  if (nightPalette) Object.assign(nightPalette, WINTER);
+  const paint = () => {
+    const U = world.sky.material.uniforms;
+    if (U.uWinter) U.uWinter.value = 1;
+    U.top.value.set(WINTER.top);
+    U.mid.value.set(WINTER.mid);
+    U.low.value.set(WINTER.low);
+    U.horizon.value.set(WINTER.horizon);
+    world.fog.color.set(WINTER.fog);
+    if (scene.background?.isColor) scene.background.set(WINTER.bg);
+    world.hemi.color.set(WINTER.hemiSky);
+    world.hemi.groundColor.set(WINTER.hemiGround);
+    world.moonLight.color.set(WINTER.key);
+  };
+  paint();
+  // Los modos del cielo (atardecer, lluvia de estrellas) también nevados: se pinta encima.
+  const prev = world.setSkyMood;
+  world.setSkyMood = (mode) => {
+    prev?.(mode);
+    paint();
+    const U = world.sky.material.uniforms;
+    if (mode === 'sunset') { U.low.value.set('#8a5a9a'); U.horizon.value.set('#ffa66b'); }
+    if (mode === 'meteors') U.top.value.set('#03061a');
+  };
+  world.fog.density *= 1.12;
+  world.ground.traverse((o) => {
+    // Colinas lejanas nevadas.
+    if (o.name === 'colinas') {
+      const c = o.geometry.attributes.color;
+      const near = new THREE.Color('#56648c');
+      const far = new THREE.Color('#7584b2');
+      for (let i = 0; i < c.count; i++) (o.geometry.attributes.position.getY(i) > 0 ? far : near).toArray(c.array, i * 3);
+      c.needsUpdate = true;
+    }
+    // El pasto apenas asoma: más bajito y escarchado.
+    if (o.name === 'pasto' && o.isInstancedMesh) {
+      const m = new THREE.Matrix4();
+      const s = new THREE.Matrix4().makeScale(0.8, 0.4, 0.8);
+      const col = new THREE.Color();
+      const frost = new THREE.Color('#d7e2f0');
+      for (let i = 0; i < o.count; i++) {
+        o.getMatrixAt(i, m);
+        o.setMatrixAt(i, m.multiply(s));
+        if (o.instanceColor) {
+          o.getColorAt(i, col);
+          o.setColorAt(i, col.lerp(frost, 0.8));
+        }
+      }
+      o.instanceMatrix.needsUpdate = true;
+      if (o.instanceColor) o.instanceColor.needsUpdate = true;
+      // Bajo la nieve queda la mitad de las matas (el cambio de calidad ajusta `count`: se achica también el tope).
+      o.userData.snowKeep = 0.45;
+      o.count = Math.round(o.count * 0.45);
+    }
+  });
+  void tier;
+}
+
+// ---------- nieve acumulada ----------
+// Se inyecta en los materiales Lambert, Phong y Standard: lo que mira hacia arriba se cubre de nieve, con manchones
+// de ruido (más cobertura cuanto más horizontal) y destellos que titilan al mover la cámara. Bajo techo (el piso del
+// salón por debajo del muro, los pasillos) no nieva. `material.userData.snowCover` (0..1) cambia la cobertura:
+// el suelo va entero, el camino pisado casi nada. Las piezas con `userData.noSnow` (y lo que cuelga de ellas) quedan
+// afuera.
+const SNOW_U = {
+  uSnowHall: { value: new THREE.Vector4(HALL_CENTER.x, HALL_CENTER.z, ROOM_R + 0.35, ROOM_WALL_H - 0.3) },
+  uSnowCor: { value: CORRIDOR_DEG.map((_, c) => { const f = corridorFrame(c); return new THREE.Vector4(f.o.x, f.o.z, f.u.x, f.u.z); }) },
+};
+const SNOW_VERT = `vec4 snwP = vec4(transformed, 1.0);
+#ifdef USE_INSTANCING
+  snwP = instanceMatrix * snwP;
+#endif
+snwP = modelMatrix * snwP;
+vSnowW = snwP.xyz;
+vSnowN = normalize((vec4(transformedNormal, 0.0) * viewMatrix).xyz);`;
+const SNOW_FRAG_HEAD = `varying vec3 vSnowW; varying vec3 vSnowN;
+uniform vec4 uSnowHall; uniform vec4 uSnowCor[5]; uniform float uSnowCover; uniform float uSnowAmt;
+float snwH(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+float snwN(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(snwH(i), snwH(i + vec2(1.0, 0.0)), f.x), mix(snwH(i + vec2(0.0, 1.0)), snwH(i + vec2(1.0, 1.0)), f.x), f.y); }
+`;
+const SNOW_FRAG = `float snowK = 0.0;
+{
+  vec3 sn = normalize(vSnowN);
+  float up = smoothstep(0.3, 0.78, sn.y);
+  float roofed = (1.0 - step(uSnowHall.z, length(vSnowW.xz - uSnowHall.xy))) * (1.0 - step(uSnowHall.w, vSnowW.y));
+  for (int i = 0; i < 5; i++) {
+    vec2 d = vSnowW.xz - uSnowCor[i].xy;
+    float s = dot(d, uSnowCor[i].zw);
+    float t = abs(d.x * uSnowCor[i].w - d.y * uSnowCor[i].z);
+    roofed = max(roofed, step(-0.8, s) * step(s, ${(CORRIDOR.len + 0.6).toFixed(2)}) * step(t, ${(CORRIDOR.hw + CORRIDOR.wall + 0.15).toFixed(2)}) * step(vSnowW.y, ${(CORRIDOR.h + 0.15).toFixed(2)}));
+  }
+  float n = snwN(vSnowW.xz * 0.8) * 0.6 + snwN(vSnowW.xz * 3.3 + vSnowW.y) * 0.4;
+  float cover = smoothstep(0.0, 0.3, n + uSnowCover - 0.62 + (up - 0.5) * 0.5);
+  snowK = up * cover * (1.0 - roofed) * uSnowAmt;
+  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.9, 0.93, 1.0), snowK);
+}`;
+const SNOW_PBR = `metalnessFactor = mix(metalnessFactor, 0.0, snowK);
+roughnessFactor = mix(roughnessFactor, 0.62, snowK);`;
+const SNOW_GLINT = `{
+  vec2 gc = floor(vSnowW.xz * 34.0 + vSnowW.y * 7.0);
+  float gh = snwH(gc);
+  float gl = step(0.984, gh) * pow(max(0.0, sin(gh * 420.0 + dot(cameraPosition, vec3(1.3, 0.7, 1.1)) * 1.6)), 10.0);
+  totalEmissiveRadiance += vec3(1.3, 1.45, 1.8) * gl * snowK * (1.0 - smoothstep(6.0, 30.0, distance(cameraPosition, vSnowW)));
+}`;
+
+export function snowCover(roots) {
+  const done = new WeakSet();
+  const patch = (m) => {
+    if (done.has(m) || m.userData.noSnow) return;
+    done.add(m);
+    if (!(m.isMeshLambertMaterial || m.isMeshStandardMaterial || m.isMeshPhongMaterial)) return;
+    if (m.transparent && m.opacity < 0.95) return;
+    if (m.blending === THREE.AdditiveBlending) return;
+    const prev = m.onBeforeCompile;
+    const prevKey = Object.prototype.hasOwnProperty.call(m, 'customProgramCacheKey') ? m.customProgramCacheKey : null;
+    const prevStr = prev.toString();
+    const cover = { value: m.userData.snowCover ?? 0.72 };
+    // Pétalos y hojas finas (doble cara): menos nieve, si no las flores quedan blancas.
+    const amt = { value: m.side === THREE.DoubleSide ? 0.45 : 1 };
+    m.onBeforeCompile = (sh, r) => {
+      prev.call(m, sh, r);
+      Object.assign(sh.uniforms, SNOW_U, { uSnowCover: cover, uSnowAmt: amt });
+      sh.vertexShader = `varying vec3 vSnowW; varying vec3 vSnowN;\n${sh.vertexShader}`
+        .replace('#include <worldpos_vertex>', `#include <worldpos_vertex>\n${SNOW_VERT}`);
+      let f = `${SNOW_FRAG_HEAD}${sh.fragmentShader}`.replace('#include <color_fragment>', `#include <color_fragment>\n${SNOW_FRAG}`);
+      if (m.isMeshStandardMaterial) f = f.replace('#include <metalnessmap_fragment>', `#include <metalnessmap_fragment>\n${SNOW_PBR}`);
+      sh.fragmentShader = f.replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>\n${SNOW_GLINT}`);
+    };
+    m.customProgramCacheKey = () => `${prevKey ? prevKey.call(m) : prevStr}|nieve1`;
+    m.needsUpdate = true;
+  };
+  const walk = (o) => {
+    if (o.userData.noSnow) return;
+    if (o.isMesh && !o.isSkinnedMesh) (Array.isArray(o.material) ? o.material : [o.material]).forEach(patch);
+    for (const c of o.children) walk(c);
+  };
+  roots.forEach(walk);
+}
+
+// ---------- nieve que cae ----------
+function createSnowfall(scene, tier, pixelRatio) {
+  const N = tier.ultra ? 3400 : tier.grass >= 40000 ? 2400 : tier.grass >= 20000 ? 1500 : 900;
+  const BOX = new THREE.Vector3(34, 16, 34);
+  const pos = new Float32Array(N * 3);
+  const seed = new Float32Array(N);
+  for (let i = 0; i < N; i++) {
+    pos[i * 3] = Math.random() * BOX.x;
+    pos[i * 3 + 1] = Math.random() * BOX.y;
+    pos[i * 3 + 2] = Math.random() * BOX.z;
+    seed[i] = Math.random();
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  geo.setAttribute('aSeed', new THREE.BufferAttribute(seed, 1));
+  const uCam = { value: new THREE.Vector3() };
+  const uAmt = { value: 1 };
+  const mat = new THREE.ShaderMaterial({
+    uniforms: { uTime, uCam, uBox: { value: BOX }, uPx: { value: pixelRatio }, uAmt, uWind: { value: WIND_DIR } },
+    transparent: true,
+    depthWrite: false,
+    defines: tier.ultra ? { FLAKE: 1 } : {},
+    vertexShader: `uniform float uTime; uniform vec3 uCam; uniform vec3 uBox; uniform float uPx; uniform float uAmt; uniform vec2 uWind;
+      attribute float aSeed; varying float vA; varying float vSeed; varying float vNear;
+      void main(){
+        vec3 p = position;
+        float fall = 0.55 + aSeed * 0.75;
+        p.y -= uTime * fall;
+        // Se mecen al caer y el viento las lleva de costado.
+        p.x += sin(uTime * (0.6 + aSeed) + aSeed * 40.0) * 0.45 + uWind.x * uTime * 0.35;
+        p.z += cos(uTime * (0.5 + aSeed * 0.8) + aSeed * 31.0) * 0.45 + uWind.y * uTime * 0.35;
+        p = uCam + mod(p - uCam + uBox * 0.5, uBox) - uBox * 0.5;
+        vec4 mv = viewMatrix * vec4(p, 1.0);
+        gl_Position = projectionMatrix * mv;
+        float d = -mv.z;
+        vA = smoothstep(0.35, 1.2, d) * (1.0 - smoothstep(11.0, 16.5, d)) * uAmt * step(aSeed, uAmt);
+        vSeed = aSeed;
+        float size = (0.035 + aSeed * 0.05) * uPx * 900.0 / max(d, 0.4);
+        vNear = clamp(size / 14.0, 0.0, 1.0);
+        gl_PointSize = clamp(size, 1.2 * uPx, 46.0 * uPx);
+      }`,
+    fragmentShader: `varying float vA; varying float vSeed; varying float vNear;
+      void main(){
+        vec2 q = gl_PointCoord - 0.5;
+        float r = length(q);
+        float a = 1.0 - smoothstep(0.18, 0.5, r);
+        #ifdef FLAKE
+          // Los copos de cerca se ven como estrellitas de seis puntas.
+          float ang = atan(q.y, q.x + 1e-5) + vSeed * 6.28;
+          float arms = pow(abs(cos(ang * 3.0)), 6.0);
+          float flake = (1.0 - smoothstep(0.04, 0.09 + arms * 0.36, r)) ;
+          a = mix(a, max(flake, (1.0 - smoothstep(0.0, 0.12, r))), vNear);
+        #endif
+        if (a < 0.01) discard;
+        gl_FragColor = vec4(vec3(1.02, 1.05, 1.12), a * vA * 0.9);
+      }`,
+  });
+  const pts = new THREE.Points(geo, mat);
+  pts.frustumCulled = false;
+  pts.renderOrder = 6;
+  pts.userData.noSnow = true;
+  scene.add(pts);
+  return { pts, uCam, uAmt };
+}
+
+// ---------- luces que titilan ----------
+// Lamparitas: un InstancedMesh de icosaedros con color HDR (el bloom las hace brillar) que titilan cada una a su ritmo.
+function bulbs(points, colors, size = 0.05, speed = 1) {
+  const geo = new THREE.IcosahedronGeometry(1, 0);
+  const mat = new THREE.MeshBasicMaterial({ color: '#ffffff', fog: true });
+  const phase = new Float32Array(points.length);
+  for (let i = 0; i < phase.length; i++) phase[i] = Math.random() * 100;
+  geo.setAttribute('aPhase', new THREE.InstancedBufferAttribute(phase, 1));
+  mat.onBeforeCompile = (sh) => {
+    sh.uniforms.uTime = uTime;
+    sh.vertexShader = `uniform float uTime; attribute float aPhase; varying float vTw;\n${sh.vertexShader}`.replace(
+      '#include <begin_vertex>',
+      `#include <begin_vertex>\n vTw = 0.55 + 0.45 * sin(uTime * ${(1.6 * speed).toFixed(2)} + aPhase) * sin(uTime * ${(0.7 * speed).toFixed(2)} + aPhase * 1.7);`,
+    );
+    sh.fragmentShader = `varying float vTw;\n${sh.fragmentShader}`.replace('#include <color_fragment>', '#include <color_fragment>\n diffuseColor.rgb *= vTw;');
+  };
+  mat.customProgramCacheKey = () => `bulbs-${speed}`;
+  const mesh = new THREE.InstancedMesh(geo, mat, points.length);
+  const m = new THREE.Matrix4();
+  points.forEach((p, i) => {
+    m.makeScale(size, size, size).setPosition(p[0], p[1], p[2]);
+    mesh.setMatrixAt(i, m);
+    mesh.setColorAt(i, colors(i));
+  });
+  mesh.userData.noSnow = true;
+  mesh.frustumCulled = false;
+  return mesh;
+}
+
+const BULB_COLORS = [new THREE.Color(3.2, 1.9, 0.8), new THREE.Color(3.4, 0.6, 0.5), new THREE.Color(0.7, 2.6, 0.9), new THREE.Color(0.8, 1.3, 3.4), new THREE.Color(3.2, 2.6, 0.7)];
+const WARM = new THREE.Color(3.0, 2.0, 1.0);
+
+// Una cuerda de lamparitas colgando entre dos puntos (catenaria), con su cable.
+function stringBetween(a, b, sag, step, pts, wire) {
+  const L = Math.hypot(b[0] - a[0], b[2] - a[2]);
+  const n = Math.max(2, Math.round(L / step));
+  let prev = null;
+  for (let i = 0; i <= n; i++) {
+    const t = i / n;
+    const p = [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t - sag * 4 * t * (1 - t), a[2] + (b[2] - a[2]) * t];
+    if (i > 0 && i < n) pts.push([p[0], p[1] - 0.04, p[2]]);
+    if (prev) wire.push(...prev, ...p);
+    prev = p;
+  }
+}
+
+// ---------- piezas ----------
+function kitMaterial(tier, opts = {}) {
+  const m = tier.ultra
+    ? new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.82, metalness: 0, ...opts })
+    : new THREE.MeshLambertMaterial({ vertexColors: true, ...Object.fromEntries(Object.entries(opts).filter(([k]) => k !== 'roughness' && k !== 'metalness')) });
+  m.userData.noSnow = true;
+  return m;
+}
+
+// Busca un lugar libre cerca de (x, z): sin camino, agua, canteros ni choques (árboles, faroles, bancos).
+function findClear(colliders, x, z, r, avoid = []) {
+  for (let k = 0; k < 80; k++) {
+    const a = k * 2.39996;
+    const d = Math.sqrt(k) * 0.9;
+    const px = x + Math.cos(a) * d;
+    const pz = z + Math.sin(a) * d;
+    if (onPath(px, pz, r) || inFeature(px, pz, r) || inWater(px, pz) || nearCreek(px, pz, r) || insideHall(px, pz, r + 0.5)) continue;
+    if (Math.hypot(px - MEADOW.x, pz - MEADOW.z) < MEADOW_R) continue;
+    if (colliders.circles.some((c) => Math.hypot(c.x - px, c.z - pz) < c.r + r + 0.2)) continue;
+    if (avoid.some(([ax, az, ar]) => Math.hypot(ax - px, az - pz) < ar + r)) continue;
+    return [px, pz];
+  }
+  return [x, z];
+}
+
+export function createNavidad(scene, { kit, tier, colliders, ground, pixelRatio = 1, reduced = false }) {
+  const root = new THREE.Group();
+  root.name = 'navidad';
+  root.userData.noSnow = true;
+  ground.add(root); // con el suelo del jardín: en los pisos del cielo se esconde
+  const inHall = new THREE.Group(); // lo que va pegado al salón (sigue visible arriba)
+  inHall.userData.noSnow = true;
+  scene.add(inHall);
+  const animated = [];
+  const pickables = [];
+  const snow = reduced ? null : createSnowfall(scene, tier, pixelRatio);
+  const glowTex = glowTexture();
+  const lightPts = [];
+  const lightCol = [];
+  const wire = [];
+
+  if (kit?.tree) {
+    // ---------- el árbol de la plazoleta ----------
+    const tree = new THREE.Group();
+    tree.position.set(PLAZA.x, 0, PLAZA.z);
+    tree.rotation.y = 0.4;
+    root.add(tree);
+    // Las agujas casi no reciben la luz naranja de los faroles de la plazoleta (de frente quedaban beige):
+    // se baja la luz directa y se suma un verde propio tenue, como si las luces del árbol lo iluminaran.
+    const needleMat = kitMaterial(tier, { roughness: 0.9, emissive: '#0b1a10' });
+    needleMat.onBeforeCompile = (sh) => {
+      sh.fragmentShader = sh.fragmentShader.replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\n reflectedLight.directDiffuse *= 0.5;');
+    };
+    needleMat.customProgramCacheKey = () => 'navidad-agujas';
+    const needles = new THREE.Mesh(kit.tree, needleMat);
+    tree.add(needles);
+    const ex = kit.tree.userData.extra;
+    if (kit.tree_garland) {
+      tree.add(new THREE.Mesh(kit.tree_garland, kitMaterial(tier, tier.ultra ? { color: '#f2c460', metalness: 0.85, roughness: 0.32, emissive: '#3a2600' } : { color: '#f2c460', emissive: '#4a3000' })));
+    }
+    // Adornos: esferas brillantes de cinco colores.
+    if (ex.ornaments?.length) {
+      const pal = ['#c8102e', '#e8b545', '#dfe6f0', '#2b5fa8', '#d8587a'].map((c) => new THREE.Color(c));
+      const om = tier.ultra
+        ? new THREE.MeshStandardMaterial({ color: '#ffffff', metalness: 0.55, roughness: 0.2, emissive: '#221008' })
+        : new THREE.MeshLambertMaterial({ color: '#ffffff', emissive: '#2a1206' });
+      om.userData.noSnow = true;
+      const orn = new THREE.InstancedMesh(new THREE.SphereGeometry(1, tier.ultra ? 16 : 10, tier.ultra ? 12 : 8), om, ex.ornaments.length);
+      const m = new THREE.Matrix4();
+      ex.ornaments.forEach(([x, y, z, c, s], i) => {
+        m.makeScale(s, s, s).setPosition(x, y, z);
+        orn.setMatrixAt(i, m);
+        orn.setColorAt(i, pal[c]);
+      });
+      orn.userData.noSnow = true;
+      tree.add(orn);
+    }
+    if (ex.lights?.length) {
+      tree.add(bulbs(ex.lights, (i) => (i % 3 === 0 ? WARM : BULB_COLORS[i % BULB_COLORS.length]), 0.055, 1.2));
+    }
+    // La estrella: dorada, brilla con el bloom y gira despacito.
+    if (kit.tree_star) {
+      const star = new THREE.Mesh(kit.tree_star, new THREE.MeshBasicMaterial({ color: new THREE.Color(3.2, 2.4, 0.9), vertexColors: true }));
+      star.position.set(...ex.star);
+      star.userData.noSnow = true;
+      tree.add(star);
+      const halo = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, color: new THREE.Color(1.6, 1.2, 0.6), blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, opacity: 0.9 }));
+      halo.scale.setScalar(3.4);
+      halo.position.set(...ex.star);
+      tree.add(halo);
+      animated.push((t) => { star.rotation.y = t * 0.35; halo.material.opacity = 0.75 + 0.2 * Math.sin(t * 2.1); });
+    }
+    // Un charco de luz cálida sobre la nieve alrededor del árbol (las lucecitas no son luces de verdad).
+    const pool = new THREE.Mesh(
+      new THREE.CircleGeometry(5.4, 40).rotateX(-Math.PI / 2),
+      new THREE.MeshBasicMaterial({ map: glowTex, color: new THREE.Color(0.55, 0.32, 0.16), blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, fog: true }),
+    );
+    pool.position.set(PLAZA.x, 0.05, PLAZA.z);
+    pool.renderOrder = 2;
+    root.add(pool);
+    colliders.circles.push({ x: PLAZA.x, z: PLAZA.z, r: 3.05, ground: true });
+    // Regalos debajo del árbol.
+    if (kit.gift_box && kit.gift_ribbon) {
+      const N = 18;
+      const boxM = new THREE.InstancedMesh(kit.gift_box, kitMaterial(tier, { roughness: 0.7 }), N);
+      const ribM = new THREE.InstancedMesh(kit.gift_ribbon, kitMaterial(tier, tier.ultra ? { roughness: 0.35, metalness: 0.2 } : {}), N);
+      const boxC = ['#c2182e', '#2d6a3e', '#f2efe8', '#2b5fa8', '#e8b545', '#7a2a6a', '#d8587a'].map((c) => new THREE.Color(c));
+      const ribC = ['#f3d27a', '#c2182e', '#f2efe8', '#e8b545'].map((c) => new THREE.Color(c));
+      const o = new THREE.Object3D();
+      let seed = 7;
+      const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+      for (let i = 0; i < N; i++) {
+        const a = (i / N) * Math.PI * 2 + rnd() * 0.3;
+        const rad = 2.45 + rnd() * 0.5;
+        const s = 0.32 + rnd() * 0.34;
+        o.position.set(PLAZA.x + Math.sin(a) * rad, 0.02, PLAZA.z + Math.cos(a) * rad);
+        o.rotation.set(0, rnd() * Math.PI, 0);
+        o.scale.set(s * (0.8 + rnd() * 0.5), s * (0.7 + rnd() * 0.6), s * (0.8 + rnd() * 0.4));
+        o.updateMatrix();
+        boxM.setMatrixAt(i, o.matrix);
+        ribM.setMatrixAt(i, o.matrix);
+        boxM.setColorAt(i, boxC[i % boxC.length]);
+        ribM.setColorAt(i, ribC[(i * 3 + 1) % ribC.length]);
+      }
+      boxM.userData.noSnow = true;
+      ribM.userData.noSnow = true;
+      root.add(boxM, ribM);
+    }
+  }
+
+  // ---------- renos y trineo ----------
+  const reindeer = [];
+  if (kit?.reindeer_body && kit.reindeer_head) {
+    const bodyMat = kitMaterial(tier, { roughness: 0.95, emissive: '#1c1008' });
+    const headMat = kitMaterial(tier, { roughness: 0.85, emissive: '#1c1008' });
+    const pivot = new THREE.Vector3(0, 1.28, 0.48);
+    const spots = [];
+    const [sx, sz] = findClear(colliders, -8.6, 16.5, 2.2);
+    spots.push([sx, sz, 2.2]);
+    const place = (x, z, heading, rest) => {
+      const g = new THREE.Group();
+      g.position.set(x, 0, z);
+      g.rotation.y = heading;
+      const body = new THREE.Mesh(rest ? kit.reindeer_rest : kit.reindeer_body, bodyMat);
+      g.add(body);
+      const neck = new THREE.Group();
+      neck.position.copy(pivot).add(new THREE.Vector3(0, rest ? -0.6 : 0, rest ? -0.02 : 0));
+      const head = new THREE.Mesh(kit.reindeer_head, headMat);
+      head.position.copy(pivot).negate();
+      neck.add(head);
+      g.add(neck);
+      body.userData.kind = 'reindeer';
+      head.userData.kind = 'reindeer';
+      root.add(g);
+      const d = { g, neck, body, rest, t: Math.random() * 10, graze: 0, look: 0, shake: 0, idx: reindeer.length };
+      body.userData.reindeer = d;
+      head.userData.reindeer = d;
+      pickables.push(body, head);
+      reindeer.push(d);
+      colliders.circles.push({ x, z, r: rest ? 0.75 : 0.62, ground: true });
+      return d;
+    };
+    // El trineo, mirando hacia el camino, y los tres renos alrededor.
+    if (kit.sleigh) {
+      const sl = new THREE.Group();
+      sl.position.set(sx, 0, sz);
+      sl.rotation.y = Math.atan2(-sx, PLAZA.z - sz) + 0.9;
+      sl.add(new THREE.Mesh(kit.sleigh, kitMaterial(tier, { roughness: 0.55 })));
+      if (kit.sleigh_runner) sl.add(new THREE.Mesh(kit.sleigh_runner, kitMaterial(tier, tier.ultra ? { color: '#e8b545', metalness: 0.9, roughness: 0.3 } : { color: '#e8b545', emissive: '#2a1a00' })));
+      sl.scale.setScalar(1.15);
+      root.add(sl);
+      const fwd = new THREE.Vector3(Math.sin(sl.rotation.y), 0, Math.cos(sl.rotation.y));
+      const side = new THREE.Vector3(fwd.z, 0, -fwd.x);
+      colliders.circles.push({ x: sx + fwd.x * 0.5, z: sz + fwd.z * 0.5, r: 0.85, ground: true }, { x: sx - fwd.x * 0.5, z: sz - fwd.z * 0.5, r: 0.85, ground: true });
+      // Dos renos adelante del trineo (como listos para salir) y uno echado al costado.
+      const h = sl.rotation.y;
+      const p1 = [sx + fwd.x * 2.4 + side.x * 0.55, sz + fwd.z * 2.4 + side.z * 0.55];
+      const p2 = [sx + fwd.x * 2.6 - side.x * 0.75, sz + fwd.z * 2.6 - side.z * 0.75];
+      const p3 = [sx - side.x * 2.0 - fwd.x * 0.6, sz - side.z * 2.0 - fwd.z * 0.6];
+      place(p1[0], p1[1], h + 0.15, false);
+      place(p2[0], p2[1], h - 0.35, false).graze = 1;
+      place(p3[0], p3[1], h + 2.4, true);
+    } else {
+      place(sx, sz, 0.5, false);
+    }
+    // Otro par en un claro del otro lado del camino, más lejos.
+    const [ox, oz] = findClear(colliders, 9.5, 9.5, 1.6);
+    place(ox, oz, -2.2, false).graze = 1;
+    place(ox + 1.4, oz + 0.9, -1.3, true);
+  }
+
+  // ---------- muñecos de nieve ----------
+  if (kit?.snowman) {
+    const mat = kitMaterial(tier, { roughness: 0.9 });
+    for (const [x, z, rot] of [[4.4, 27.6, 0.4], [-3.2, 2.6, -0.6], [-5.6, 31.8, 0.9]]) {
+      const [px, pz] = findClear(colliders, x, z, 0.8);
+      const s = new THREE.Mesh(kit.snowman, mat);
+      s.position.set(px, 0, pz);
+      s.rotation.y = Math.atan2(-px, -pz + 20) + rot * 0.3;
+      s.scale.setScalar(0.95);
+      root.add(s);
+      colliders.circles.push({ x: px, z: pz, r: 0.6, ground: true });
+    }
+  }
+
+  // ---------- coronas ----------
+  if (kit?.wreath) {
+    const spots = [];
+    LAMP_SPOTS.forEach(([x, z], i) => {
+      // En el poste, del lado del camino, mirando hacia el que pasa.
+      const sx = Math.sign(-x) || 1;
+      spots.push({ p: [x + sx * 0.075, 2.35, z], rotY: sx > 0 ? Math.PI / 2 : -Math.PI / 2, s: 0.55, hall: i >= 6 });
+    });
+    // Dos grandes a los lados de la entrada del salón, por fuera.
+    for (const deg of [-21, 21]) {
+      const a = THREE.MathUtils.degToRad(deg);
+      const r = ROOM_R + 0.42;
+      spots.push({ p: [HALL_CENTER.x + Math.sin(a) * r, 3.1, HALL_CENTER.z + Math.cos(a) * r], rotY: a, s: 1.55, hall: true });
+    }
+    const mat = kitMaterial(tier, { roughness: 0.85 });
+    const byPlace = [spots.filter((s) => !s.hall), spots.filter((s) => s.hall)];
+    byPlace.forEach((list, k) => {
+      const im = new THREE.InstancedMesh(kit.wreath, mat, list.length);
+      const o = new THREE.Object3D();
+      list.forEach((s, i) => {
+        o.position.set(...s.p);
+        o.rotation.set(0, s.rotY, 0);
+        o.scale.setScalar(s.s);
+        o.updateMatrix();
+        im.setMatrixAt(i, o.matrix);
+      });
+      im.userData.noSnow = true;
+      (k ? inHall : root).add(im);
+    });
+  }
+
+  // ---------- bastones de caramelo y guirnaldas de luces por el camino ----------
+  if (kit?.candy_cane) {
+    const canes = [];
+    const z0 = PATH_START + 1.5;
+    const z1 = BRIDGE.z - BRIDGE.halfL - 1.2;
+    for (let z = z0; z <= z1; z += 3.2) {
+      if (Math.abs(z - PLAZA.z) < PLAZA.r + 1.2) continue;
+      if (LAMP_SPOTS.slice(0, 6).some(([, lz]) => Math.abs(lz - z) < 0.9)) continue;
+      for (const s of [-1, 1]) canes.push([s * (PATH_HALF + 0.38), z, s]);
+    }
+    const im = new THREE.InstancedMesh(kit.candy_cane, kitMaterial(tier, tier.ultra ? { roughness: 0.25 } : {}), canes.length);
+    const o = new THREE.Object3D();
+    canes.forEach(([x, z, s], i) => {
+      o.position.set(x, 0, z);
+      o.rotation.set(0, s > 0 ? -Math.PI / 2 : Math.PI / 2, 0); // el gancho hacia el camino
+      o.scale.setScalar(0.95);
+      o.updateMatrix();
+      im.setMatrixAt(i, o.matrix);
+    });
+    im.userData.noSnow = true;
+    root.add(im);
+    // De bastón en bastón, una cuerda de lamparitas.
+    for (const s of [-1, 1]) {
+      const side = canes.filter((c) => c[2] === s);
+      for (let i = 0; i + 1 < side.length; i++) {
+        const a = side[i];
+        const b = side[i + 1];
+        if (b[1] - a[1] > 4) continue;
+        const n0 = lightPts.length;
+        stringBetween([a[0], 0.84, a[1]], [b[0], 0.84, b[1]], 0.22, 0.32, lightPts, wire);
+        for (let k = n0; k < lightPts.length; k++) lightCol.push(BULB_COLORS[k % BULB_COLORS.length]);
+      }
+    }
+  }
+
+  // ---------- guirnalda de luces sobre el muro del salón (se ve de lejos) ----------
+  const hallPts = [];
+  const hallWire = [];
+  for (const [d0, d1] of ROOM_ARCS) {
+    const n = Math.max(1, Math.round(((d1 - d0) * Math.PI / 180 * ROOM_R) / 2.2));
+    for (let i = 0; i < n; i++) {
+      const a0 = THREE.MathUtils.degToRad(d0 + (d1 - d0) * (i / n));
+      const a1 = THREE.MathUtils.degToRad(d0 + (d1 - d0) * ((i + 1) / n));
+      const r = ROOM_R + 0.36;
+      const y = ROOM_WALL_H + 0.12;
+      stringBetween([HALL_CENTER.x + Math.sin(a0) * r, y, HALL_CENTER.z + Math.cos(a0) * r], [HALL_CENTER.x + Math.sin(a1) * r, y, HALL_CENTER.z + Math.cos(a1) * r], 0.34, 0.3, hallPts, hallWire);
+    }
+  }
+  if (hallPts.length) inHall.add(bulbs(hallPts, (i) => (i % 2 ? WARM : BULB_COLORS[(i >> 1) % BULB_COLORS.length]), 0.045, 0.8));
+  if (lightPts.length) root.add(bulbs(lightPts, (i) => lightCol[i], 0.04, 1));
+  const wireMat = new THREE.LineBasicMaterial({ color: '#1a2a1e', fog: true });
+  if (wire.length) root.add(new THREE.LineSegments(new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(wire, 3)), wireMat));
+  if (hallWire.length) inHall.add(new THREE.LineSegments(new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(hallWire, 3)), wireMat));
+
+  // ---------- animación ----------
+  const tmp = new THREE.Vector3();
+  function updateReindeer(dt, t, player) {
+    for (const d of reindeer) {
+      d.t += dt;
+      // Respira.
+      d.body.scale.set(1, 1 + Math.sin(d.t * 1.7) * 0.008, 1);
+      // ¿Hay alguien cerca? Levanta la cabeza y te mira.
+      let wantLook = 0;
+      if (player) {
+        tmp.set(player.x - d.g.position.x, 0, player.z - d.g.position.z);
+        const dist = tmp.length();
+        if (dist < 6) {
+          const ang = Math.atan2(tmp.x, tmp.z) - d.g.rotation.y;
+          wantLook = Math.atan2(Math.sin(ang), Math.cos(ang));
+          wantLook = Math.max(-1.1, Math.min(1.1, wantLook));
+        }
+      }
+      const near = wantLook !== 0;
+      // Pastar: baja la cabeza a la nieve un rato y la levanta (los echados no pastan).
+      const grazing = !d.rest && !near && d.graze > 0 && Math.sin(d.t * 0.23 + d.idx) > -0.2;
+      const pitchTarget = grazing ? 1.05 + Math.sin(d.t * 2.4) * 0.05 : near ? -0.12 : Math.sin(d.t * 0.4 + d.idx) * 0.08;
+      const yawTarget = near ? wantLook : Math.sin(d.t * 0.17 + d.idx * 2) * 0.5;
+      const k = 1 - Math.exp(-dt * 2.2);
+      d.neck.rotation.x += (pitchTarget - d.neck.rotation.x) * k;
+      d.look += (yawTarget - d.look) * k;
+      // Sacudón cuando lo tocás.
+      d.shake = Math.max(0, d.shake - dt);
+      const sh = d.shake > 0 ? Math.sin(d.shake * 38) * d.shake * 0.5 : 0;
+      d.neck.rotation.y = d.look + sh;
+      d.neck.rotation.z = sh * 0.6;
+    }
+  }
+
+  let indoorK = 1;
+  return {
+    root,
+    pickables,
+    reindeer,
+    // Tocar un reno: sacude la cabeza (y suena el cascabel, desde main.js).
+    poke(obj) {
+      const d = obj?.userData?.reindeer;
+      if (d) d.shake = 0.9;
+      return d;
+    },
+    update(dt, t, camPos, player, indoor = false, up = false) {
+      for (const f of animated) f(t);
+      updateReindeer(dt, t, player);
+      if (snow) {
+        snow.uCam.value.copy(camPos);
+        // En los pasillos y el ascensor (bajo techo) la nieve se apaga despacio; arriba, en el cielo, cae menos.
+        const target = indoor ? 0 : up ? 0.35 : 1;
+        indoorK += (target - indoorK) * (1 - Math.exp(-dt * 2));
+        snow.uAmt.value = indoorK;
+        snow.pts.visible = indoorK > 0.02;
+      }
+    },
+    set snowVisible(v) { if (snow) snow.pts.visible = v; },
+  };
+}

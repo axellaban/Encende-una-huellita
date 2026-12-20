@@ -209,6 +209,28 @@ Node 22. Sin dependencias de servidor (sólo `three` y `vite`).
     marco `fBorder`), cambiá también `blender/bake_models.py` y volvé a hornear. Si el paquete no carga, queda
     como "Alta". Las superficies nuevas creadas **después** de armar el jardín (p. ej. al cambiar de piso) no se
     mejoran. Cómo regenerar el paquete: `blender/README.md`.
+  - **Modo Navidad** (`src/scene/navidad.js` + `blender/bake_navidad.py` → `public/navidad/navidad.bin`, **todos los niveles,
+    celular incluido**): temporada del 1/12 al 6/1 (`inSeason`); Opciones → "🎄 Navidad" lo apaga o prende fuera de temporada
+    (`setNavidadChoice`, clave `huellita.navidad`, se borra si coincide con el calendario) y `?navidad=0/1` lo fuerza. Es una capa
+    encima del Día de Muertos (no lo reemplaza). Qué hace: (1) **paquete horneado** (~1 MB, formato propio parecido a `models.bin`:
+    posiciones uint16 cuantizadas en la caja `lo`/`hi`, normales int8, color **sRGB** uint8 con la oclusión ya multiplicada, índices
+    uint16/uint32 y `extra` por pieza): árbol gigante de 12 m con 19 pisos de ramas caídas y nieve en las puntas (`extra`: adornos,
+    luces en espiral y la estrella), guirnalda de oropel, estrella, reno parado/echado + cabeza aparte (mira al personaje, pasta,
+    respira, se sacude si lo tocás: `poke` + `jingle()`), trineo con patines, muñeco de nieve, corona, bastón de caramelo y regalo.
+    `loadNavidadKit` pasa el color de sRGB a lineal con una tabla (`LIN`): **sin eso los colores salían pastel**. (2) `applyWinter`:
+    `uWinter` en el cielo de `world.js` (enfría los rosas y suma una aurora hacia −z), paleta `WINTER` en `heaven.NIGHT`, más niebla,
+    colinas nevadas y pasto escarchado más bajo (`userData.snowKeep` multiplica la cantidad en `setQuality`). (3) `snowCover(roots)`:
+    nieve acumulada en **cualquier** Lambert/Phong/Standard (normal hacia arriba + ruido + destellos), salvo bajo techo (círculo del
+    salón y los pasillos) y lo marcado `userData.noSnow`; cantidad por material en `userData.snowCover` (suelo 1, camino 0,22).
+    Encadena el `customProgramCacheKey` original. (4) `createNavidad`: nieve que cae (Points alrededor de la cámara; 3400/2400/1500/900
+    según calidad; se apaga bajo techo y arriba), el árbol en la plazoleta con bolitas que titilan (instanceColor HDR → bloom), regalos,
+    renos con trineo, muñecos, coronas en los faroles y en la entrada del salón, bastones con guirnaldas de luces en el camino y luces
+    sobre el muro del salón. (5) En `main.js`: papel picado de posada (`PICADO_COLORS`), gorros de Papá Noel (`setXmasHats`),
+    farolitos de papel rojos/dorados/verdes (`setXmasLanterns`, antes de armar el jardín), pisadas en nieve y sin grillos
+    (`setWinter`), la patada a la pelota levanta nieve (`offerFx.setSnowKick`) y un aviso una vez por sesión al terminar la intro.
+    Costo medido en el celular (Ahorro, plazoleta): +15 dibujos, +12 shaders, +160k triángulos. Si cambiás el plano (plazoleta,
+    camino, faroles, salón) revisá que no quede nada encimado (`findClear` busca lugar libre para renos y muñecos).
+    Los halos de los farolitos de papel se apagan cerca de la cámara (`nearFade` en `lanterns.js`): a 2 m lavaban media pantalla.
   - `src/api.js`: cliente HTTP + **modo demo** (localStorage) si no hay base de datos.
     Una vez usado el jardín compartido, un corte de internet ofrece reintentar y no abre otro jardín
     privado. `src/migrate.js` recupera huellitas, fotos, voz, diarios, libros, regalos, notas y gestos
@@ -353,7 +375,7 @@ Node 22. Sin dependencias de servidor (sólo `three` y `vite`).
   y arcos van sobre un carrizo (un tubo) para que las flores no parezcan flotar.
 - Todo lo visible se genera en canvas/geometría: no hay modelos ni imágenes externas salvo las fotos
   de `public/huellitas/`, los íconos de `public/` y **el paquete del nivel Ultra** (`public/ultra/`, horneado
-  con Blender desde `blender/`; sólo escritorio, ver abajo).
+  con Blender desde `blender/`; sólo escritorio, ver abajo) y **el paquete de Navidad** (`public/navidad/`, `blender/bake_navidad.py`, todos los niveles).
 - CSS: tema vino en paneles (`dialog.modal`, `.sheet`) vía variables; los "papeles" (notas, libro,
   diario, estampita) son claros con tinta oscura. `[hidden]` siempre gana (`display:none !important`).
 

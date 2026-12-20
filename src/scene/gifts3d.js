@@ -780,6 +780,9 @@ export function createOfferFx(scene) {
   for (let i = 0; i < PET; i++) { petals.setColorAt(i, petalCols[i % 4]); pData.push({ life: 0 }); }
   scene.add(petals);
   let pNext = 0;
+  // Navidad: al caminar se levanta nieve en vez de pétalos (las flores que ofrecés siguen siendo de cempasúchil).
+  let snowKick = false;
+  const snowCol = new THREE.Color('#eef3fb');
   function kick(at) {
     const d = pData[pNext];
     d.p = at.clone().add(new THREE.Vector3(rnd(0.15), 0.05, rnd(0.15)));
@@ -788,6 +791,8 @@ export function createOfferFx(scene) {
     d.w = new THREE.Vector3(rnd(8), rnd(8), rnd(8));
     d.life = 1.0 + Math.random() * 0.6;
     d.floor = at.y + 0.02;
+    petals.setColorAt(pNext, snowKick ? snowCol : petalCols[pNext % 4]);
+    petals.instanceColor.needsUpdate = true;
     pNext = (pNext + 1) % PET;
     petals.count = PET;
   }
@@ -800,8 +805,10 @@ export function createOfferFx(scene) {
       d.w = new THREE.Vector3(rnd(8), rnd(8), rnd(8));
       d.life = 1.8 + Math.random() * 1.2;
       d.floor = 0.02;
+      petals.setColorAt(pNext, petalCols[pNext % 4]);
       pNext = (pNext + 1) % PET;
     }
+    petals.instanceColor.needsUpdate = true;
     petals.count = PET;
   }
   const pm = new THREE.Object3D();
@@ -821,6 +828,10 @@ export function createOfferFx(scene) {
   }
 
   return {
+    setSnowKick(on) {
+      snowKick = on;
+      petals.material.emissive.set(on ? '#3a4660' : '#8a3400');
+    },
     // Una llamita que viaja de tu mano a la vela.
     candle(from, to, land) {
       fly(flameOrb(), from, to, {

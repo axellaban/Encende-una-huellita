@@ -79,6 +79,8 @@ ofrenda, encendé una vela, dejá flores y firmá su libro de visitas.
   mano al collar (floja o tirante según la distancia), mueve la cola y se desvía a olfatear.
 - **Estilo acuarela** (opcional, se prende en Opciones): todo parece pintado a mano (papel, pigmento en
   los bordes, lavados de color).
+- **Navidad** (del 1/12 al 6/1, se apaga en Opciones): nieva, todo se cubre de nieve, un árbol gigante con
+  luces y estrella en la plazoleta, renos con trineo, muñecos de nieve, coronas, bastones y aurora en el cielo.
 - **Cielo mágico**: de noche, Vía Láctea, nebulosas, cometas con su cola y estrellas fugaces; arriba,
   cirros, halo del sol, nubes gigantes, islas que flotan con cascadas de luz y pájaros de luz.
 - **Pasillos y pisos con nombre** ("Pasillo de las veladoras · 4 huellitas", "Piso 24 · Corredor de las

@@ -1,0 +1,925 @@
+"""Hornea el paquete de Navidad: el árbol gigante de la plazoleta (ramas cargadas de nieve, guirnalda dorada,
+estrella), los renos (cuerpo de metaballs de Blender, cabeza aparte para que pueda pastar), el trineo con regalos,
+el muñeco de nieve, las coronas de los faroles, los bastones de caramelo y los regalos.
+
+A diferencia de models.bin (sólo forma + oclusión), cada pieza trae su **color por vértice** ya pintado (verde de las
+agujas con nieve arriba, pelaje del reno, rayas del bastón...) multiplicado por la oclusión que hornea Cycles. Así una
+pieza entera se dibuja con un solo material y el archivo queda chico: posiciones en 16 bits, normales y colores en 8.
+Lo usan todos los niveles (también el celular), por eso las piezas tienen pocos triángulos.
+
+Salida: public/navidad/navidad.bin (4 bytes con el largo de la cabecera JSON, la cabecera y los datos).
+
+Uso:  python blender/bake_navidad.py [pieza ...]     (sin nombres, todas)
+      python blender/bake_navidad.py --preview       (además deja un PNG de cada pieza en $TMPDIR/huellita-blender-*/navidad)
+"""
+import json
+import math
+import os
+import struct
+import sys
+
+import bpy
+import numpy as np
+
+sys.path.insert(0, os.path.dirname(__file__))
+import common as C  # noqa: E402
+
+OUT = os.path.join(os.path.dirname(__file__), '..', 'public', 'navidad', 'navidad.bin')
+RNG = np.random.default_rng(1225)
+
+
+def hexc(h):
+    h = h.lstrip('#')
+    return np.array([int(h[i:i + 2], 16) / 255 for i in (0, 2, 4)], np.float32)
+
+
+def sstep(a, b, x):
+    t = np.clip((x - a) / (b - a), 0, 1)
+    return t * t * (3 - 2 * t)
+
+
+def noise3(p, freq=1.0, seed=0):
+    """Ruido suave barato (suma de senos con fases fijas): alcanza para grumos y manchas."""
+    p = np.asarray(p, np.float32) * freq
+    r = np.random.default_rng(seed)
+    acc = np.zeros(len(p), np.float32)
+    amp = 1.0
+    for _ in range(4):
+        d = r.normal(size=3)
+        d /= np.linalg.norm(d)
+        ph = r.uniform(0, 6.28)
+        acc += amp * np.sin(p @ d.astype(np.float32) * (1.7 + r.uniform(0, 1.3)) + ph)
+        p = p * 1.93
+        amp *= 0.55
+    return acc / 1.9
+
+
+# ---------- malla con color ----------
+class M:
+    def __init__(self):
+        self.v = np.zeros((0, 3), np.float32)
+        self.f = np.zeros((0, 3), np.int64)
+        self.c = np.zeros((0, 3), np.float32)
+
+    def add(self, v, f, c):
+        v = np.asarray(v, np.float32).reshape(-1, 3)
+        f = np.asarray(f, np.int64).reshape(-1, 3)
+        c = np.broadcast_to(np.asarray(c, np.float32), (len(v), 3))
+        self.f = np.vstack([self.f, f + len(self.v)])
+        self.v = np.vstack([self.v, v])
+        self.c = np.vstack([self.c, c])
+        return self
+
+    def extend(self, o):
+        return self.add(o.v, o.f, o.c)
+
+    def moved(self, fn):
+        o = M()
+        o.v = fn(self.v.copy()).astype(np.float32)
+        o.f = self.f.copy()
+        o.c = self.c.copy()
+        return o
+
+    def normals(self):
+        a, b, c = (self.v[self.f[:, i]] for i in range(3))
+        fn = np.cross(b - a, c - a)
+        n = np.zeros_like(self.v)
+        for i in range(3):
+            np.add.at(n, self.f[:, i], fn)
+        # Los vértices repetidos en la misma posición (polos, costuras) comparten la normal.
+        key = np.round(self.v / 1e-4).astype(np.int64)
+        _, inv = np.unique(key, axis=0, return_inverse=True)
+        inv = inv.reshape(-1)
+        acc = np.zeros((inv.max() + 1, 3), np.float32)
+        np.add.at(acc, inv, n)
+        n = acc[inv]
+        return n / np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1e-9)
+
+
+def quads(q):
+    q = np.asarray(q, np.int64).reshape(-1, 4)
+    return np.concatenate([q[:, [0, 1, 2]], q[:, [0, 2, 3]]])
+
+
+def grid_faces(nu, nv, wrap_u=True):
+    idx = np.arange(nu * nv).reshape(nu, nv)
+    q = []
+    for i in range(nu if wrap_u else nu - 1):
+        i2 = (i + 1) % nu
+        for j in range(nv - 1):
+            q.append([idx[i, j], idx[i, j + 1], idx[i2, j + 1], idx[i2, j]])
+    return quads(q)
+
+
+def ellipsoid(center, radii, color, nu=12, nv=8, R=None):
+    u = np.linspace(0, 2 * math.pi, nu, endpoint=False)
+    v = np.linspace(0, math.pi, nv)
+    U, V = np.meshgrid(u, v, indexing='ij')
+    P = np.stack([np.cos(U) * np.sin(V) * radii[0], np.cos(V) * radii[1], np.sin(U) * np.sin(V) * radii[2]], -1).reshape(-1, 3)
+    if R is not None:
+        P = P @ np.asarray(R, np.float32).T
+    f = grid_faces(nu, nv)
+    m = M().add(P + np.asarray(center, np.float32), f, color)
+    return fix_winding(m)
+
+
+def fix_winding(m):
+    a, b, c = (m.v[m.f[:, i]] for i in range(3))
+    ctr = m.v.mean(0)
+    if ((a - ctr) * np.cross(b - a, c - a)).sum() < 0:
+        m.f = m.f[:, ::-1].copy()
+    return m
+
+
+def lathe(profile, color, sides=16):
+    prof = np.asarray(profile, np.float32)
+    ang = np.linspace(0, 2 * math.pi, sides, endpoint=False)
+    P = np.stack([np.cos(ang)[None, :] * prof[:, 0:1], np.broadcast_to(prof[:, 1:2], (len(prof), sides)), np.sin(ang)[None, :] * prof[:, 0:1]], -1)
+    P = P.transpose(1, 0, 2).reshape(-1, 3)  # (lado, perfil)
+    m = M().add(P, grid_faces(sides, len(prof)), color)
+    return fix_winding(m)
+
+
+def frame_along(path):
+    path = np.asarray(path, np.float32)
+    n = len(path)
+    T = np.gradient(path, axis=0)
+    T /= np.maximum(np.linalg.norm(T, axis=1, keepdims=True), 1e-9)
+    # Marco que gira poco (transporte paralelo): sin retorcer el tubo.
+    up = np.array([0, 1, 0], np.float32) if abs(T[0, 1]) < 0.9 else np.array([1, 0, 0], np.float32)
+    A = np.zeros_like(path)
+    a = np.cross(T[0], up)
+    a /= np.linalg.norm(a)
+    for i in range(n):
+        a = a - T[i] * np.dot(a, T[i])
+        a /= max(np.linalg.norm(a), 1e-9)
+        A[i] = a
+    B = np.cross(T, A)
+    return T, A, B
+
+
+def tube(path, radius, color, sides=8, caps=True):
+    """Tubo por una poligonal abierta; `radius` puede ser un número o uno por punto; `color` uno o uno por punto."""
+    path = np.asarray(path, np.float32)
+    n = len(path)
+    rad = np.broadcast_to(np.asarray(radius, np.float32), (n,))
+    T, A, B = frame_along(path)
+    ang = np.linspace(0, 2 * math.pi, sides, endpoint=False)
+    ring = path[:, None, :] + rad[:, None, None] * (np.cos(ang)[None, :, None] * A[:, None, :] + np.sin(ang)[None, :, None] * B[:, None, :])
+    colp = np.asarray(color, np.float32)
+    colp = np.broadcast_to(colp, (n, 3)) if colp.ndim == 1 else colp
+    P = ring.transpose(1, 0, 2).reshape(-1, 3)
+    col = np.tile(colp, (sides, 1))  # índice = lado * n + punto
+    m = M().add(P, grid_faces(sides, n), col)
+    # Orientación: las caras tienen que mirar hacia afuera del eje.
+    a, b, c = (m.v[m.f[:, i]] for i in range(3))
+    k = m.f[:, 0] % n
+    if (np.cross(b - a, c - a) * ((a + b + c) / 3 - path[k])).sum() < 0:
+        m.f = m.f[:, ::-1].copy()
+    if caps:
+        for end, nb in ((0, 1), (n - 1, n - 2)):
+            c0 = len(m.v)
+            m.add([path[end]], np.zeros((0, 3)), colp[end])
+            ids = np.arange(sides) * n + end
+            fs = np.asarray([[c0, ids[k], ids[(k + 1) % sides]] for k in range(sides)], np.int64)
+            a, b, c = (m.v[fs[:, i]] for i in range(3))
+            if (np.cross(b - a, c - a) @ (path[end] - path[nb])).sum() < 0:
+                fs = fs[:, ::-1]
+            m.f = np.vstack([m.f, fs])
+    return m
+
+
+def rot_y(a):
+    c, s = math.cos(a), math.sin(a)
+    return np.array([[c, 0, s], [0, 1, 0], [-s, 0, c]], np.float32)
+
+
+def rot_x(a):
+    c, s = math.cos(a), math.sin(a)
+    return np.array([[1, 0, 0], [0, c, -s], [0, s, c]], np.float32)
+
+
+def rot_z(a):
+    c, s = math.cos(a), math.sin(a)
+    return np.array([[c, -s, 0], [s, c, 0], [0, 0, 1]], np.float32)
+
+
+def box(c, h, color):
+    x, y, z = c
+    a, b, d = h
+    P = np.array([[x - a, y - b, z - d], [x + a, y - b, z - d], [x + a, y + b, z - d], [x - a, y + b, z - d],
+                  [x - a, y - b, z + d], [x + a, y - b, z + d], [x + a, y + b, z + d], [x - a, y + b, z + d]], np.float32)
+    q = [[0, 3, 2, 1], [4, 5, 6, 7], [0, 1, 5, 4], [3, 7, 6, 2], [0, 4, 7, 3], [1, 2, 6, 5]]
+    # Caras sueltas (filos duros).
+    m = M()
+    for f in q:
+        m.add(P[f], quads([[0, 1, 2, 3]]), color)
+    return m
+
+
+# ---------- el árbol ----------
+TREE_TOP = 12.2
+TREE_BASE = 1.05
+TREE_R0 = 3.3
+
+
+def tree_radius(y):
+    return TREE_R0 * np.clip((TREE_TOP - y) / (TREE_TOP - TREE_BASE), 0, 1) ** 1.02 + 0.12
+
+
+NEEDLE_IN = hexc('#0a2a18')
+NEEDLE_MID = hexc('#17552c')
+NEEDLE_TIP = hexc('#3c8a42')
+SNOW = hexc('#f2f6fc')
+
+
+def frond(center, out_dir, L, W, T, droop, seed):
+    """Una rama: un huso aplastado que sale del tronco, cae hacia la punta y tiene grumos de agujas."""
+    nu, nv = 10, 8
+    u = np.linspace(0, 2 * math.pi, nu, endpoint=False)
+    v = np.linspace(0, math.pi, nv)
+    U, V = np.meshgrid(u, v, indexing='ij')
+    t = (1 - np.cos(V)) / 2  # 0 = junto al tronco, 1 = punta
+    taper = np.sin(V) * (1 - 0.55 * t ** 2)
+    x_ = (t - 0.5) * L
+    s_ = np.cos(U) * taper * W
+    w_ = np.sin(U) * taper * T * (1.0 + 0.25 * np.cos(U) ** 2)
+    w_ = w_ - droop * t ** 2 * L * 0.35  # cae hacia la punta
+    up = np.array([0, 1, 0], np.float32)
+    side = np.cross(up, out_dir)
+    side /= np.linalg.norm(side)
+    P = x_[..., None] * out_dir + s_[..., None] * side + w_[..., None] * up
+    P = P.reshape(-1, 3) + center
+    m = M().add(P, grid_faces(nu, nv), [0, 0, 0])
+    m = fix_winding(m)
+    n = m.normals()
+    # Grumos de agujas: se empuja cada vértice por su normal con ruido de frecuencia alta.
+    bump = noise3(m.v, 5.5, seed) * 0.07 + noise3(m.v, 13.0, seed + 1) * 0.03
+    m.v = m.v + n * bump[:, None] * (0.6 + 0.4 * min(L, 2.0))
+    tt = t.reshape(-1)
+    hue = 0.9 + 0.2 * RNG.random()
+    col = NEEDLE_IN[None] * (1 - tt[:, None]) + NEEDLE_MID[None] * tt[:, None]
+    col = col + (NEEDLE_TIP - NEEDLE_MID)[None] * sstep(0.65, 1.0, tt)[:, None]
+    col *= hue
+    m.c = col.astype(np.float32)
+    m.t = tt
+    return m
+
+
+def paint_snow(m, amount=1.0, seed=3, lo=0.42, hi=0.78):
+    n = m.normals()
+    k = sstep(lo, hi, n[:, 1]) * amount
+    k *= sstep(-0.2, 0.35, noise3(m.v, 2.2, seed) + 0.25)
+    k = np.clip(k * 1.25, 0, 1)
+    m.c = (m.c * (1 - k[:, None]) + SNOW[None] * k[:, None]).astype(np.float32)
+    return m
+
+
+def build_tree():
+    m = M()
+    # Tronco (casi no se ve, pero asoma abajo) y un cono interior oscuro que tapa los huecos entre ramas.
+    m.extend(lathe([(0, 0), (0.48, 0), (0.42, 0.4), (0.3, 1.3), (0.22, 5), (0.1, 10.5), (0, 11.2)], hexc('#3b2616'), sides=12))
+    core = [(0, TREE_BASE - 0.1)]
+    for y in np.linspace(TREE_BASE, TREE_TOP - 0.2, 14):
+        core.append((float(tree_radius(y)) * 0.62, float(y)))
+    core.append((0, TREE_TOP - 0.05))
+    cm = lathe(core, NEEDLE_IN * 0.8, sides=18)
+    m.extend(cm)
+    ornaments = []
+    tiers = np.linspace(TREE_BASE + 0.15, TREE_TOP - 0.55, 19)
+    for ti, y in enumerate(tiers):
+        R = float(tree_radius(y))
+        n = max(4, int(round(2 * math.pi * R / 0.78)))
+        a0 = ti * 2.39996
+        L = max(0.55, R * 0.78)
+        for k in range(n):
+            a = a0 + k / n * 2 * math.pi + RNG.uniform(-0.12, 0.12)
+            d = np.array([math.sin(a), 0, math.cos(a)], np.float32)
+            Lk = L * RNG.uniform(0.9, 1.08)
+            c = d * (R - Lk * 0.5) + np.array([0, y + RNG.uniform(-0.08, 0.08), 0], np.float32)
+            W = 0.36 + 0.09 * R
+            T = 0.2 + 0.035 * R
+            f = frond(c, d, Lk, W, T, 0.55 + 0.25 * RNG.random(), seed=ti * 31 + k)
+            f = paint_snow(f, 0.8, seed=ti * 7 + k, lo=0.55, hi=0.92)
+            m.extend(f)
+            # Adornos colgando de la punta de algunas ramas.
+            if RNG.random() < 0.62:
+                tip = c + d * Lk * 0.44 - np.array([0, Lk * 0.16 + 0.12, 0], np.float32)
+                size = 0.075 + 0.022 * R + RNG.uniform(-0.01, 0.015)
+                ornaments.append([*np.round(tip, 3).tolist(), int(RNG.integers(0, 5)), round(size, 3)])
+    # Luces: una espiral que da 7 vueltas apoyada en las puntas de las ramas.
+    lights = []
+    ys = np.linspace(TREE_BASE + 0.35, TREE_TOP - 0.7, 1200)
+    ang = np.linspace(0, 7 * 2 * math.pi, len(ys))
+    rr = tree_radius(ys) * 0.93
+    pts = np.stack([np.sin(ang) * rr, ys - 0.15, np.cos(ang) * rr], 1)
+    acc = 0.0
+    for i in range(1, len(pts)):
+        acc += np.linalg.norm(pts[i] - pts[i - 1])
+        if acc > 0.4:
+            acc = 0.0
+            lights.append(np.round(pts[i], 3).tolist())
+    m.extra = {'ornaments': ornaments, 'lights': lights, 'star': [0, TREE_TOP + 0.42, 0], 'radius': TREE_R0}
+    return m
+
+
+def build_tree_garland():
+    """Guirnalda dorada de oropel: otra espiral, desfasada media vuelta, que cuelga en festones entre ramas."""
+    ys = np.linspace(TREE_BASE + 0.6, TREE_TOP - 1.2, 700)
+    ang = np.linspace(0, 5 * 2 * math.pi, len(ys)) + math.pi
+    sag = np.abs(np.sin(ang * 3.5)) * -0.18
+    rr = tree_radius(ys) * 0.97
+    pts = np.stack([np.sin(ang) * rr, ys + sag, np.cos(ang) * rr], 1)
+    pts = pts[::3]
+    m = tube(pts, 0.05, hexc('#ffffff'), sides=6, caps=True)
+    # Oropel: ondulado en el grosor (se lee como flecos).
+    n = m.normals()
+    m.v = m.v + n * (noise3(m.v, 30.0, 9) * 0.018)[:, None]
+    return m
+
+
+def build_tree_star():
+    """Estrella de cinco puntas con volumen (el centro sobresale adelante y atrás) y un pie dorado."""
+    pts = []
+    for i in range(10):
+        a = i / 10 * 2 * math.pi
+        r = 0.6 if i % 2 == 0 else 0.26
+        pts.append([math.sin(a) * r, math.cos(a) * r, 0.0])
+    pts = np.array(pts, np.float32)
+    m = M()
+    for z in (0.17, -0.17):
+        c0 = len(m.v)
+        m.add(np.vstack([[[0, 0, z]], pts]), np.zeros((0, 3)), [1, 1, 1])
+        fs = []
+        for i in range(10):
+            a, b = c0 + 1 + i, c0 + 1 + (i + 1) % 10
+            fs.append([c0, a, b] if z < 0 else [c0, b, a])
+        m.f = np.vstack([m.f, np.asarray(fs, np.int64)])
+    # Las caras se separan para que los filos queden duros (la estrella brilla en facetas).
+    o = M()
+    for f in m.f:
+        o.add(m.v[f], [[0, 1, 2]], [1, 1, 1])
+    o.extend(lathe([(0, -0.95), (0.06, -0.95), (0.05, -0.5), (0.09, -0.42), (0.04, -0.3), (0, -0.28)], [1, 1, 1], sides=10))
+    return fix_winding(o)
+
+
+# ---------- renos ----------
+def metaball_mesh(elements, resolution=0.035):
+    """Arma una forma orgánica con metaballs de Blender y devuelve sus vértices (en coordenadas de la app: y arriba)."""
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    mb = bpy.data.metaballs.new('mb')
+    mb.resolution = resolution
+    mb.render_resolution = resolution
+    mb.threshold = 0.6
+    ob = bpy.data.objects.new('mb', mb)
+    bpy.context.scene.collection.objects.link(ob)
+    for e in elements:
+        x, y, z = e['co']
+        el = mb.elements.new()
+        el.co = (x, -z, y)  # app (x, y, z) -> Blender (x, -z, y)
+        el.radius = e['r']
+        if 'size' in e:
+            el.type = 'ELLIPSOID'
+            sx, sy, sz = e['size']
+            el.size_x, el.size_y, el.size_z = sx, sz, sy
+        if 'stiff' in e:
+            el.stiffness = e['stiff']
+    dg = bpy.context.evaluated_depsgraph_get()
+    me = bpy.data.meshes.new_from_object(ob.evaluated_get(dg))
+    v = np.array([(p.co.x, p.co.z, -p.co.y) for p in me.vertices], np.float32)
+    f = []
+    for p in me.polygons:
+        ids = list(p.vertices)
+        for i in range(1, len(ids) - 1):
+            f.append([ids[0], ids[i], ids[i + 1]])
+    m = M().add(v, f, [0.5, 0.5, 0.5])
+    return fix_winding(m)
+
+
+VIS = 0.575  # con rigidez 2 y umbral 0,6, una metaball sola se ve de 0,575 veces su radio
+
+
+def chain(p0, p1, rho0, rho1, n=None):
+    """Bolitas en fila de p0 a p1 que se ven con radio rho0 -> rho1 (bien juntas: se funden en un cilindro)."""
+    p0, p1 = np.asarray(p0, np.float32), np.asarray(p1, np.float32)
+    L = float(np.linalg.norm(p1 - p0))
+    n = n or max(2, int(math.ceil(L / (min(rho0, rho1) * 0.7))) + 1)
+    return [{'co': (p0 * (1 - t) + p1 * t).tolist(), 'r': (rho0 * (1 - t) + rho1 * t) / VIS} for t in np.linspace(0, 1, n)]
+
+
+def limb(pts, rhos):
+    els = []
+    for i in range(len(pts) - 1):
+        els += chain(pts[i], pts[i + 1], rhos[i], rhos[i + 1])
+    return els
+
+
+FUR = hexc('#7b4f2e')
+FUR_DARK = hexc('#4a2c18')
+CREAM = hexc('#e8d6b8')
+HOOF = hexc('#231710')
+
+
+def color_reindeer(m, head=False):
+    v = m.v
+    n = m.normals()
+    col = np.broadcast_to(FUR, (len(v), 3)).copy()
+    # Lomo más oscuro, panza y pecho color crema.
+    col = col * (1 - 0.35 * sstep(0.3, 0.95, n[:, 1])[:, None]) + FUR_DARK * 0.35 * sstep(0.3, 0.95, n[:, 1])[:, None]
+    belly = sstep(-0.2, -0.75, n[:, 1]) * sstep(0.55, 0.9, v[:, 1])
+    if not head:
+        chest = sstep(0.25, 0.55, v[:, 2]) * sstep(1.45, 0.9, v[:, 1]) * sstep(0.6, -0.2, np.abs(v[:, 0]) * 4)
+        belly = np.maximum(belly, chest * 0.9)
+        # Patas: más oscuras abajo y pezuñas casi negras.
+        lower = sstep(0.55, 0.2, v[:, 1])
+        col = col * (1 - 0.45 * lower[:, None]) + FUR_DARK * 0.45 * lower[:, None]
+        hoof = sstep(0.17, 0.11, v[:, 1])
+        col = col * (1 - hoof[:, None]) + HOOF * hoof[:, None]
+        tail = sstep(0.1, 0.0, np.linalg.norm(v - np.array([0, 1.22, -0.74]), axis=1) - 0.06)
+        col = col * (1 - tail[:, None]) + CREAM * tail[:, None]
+    else:
+        # Hocico claro con nariz oscura; cuello con melena crema abajo.
+        muzzle = sstep(0.97, 1.08, v[:, 2])
+        col = col * (1 - 0.6 * muzzle[:, None]) + CREAM * 0.6 * muzzle[:, None]
+        nose = sstep(0.07, 0.03, np.linalg.norm(v - np.array([0, 1.69, 1.15]), axis=1))
+        col = col * (1 - nose[:, None]) + hexc('#1a100c') * nose[:, None]
+        mane = sstep(-0.1, -0.6, n[:, 2]) * sstep(1.7, 1.35, v[:, 1]) * 0.0 + sstep(-0.3, -0.85, n[:, 1]) * sstep(1.75, 1.3, v[:, 1])
+        belly = np.maximum(belly, mane)
+    col = col * (1 - belly[:, None]) + CREAM * belly[:, None]
+    # Manchitas de pelaje.
+    col *= (0.93 + 0.07 * noise3(v, 9, 4))[:, None]
+    m.c = col.astype(np.float32)
+    return m
+
+
+HEAD_PIVOT = np.array([0, 1.3, 0.5], np.float32)
+
+
+def body_elements(rest=False):
+    dy = -0.6 if rest else 0.0
+    els = []
+    els += chain([0, 1.04 + dy, -0.42], [0, 1.08 + dy, 0.3], 0.2, 0.22)
+    els += chain([0, 1.0 + dy, -0.15], [0, 1.0 + dy, 0.15], 0.17, 0.17)
+    els += chain([0, 1.12 + dy, 0.34], [0, 1.2 + dy, 0.46], 0.2, 0.15)
+    els += chain([0, 1.1 + dy, -0.46], [0, 1.13 + dy, -0.56], 0.19, 0.15)
+    els += chain([0, 1.16 + dy, -0.66], [0, 1.24 + dy, -0.76], 0.07, 0.05)  # colita
+    for sx in (-1, 1):
+        x = sx * 0.15
+        if not rest:
+            els += limb([[x, 0.96, 0.38], [x, 0.74, 0.42], [x, 0.5, 0.45], [x, 0.16, 0.43], [x, 0.05, 0.46]], [0.08, 0.065, 0.045, 0.035, 0.042])
+            els += limb([[x * 0.9, 1.0, -0.44], [x, 0.78, -0.5], [x, 0.5, -0.6], [x, 0.16, -0.52], [x, 0.05, -0.49]], [0.12, 0.09, 0.048, 0.035, 0.042])
+        else:
+            # Echado: manos recogidas hacia adelante y los muslos traseros al costado.
+            els += limb([[x, 0.4, 0.38], [x * 1.1, 0.1, 0.32], [x * 1.05, 0.07, 0.48], [x, 0.065, 0.57]], [0.075, 0.05, 0.04, 0.042])
+            els += limb([[x * 1.2, 0.4, -0.38], [x * 1.6, 0.2, -0.3], [x * 1.75, 0.07, -0.48], [x * 1.55, 0.065, -0.74]], [0.13, 0.09, 0.045, 0.042])
+    return els
+
+
+def antler(sx):
+    """Asta: un tronco que sube y se abre hacia atrás con tres puntas hacia adelante."""
+    m = M()
+    col = hexc('#cdb48c')
+    base = np.array([sx * 0.06, 1.85, 0.84])
+    main = [base]
+    for t in np.linspace(0, 1, 9)[1:]:
+        main.append(base + np.array([sx * (0.32 * t + 0.08 * t * t), 0.48 * t - 0.08 * t * t, -0.3 * t + 0.12 * t ** 3]))
+    main = np.array(main, np.float32)
+    rad = np.linspace(0.032, 0.012, len(main))
+    m.extend(tube(main, rad, col, sides=6))
+    for i, (k, ln) in enumerate([(2, 0.2), (4, 0.24), (6, 0.18), (8, 0.13)]):
+        p0 = main[min(k, len(main) - 1)]
+        d = np.array([sx * 0.15 * (i % 2), 0.7, 0.75 if i < 3 else -0.2])
+        d /= np.linalg.norm(d)
+        seg = np.array([p0 + d * ln * t for t in np.linspace(0, 1, 4)], np.float32)
+        m.extend(tube(seg, np.linspace(0.02, 0.008, 4), col, sides=5))
+    # Brote hacia adelante, sobre la frente.
+    seg = np.array([base + np.array([sx * 0.04, 0.05, 0.03]) + np.array([sx * 0.02, 0.09, 0.14]) * t for t in np.linspace(0, 1, 4)], np.float32)
+    m.extend(tube(seg, np.linspace(0.022, 0.009, 4), col, sides=5))
+    return m
+
+
+def build_reindeer_head():
+    els = []
+    els += chain([0, 1.28, 0.48], [0, 1.64, 0.78], 0.13, 0.085)
+    els += chain([0, 1.4, 0.55], [0, 1.58, 0.68], 0.09, 0.07)  # melena del cuello
+    els += chain([0, 1.74, 0.85], [0, 1.75, 0.88], 0.12, 0.12)
+    els += chain([0, 1.73, 0.92], [0, 1.68, 1.08], 0.095, 0.065)
+    els += chain([0, 1.66, 0.94], [0, 1.645, 1.02], 0.065, 0.055)
+    m = metaball_mesh(els, 0.03)
+    m = color_reindeer(m, head=True)
+    # Orejas.
+    for sx in (-1, 1):
+        R = rot_z(sx * 0.9) @ rot_x(-0.3)
+        m.extend(ellipsoid([sx * 0.14, 1.84, 0.8], [0.035, 0.1, 0.05], FUR * 1.05, nu=8, nv=6, R=R))
+        m.extend(ellipsoid([sx * 0.15, 1.85, 0.815], [0.018, 0.075, 0.03], CREAM, nu=6, nv=5, R=R))
+        # Ojos brillantes.
+        m.extend(ellipsoid([sx * 0.1, 1.78, 0.94], [0.026, 0.03, 0.026], hexc('#0d0907'), nu=8, nv=6))
+        m.extend(ellipsoid([sx * 0.108, 1.792, 0.958], [0.007, 0.007, 0.007], hexc('#ffffff'), nu=5, nv=4))
+        m.extend(antler(sx))
+    # Collar rojo con cascabel dorado.
+    c = np.array([0, 1.42, 0.6], np.float32)
+    X = np.array([1, 0, 0], np.float32)
+    P = np.array([0, -0.63, 0.776], np.float32)
+    ring = [c + 0.125 * (math.cos(a) * X + math.sin(a) * P) for a in np.linspace(0, 2 * math.pi, 25)]
+    m.extend(tube(np.array(ring), 0.026, hexc('#b3122a'), sides=6))
+    m.extend(ellipsoid(c + P * 0.19, [0.05, 0.05, 0.05], hexc('#e8b545'), nu=10, nv=7))
+    return m
+
+
+def build_reindeer_body():
+    m = metaball_mesh(body_elements(False), 0.035)
+    return color_reindeer(m)
+
+
+def build_reindeer_rest():
+    m = metaball_mesh(body_elements(True), 0.035)
+    return color_reindeer(m)
+
+
+# ---------- trineo ----------
+RED = hexc('#a5162a')
+GOLD = hexc('#ffffff')
+
+
+def build_sleigh():
+    """Caja del trineo: costados con el borde de arriba en curva (respaldo alto, adelante enrulado), piso y asiento de
+    terciopelo. Mira hacia +z. Los patines dorados son otra pieza (`sleigh_runner`, material metálico)."""
+    m = M()
+    zs = np.linspace(-0.85, 0.85, 34)
+    top = 0.62 + 0.42 * sstep(-0.2, -0.85, zs) + 0.28 * sstep(0.25, 0.85, zs) - 0.06 * np.sin((zs + 0.85) * 3)
+    bot = 0.36 + 0.05 * sstep(0.4, 0.85, zs)
+    for sx in (-1, 1):
+        for xx in (0.56, 0.5):
+            P = np.stack([np.stack([np.full_like(zs, sx * xx), bot, zs], 1), np.stack([np.full_like(zs, sx * xx), top, zs], 1)], 1)
+            P = P.reshape(-1, 3)
+            f = grid_faces(len(zs), 2, wrap_u=False)
+            if (sx > 0) == (xx < 0.53):
+                f = f[:, ::-1]
+            m.add(P, f, RED)
+        # Canto superior (une las dos caras del costado).
+        P = np.stack([np.stack([np.full_like(zs, sx * 0.5), top, zs], 1), np.stack([np.full_like(zs, sx * 0.56), top, zs], 1)], 1).reshape(-1, 3)
+        f = grid_faces(len(zs), 2, wrap_u=False)
+        m.add(P, f if sx > 0 else f[:, ::-1], RED * 1.1)
+        # Filete dorado en el borde.
+        path = np.stack([np.full_like(zs, sx * 0.565), top + 0.01, zs], 1)
+        m.extend(tube(path, 0.022, hexc('#e0a83a'), sides=6))
+        # Voluta dorada pintada en el costado.
+        sp = []
+        for t in np.linspace(0, 1, 30):
+            a = t * 4.2 * math.pi
+            r = 0.13 * (1 - t * 0.8)
+            sp.append([sx * 0.57, 0.6 + math.sin(a) * r, 0.1 + math.cos(a) * r])
+        m.extend(tube(np.array(sp), 0.011, hexc('#e8b545'), sides=5, caps=False))
+    # Respaldo, frente, piso y asiento.
+    m.extend(box([0, 0.73, -0.83], [0.5, 0.36, 0.03], RED * 0.9))
+    m.extend(box([0, 0.55, 0.83], [0.5, 0.2, 0.03], RED * 0.9))
+    m.extend(box([0, 0.37, 0], [0.5, 0.025, 0.85], hexc('#3a1a12')))
+    m.extend(box([0, 0.55, -0.45], [0.48, 0.07, 0.3], hexc('#6d0f20')))
+    m.extend(box([0, 0.85, -0.76], [0.48, 0.22, 0.06], hexc('#6d0f20')))
+    # Regalos amontonados adelante, con sus cintas.
+    gifts = [([0.18, 0.55, 0.35], [0.16, 0.16, 0.16], '#2f7a4a', '#f3d27a'), ([-0.2, 0.52, 0.42], [0.18, 0.13, 0.15], '#f2efe8', '#c2182e'),
+             ([0.0, 0.75, 0.42], [0.12, 0.1, 0.12], '#c2182e', '#f3d27a'), ([-0.15, 0.5, 0.05], [0.14, 0.1, 0.18], '#2b5fa8', '#f2efe8'),
+             ([0.25, 0.48, 0.0], [0.12, 0.09, 0.12], '#e8b545', '#c2182e')]
+    for c, h, cb, cr in gifts:
+        m.extend(box(c, h, hexc(cb)))
+        m.extend(box(c, [h[0] + 0.005, h[1] + 0.005, h[2] * 0.18], hexc(cr)))
+        m.extend(box(c, [h[0] * 0.18, h[1] + 0.006, h[2] + 0.005], hexc(cr)))
+        m.extend(ellipsoid([c[0] - 0.04, c[1] + h[1] + 0.03, c[2]], [0.05, 0.03, 0.025], hexc(cr), nu=8, nv=5, R=rot_z(0.5)))
+        m.extend(ellipsoid([c[0] + 0.04, c[1] + h[1] + 0.03, c[2]], [0.05, 0.03, 0.025], hexc(cr), nu=8, nv=5, R=rot_z(-0.5)))
+    # Manta escocesa doblada sobre el asiento.
+    m.extend(box([0.05, 0.65, -0.45], [0.42, 0.035, 0.22], hexc('#2d6a3e')))
+    m.extend(box([0.05, 0.66, -0.45], [0.43, 0.03, 0.03], hexc('#c2182e')))
+    return m
+
+
+def build_sleigh_runner():
+    """Patines: dos tubos que corren por el piso y se enrulan adelante, con soportes al cajón."""
+    m = M()
+    for sx in (-1, 1):
+        pts = [[sx * 0.48, 0.05, -1.0], [sx * 0.48, 0.03, -0.5], [sx * 0.48, 0.03, 0.5], [sx * 0.48, 0.06, 0.9], [sx * 0.48, 0.2, 1.15],
+               [sx * 0.48, 0.45, 1.22], [sx * 0.48, 0.62, 1.12], [sx * 0.48, 0.62, 0.98], [sx * 0.48, 0.52, 0.95], [sx * 0.48, 0.47, 1.03]]
+        from_path = smooth(np.array(pts, np.float32), 6)
+        m.extend(tube(from_path, 0.03, GOLD, sides=8))
+        for z in (-0.6, 0.0, 0.55):
+            m.extend(tube(np.array([[sx * 0.48, 0.04, z], [sx * 0.5, 0.2, z], [sx * 0.52, 0.38, z]], np.float32), 0.018, GOLD, sides=6))
+    return m
+
+
+def smooth(pts, per=6):
+    ext = np.vstack([2 * pts[0] - pts[1], pts, 2 * pts[-1] - pts[-2]])
+    out = []
+    for i in range(1, len(ext) - 2):
+        p0, p1, p2, p3 = ext[i - 1], ext[i], ext[i + 1], ext[i + 2]
+        for t in np.linspace(0, 1, per, endpoint=False):
+            out.append(0.5 * ((2 * p1) + (-p0 + p2) * t + (2 * p0 - 5 * p1 + 4 * p2 - p3) * t * t + (-p0 + 3 * p1 - 3 * p2 + p3) * t ** 3))
+    out.append(pts[-1])
+    return np.array(out, np.float32)
+
+
+# ---------- muñeco de nieve ----------
+def lumpy_ball(c, r, seed, nu=20, nv=14):
+    m = ellipsoid(c, [r, r * 0.94, r], SNOW, nu=nu, nv=nv)
+    n = m.normals()
+    m.v = m.v + n * (noise3(m.v, 3.0 / r, seed) * r * 0.045)[:, None]
+    # Nieve con sombra azulada en lo de abajo.
+    k = sstep(0.3, -0.8, n[:, 1])
+    m.c = (SNOW * (1 - 0.18 * k[:, None]) + hexc('#bcd0ec') * 0.18 * k[:, None]).astype(np.float32)
+    return m
+
+
+def build_snowman():
+    m = M()
+    m.extend(lumpy_ball([0, 0.5, 0], 0.56, 1))
+    m.extend(lumpy_ball([0, 1.22, 0], 0.4, 2))
+    m.extend(lumpy_ball([0, 1.76, 0], 0.29, 3))
+    coal = hexc('#15110f')
+    for sx in (-1, 1):
+        m.extend(ellipsoid([sx * 0.1, 1.84, 0.255], [0.035, 0.035, 0.025], coal, nu=8, nv=6))
+    for i, a in enumerate(np.linspace(-0.55, 0.55, 5)):
+        m.extend(ellipsoid([math.sin(a) * 0.19, 1.67 - math.cos(a) * 0.07 + 0.07, math.cos(a) * 0.235], [0.022] * 3, coal, nu=6, nv=5))
+    for y, z in ((1.36, 0.385), (1.2, 0.4), (1.04, 0.38), (0.72, 0.53)):
+        m.extend(ellipsoid([0, y, z], [0.04, 0.04, 0.03], coal, nu=8, nv=6))
+    # Nariz de zanahoria.
+    nose = np.array([[0, 1.76, 0.27], [0, 1.755, 0.37], [0, 1.75, 0.46]], np.float32)
+    m.extend(tube(nose, np.array([0.045, 0.028, 0.006]), hexc('#e8731e'), sides=8))
+    # Bufanda a rayas rojas y verdes, con la punta colgando.
+    ring = []
+    for a in np.linspace(0, 2 * math.pi, 31):
+        ring.append([math.sin(a) * 0.3, 1.5 + 0.02 * math.sin(a * 3), math.cos(a) * 0.3])
+    ring = np.array(ring, np.float32)
+    stripe = np.where((np.arange(len(ring)) // 2) % 2 == 0, 1, 0)[:, None]
+    cols = hexc('#c2182e') * stripe + hexc('#2d6a3e') * (1 - stripe)
+    m.extend(tube(ring, 0.075, cols, sides=8))
+    tail = np.array([[0.2, 1.48, 0.24], [0.26, 1.3, 0.3], [0.29, 1.12, 0.33], [0.3, 1.0, 0.33]], np.float32)
+    tail = smooth(tail, 4)
+    st = np.where((np.arange(len(tail)) // 2) % 2 == 0, 1, 0)[:, None]
+    m.extend(tube(tail, np.linspace(0.07, 0.055, len(tail)), hexc('#c2182e') * st + hexc('#2d6a3e') * (1 - st), sides=6))
+    # Gorro de lana con pompón.
+    hat = lathe([(0.0, 1.93), (0.27, 1.93), (0.285, 1.98), (0.27, 2.04), (0.24, 2.12), (0.19, 2.22), (0.12, 2.3), (0.05, 2.35), (0, 2.36)],
+                hexc('#2d6a3e'), sides=16)
+    k = sstep(2.0, 1.95, hat.v[:, 1])
+    hat.c = (hat.c * (1 - k[:, None]) + hexc('#f2efe8') * k[:, None]).astype(np.float32)
+    m.extend(hat)
+    m.extend(lumpy_ball([0, 2.4, 0], 0.075, 5, nu=10, nv=8))
+    # Brazos de rama.
+    for sx in (-1, 1):
+        arm = np.array([[sx * 0.33, 1.3, 0], [sx * 0.6, 1.48, 0.05], [sx * 0.85, 1.62, 0.08]], np.float32)
+        m.extend(tube(arm, np.linspace(0.028, 0.012, 3), hexc('#4a3020'), sides=5))
+        tw = np.array([[sx * 0.72, 1.55, 0.06], [sx * 0.8, 1.72, 0.05]], np.float32)
+        m.extend(tube(tw, np.array([0.012, 0.006]), hexc('#4a3020'), sides=4))
+    return m
+
+
+# ---------- corona, bastón, regalo ----------
+def build_wreath():
+    """Corona de pino (radio 0,32) con bayas y moño rojo abajo; mira hacia +z, centrada en el origen."""
+    m = M()
+    for i in range(46):
+        a = i / 46 * 2 * math.pi
+        for j in range(2):
+            aa = a + j * 0.07
+            rr = 0.32 + RNG.uniform(-0.06, 0.06)
+            c = [math.sin(aa) * rr, math.cos(aa) * rr, RNG.uniform(-0.02, 0.04)]
+            R = rot_z(-aa + RNG.uniform(-0.8, 0.8)) @ rot_x(RNG.uniform(-0.5, 0.5))
+            e = ellipsoid(c, [0.05, 0.11, 0.032], NEEDLE_MID * RNG.uniform(0.75, 1.15), nu=5, nv=4, R=R)
+            m.extend(e)
+    m = paint_snow(m, 0.7, seed=8, lo=0.5, hi=0.9)
+    for i in range(14):
+        a = RNG.uniform(0, 2 * math.pi)
+        c0 = np.array([math.sin(a) * 0.32, math.cos(a) * 0.32, 0.07])
+        for k in range(3):
+            m.extend(ellipsoid(c0 + RNG.normal(0, 0.022, 3), [0.022] * 3, hexc('#c8102e'), nu=6, nv=5))
+    # Moño.
+    red = hexc('#c2182e')
+    for sx in (-1, 1):
+        m.extend(ellipsoid([sx * 0.09, -0.3, 0.08], [0.1, 0.06, 0.03], red, nu=10, nv=6, R=rot_z(sx * 0.35)))
+        tail = np.array([[sx * 0.02, -0.33, 0.08], [sx * 0.07, -0.45, 0.07], [sx * 0.1, -0.56, 0.06]], np.float32)
+        m.extend(tube(tail, np.array([0.03, 0.026, 0.022]), red, sides=5))
+    m.extend(ellipsoid([0, -0.31, 0.1], [0.04, 0.04, 0.035], red * 0.85, nu=8, nv=6))
+    return m
+
+
+def build_candy_cane():
+    pts = [[0, 0, 0], [0, 0.35, 0], [0, 0.7, 0], [0, 0.88, 0]]
+    for a in np.linspace(0, math.pi, 12)[1:]:
+        pts.append([0, 0.88 + math.sin(a) * 0.13, (1 - math.cos(a)) * 0.13])
+    pts.append([0, 0.8, 0.26])
+    path = smooth(np.array(pts, np.float32), 6)
+    sides = 10
+    m = tube(path, 0.038, [1, 1, 1], sides=sides)
+    # Rayas en espiral: según la distancia a lo largo y el ángulo alrededor.
+    seg = np.concatenate([[0], np.cumsum(np.linalg.norm(np.diff(path, axis=0), axis=1))])
+    n = len(path)
+    k_side = np.repeat(np.arange(sides), n)
+    k_path = np.tile(np.arange(n), sides)
+    phase = seg[k_path] / 0.11 + k_side / sides
+    red = (np.floor(phase) % 2 == 0).astype(np.float32)
+    col = hexc('#f4f1ec')[None] * (1 - red[:, None]) + hexc('#c8102e')[None] * red[:, None]
+    m.c[:len(col)] = col
+    return m
+
+
+def build_gift_box():
+    """Caja de regalo de 1 m (la app la escala y la tiñe), apoyada en y=0, con canto apenas redondeado."""
+    m = M()
+    s = 0.5
+    m.extend(box([0, s, 0], [s, s, s], [1, 1, 1]))
+    m.extend(box([0, 2 * s + 0.02, 0], [s + 0.03, 0.06, s + 0.03], [0.96, 0.96, 0.96]))  # tapa
+    return m
+
+
+def build_gift_ribbon():
+    m = M()
+    w = 0.09
+    m.extend(box([0, 0.52, 0], [0.505, 0.53, w], [1, 1, 1]))
+    m.extend(box([0, 0.52, 0], [w, 0.53, 0.505], [1, 1, 1]))
+    m.extend(box([0, 1.04, 0], [0.535, 0.065, w], [1, 1, 1]))
+    m.extend(box([0, 1.04, 0], [w, 0.065, 0.535], [1, 1, 1]))
+    for a in (0.6, -0.6, 0.6 + math.pi, -0.6 + math.pi):
+        R = rot_y(a) @ rot_z(0.45)
+        m.extend(ellipsoid(np.array([math.cos(a) * 0.14, 1.16, -math.sin(a) * 0.14]), [0.17, 0.08, 0.05], [1, 1, 1], nu=10, nv=6, R=R))
+    m.extend(ellipsoid([0, 1.14, 0], [0.07, 0.06, 0.07], [1, 1, 1], nu=8, nv=6))
+    return m
+
+
+PIECES = {
+    'tree': build_tree,
+    'tree_garland': build_tree_garland,
+    'tree_star': build_tree_star,
+    'reindeer_body': build_reindeer_body,
+    'reindeer_rest': build_reindeer_rest,
+    'reindeer_head': build_reindeer_head,
+    'sleigh': build_sleigh,
+    'sleigh_runner': build_sleigh_runner,
+    'snowman': build_snowman,
+    'wreath': build_wreath,
+    'candy_cane': build_candy_cane,
+    'gift_box': build_gift_box,
+    'gift_ribbon': build_gift_ribbon,
+}
+AO_DIST = {'tree': 1.4, 'tree_garland': 0.6, 'reindeer_body': 0.5, 'reindeer_rest': 0.5, 'snowman': 0.5, 'sleigh': 0.5}
+
+
+# ---------- oclusión en Blender ----------
+def bake_ao(name, m, distance):
+    sc = C.reset(64, samples=48)
+    sc.cycles.max_bounces = 0
+    sc.world.light_settings.distance = distance
+    me = bpy.data.meshes.new(name)
+    me.from_pydata(m.v.tolist(), [], m.f.tolist())
+    me.update()
+    ob = bpy.data.objects.new(name, me)
+    sc.collection.objects.link(ob)
+    for p in me.polygons:
+        p.use_smooth = True
+    attr = me.color_attributes.new('AO', 'FLOAT_COLOR', 'POINT')
+    me.color_attributes.active_color = attr
+    mat = bpy.data.materials.new('m')
+    mat.use_nodes = True
+    ob.data.materials.append(mat)
+    C.set_world((1, 1, 1), 1.0)
+    sc.world.light_settings.distance = distance
+    bpy.context.view_layer.objects.active = ob
+    ob.select_set(True)
+    sc.cycles.bake_type = 'AO'
+    bpy.ops.object.bake(type='AO', target='VERTEX_COLORS')
+    arr = np.zeros(len(me.vertices) * 4, np.float32)
+    attr.data.foreach_get('color', arr)
+    return arr.reshape(-1, 4)[:, 0]
+
+
+def finish(name, m):
+    ao = bake_ao(name, m, AO_DIST.get(name, 0.35))
+    nrm = m.normals()
+    col = m.c * (0.32 + 0.68 * ao[:, None])
+    return m.v, nrm, np.clip(col, 0, 1), m.f, ao
+
+
+# ---------- archivo ----------
+def align4(b):
+    return b + b'\0' * ((-len(b)) % 4)
+
+
+def write_bin(path, parts, extras):
+    head = {}
+    blob = b''
+    for name, (pos, nor, col, idx) in parts.items():
+        lo, hi = pos.min(0), pos.max(0)
+        span = np.maximum(hi - lo, 1e-6)
+        q = np.round((pos - lo) / span * 65535).astype(np.uint16)
+        n8 = np.round(np.clip(nor, -1, 1) * 127).astype(np.int8)
+        c8 = np.round(col * 255).astype(np.uint8)
+        big = len(pos) > 65535
+        ib = idx.astype(np.uint32 if big else np.uint16)
+        e = {'vertices': len(pos), 'triangles': len(idx), 'lo': lo.round(5).tolist(), 'hi': hi.round(5).tolist(), 'i32': big}
+        e['pos'] = len(blob); blob = align4(blob + q.tobytes())
+        e['nor'] = len(blob); blob = align4(blob + n8.tobytes())
+        e['col'] = len(blob); blob = align4(blob + c8.tobytes())
+        e['idx'] = len(blob); blob = align4(blob + ib.tobytes())
+        if name in extras:
+            e['extra'] = extras[name]
+        head[name] = e
+    hb = json.dumps(head, separators=(',', ':')).encode()
+    hb += b' ' * ((-len(hb)) % 4)
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, 'wb') as fh:
+        fh.write(struct.pack('<I', len(hb)) + hb + blob)
+
+
+def read_bin(path):
+    data = open(path, 'rb').read()
+    hl = struct.unpack('<I', data[:4])[0]
+    head = json.loads(data[4:4 + hl])
+    base = 4 + hl
+    parts, extras = {}, {}
+    for name, e in head.items():
+        lo, hi = np.array(e['lo'], np.float32), np.array(e['hi'], np.float32)
+        nv, nt = e['vertices'], e['triangles']
+        q = np.frombuffer(data, np.uint16, nv * 3, base + e['pos']).reshape(-1, 3)
+        pos = lo + q.astype(np.float32) / 65535 * (hi - lo)
+        nor = np.frombuffer(data, np.int8, nv * 3, base + e['nor']).reshape(-1, 3).astype(np.float32) / 127
+        col = np.frombuffer(data, np.uint8, nv * 3, base + e['col']).reshape(-1, 3).astype(np.float32) / 255
+        idx = np.frombuffer(data, np.uint32 if e['i32'] else np.uint16, nt * 3, base + e['idx']).reshape(-1, 3).astype(np.int64)
+        parts[name] = (pos, nor, col, idx)
+        if 'extra' in e:
+            extras[name] = e['extra']
+    return parts, extras
+
+
+def preview(parts, names):
+    outdir = os.path.join(C.TMP, 'navidad')
+    os.makedirs(outdir, exist_ok=True)
+    from mathutils import Vector
+    if 'reindeer_head' in parts and 'reindeer_body' in parts and 'reindeer_head' in names:
+        names = list(names) + ['reindeer', 'reindeer_lying']
+        for key, body, dy in (('reindeer', 'reindeer_body', 0.0), ('reindeer_lying', 'reindeer_rest', -0.6)):
+            hp, hn, hc, hi = parts['reindeer_head']
+            bp, bn, bc, bi = parts[body]
+            parts = dict(parts)
+            parts[key] = (np.vstack([bp, hp + np.array([0, dy, 0], np.float32)]), np.vstack([bn, hn]), np.vstack([bc, hc]), np.vstack([bi, hi + len(bp)]))
+    for n in names:
+        pos, nor, col, idx = parts[n]
+        sc = C.reset(640, samples=24)
+        me = bpy.data.meshes.new(n)
+        bv = np.stack([pos[:, 0], -pos[:, 2], pos[:, 1]], 1)
+        me.from_pydata(bv.tolist(), [], idx.tolist())
+        me.update()
+        for p in me.polygons:
+            p.use_smooth = True
+        attr = me.color_attributes.new('Col', 'FLOAT_COLOR', 'POINT')
+        rgba = np.concatenate([col ** 2.2, np.ones((len(col), 1), np.float32)], 1)
+        attr.data.foreach_set('color', rgba.reshape(-1))
+        ob = bpy.data.objects.new(n, me)
+        sc.collection.objects.link(ob)
+        mat = bpy.data.materials.new('pv')
+        mat.use_nodes = True
+        nt = mat.node_tree
+        a = nt.nodes.new('ShaderNodeVertexColor')
+        a.layer_name = 'Col'
+        nt.links.new(a.outputs['Color'], nt.nodes['Principled BSDF'].inputs['Base Color'])
+        nt.nodes['Principled BSDF'].inputs['Roughness'].default_value = 0.8
+        me.materials.append(mat)
+        lo, hi = bv.min(0), bv.max(0)
+        c = (lo + hi) / 2
+        size = float(np.linalg.norm(hi - lo))
+        cam = sc.camera
+        cam.data.type = 'PERSP'
+        cam.data.lens = 50
+        eye = Vector((c[0] + size * 1.2, c[1] - size * 0.5, c[2] + size * 0.25)) if n.startswith('reindeer') else Vector((c[0] + size * 0.5, c[1] - size * 1.15, c[2] + size * 0.35))
+        cam.location = eye
+        cam.rotation_euler = (Vector(c.tolist()) - eye).to_track_quat('-Z', 'Y').to_euler()
+        bpy.ops.object.light_add(type='SUN', location=(2, -3, 4))
+        bpy.context.object.data.energy = 3.0
+        bpy.context.object.rotation_euler = (math.radians(45), 0, math.radians(30))
+        C.set_world((0.3, 0.32, 0.4), 1.0)
+        sc.cycles.max_bounces = 2
+        sc.view_settings.view_transform = 'Standard'
+        sc.render.image_settings.file_format = 'PNG'
+        sc.render.image_settings.color_depth = '8'
+        sc.render.filepath = os.path.join(outdir, n + '.png')
+        bpy.ops.render.render(write_still=True)
+    print('previews en', outdir)
+
+
+def main():
+    args = [a for a in sys.argv[1:] if not a.startswith('--')]
+    names = args or list(PIECES)
+    parts, extras = read_bin(OUT) if os.path.exists(OUT) else ({}, {})
+    for n in names:
+        m = PIECES[n]()
+        pos, nor, col, idx, ao = finish(n, m)
+        parts[n] = (pos, nor, col, idx)
+        if hasattr(m, 'extra'):
+            extras[n] = m.extra
+        else:
+            extras.pop(n, None)
+        print(f'{n}: {len(pos)} vértices, {len(idx)} triángulos, AO {ao.min():.2f}–{ao.mean():.2f}', flush=True)
+    parts = {k: parts[k] for k in PIECES if k in parts}
+    write_bin(OUT, parts, extras)
+    print('navidad.bin:', os.path.getsize(OUT) // 1024, 'KB')
+    if '--preview' in sys.argv:
+        preview(parts, names)
+
+
+if __name__ == '__main__':
+    main()

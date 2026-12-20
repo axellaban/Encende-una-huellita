@@ -489,6 +489,14 @@ export function onPath(x, z, pad = 0) {
 }
 
 // `kit` (nivel Ultra): piezas horneadas en Blender (street_lamp, bench) con la oclusión en el color de los vértices.
+// Faroles: los 6 primeros van por el camino (afuera); los otros 4, adentro del salón.
+export const LAMP_SPOTS = [
+  [-2.35, 33.2], [2.35, 33.2], [-2.55, 25.3], [2.45, 17.5], [-2.45, 9.8], [2.45, 4.5],
+  // Adentro del salón amplio: cerca de la ofrenda y del cantero central (lejos de las vitrinas de las paredes).
+  [HALL_CENTER.x - 4.8, HALL_CENTER.z + 6.4], [HALL_CENTER.x + 4.8, HALL_CENTER.z + 6.4],
+  [HALL_CENTER.x - 4.6, HALL_CENTER.z - 2.6], [HALL_CENTER.x + 4.6, HALL_CENTER.z - 2.6],
+];
+
 export function buildWorld(scene, tier, kit = null) {
   const qualityMeshes = [];
   const qualityLights = [];
@@ -517,10 +525,11 @@ export function buildWorld(scene, tier, kit = null) {
         low: { value: new THREE.Color('#a3337a') },
         horizon: { value: new THREE.Color('#ff8a3d') },
         uK: { value: 0 },
+        uWinter: { value: 0 }, // Navidad: cielo más frío y aurora boreal (scene/navidad.js)
         uTime,
       },
       vertexShader: 'varying vec3 vP; void main(){ vP = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }',
-      fragmentShader: `uniform vec3 top; uniform vec3 mid; uniform vec3 low; uniform vec3 horizon; uniform float uK; uniform float uTime; varying vec3 vP;
+      fragmentShader: `uniform vec3 top; uniform vec3 mid; uniform vec3 low; uniform vec3 horizon; uniform float uK; uniform float uWinter; uniform float uTime; varying vec3 vP;
         float h3(vec3 p){ return fract(sin(dot(p, vec3(127.1, 311.7, 74.7))) * 43758.5453); }
         float n3(vec3 p){ vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
           return mix(mix(mix(h3(i), h3(i + vec3(1,0,0)), f.x), mix(h3(i + vec3(0,1,0)), h3(i + vec3(1,1,0)), f.x), f.y),
@@ -603,6 +612,21 @@ export function buildWorld(scene, tier, kit = null) {
             c += rc * ring * 0.22 * day;
             // Cenit luminoso, como si el cielo no terminara nunca.
             c += vec3(0.25, 0.35, 0.5) * pow(max(0.0, h), 3.0) * 0.25 * day;
+          }
+          if (uWinter > 0.0 && night > 0.0) {
+            // Navidad: los rosas se enfrían hacia el azul y sobre el salón ondula una aurora boreal verde y turquesa.
+            float lum = dot(c, vec3(0.3, 0.55, 0.15));
+            c = mix(c, lum * vec3(0.72, 0.9, 1.32), 0.8 * uWinter * night * smoothstep(0.04, 0.3, h));
+            float az = atan(d.z, d.x + 1e-5);
+            float wv = sin(az * 2.0 + uTime * 0.04 + sin(az * 5.0 + uTime * 0.09) * 0.7);
+            float yb = 0.2 + wv * 0.06;
+            float ab = (h - yb) * 9.0;
+            float baseA = exp(-ab * ab);
+            float upA = smoothstep(yb - 0.01, yb + 0.04, h) * (1.0 - smoothstep(yb + 0.04, yb + 0.36, h));
+            float cur = 0.45 + 0.55 * sin(az * 31.0 + uTime * 0.2 + sin(az * 9.0 + uTime * 0.06) * 2.4);
+            vec3 acol = mix(vec3(0.2, 1.0, 0.55), vec3(0.35, 0.55, 1.0), smoothstep(0.0, 1.0, (h - yb) * 3.0));
+            float north = smoothstep(-0.15, 0.7, -d.z);
+            c += acol * (baseA * 0.5 + upA * 0.32) * cur * north * night * uWinter * 0.55;
           }
           gl_FragColor = vec4(c, 1.0);
         }`,
@@ -695,6 +719,7 @@ export function buildWorld(scene, tier, kit = null) {
     );
   };
   const ground = new THREE.Mesh(new THREE.CircleGeometry(220, 64), groundMat);
+  groundMat.userData.snowCover = 1.0;
   ground.rotation.x = -Math.PI / 2;
   ground.name = 'ground';
   groundRoot.add(ground);
@@ -724,6 +749,7 @@ export function buildWorld(scene, tier, kit = null) {
     geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
     geo.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
     const hills = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide }));
+    hills.name = 'colinas';
     horizon.add(hills);
     const pueblo = buildPueblo(r);
     pueblo.scale.setScalar(1.32);
@@ -735,6 +761,7 @@ export function buildWorld(scene, tier, kit = null) {
     const len = z1 - z0;
     tex.repeat.set(1, len / 4);
     const mesh = new THREE.Mesh(new THREE.PlaneGeometry(PATH_HALF * 2, len), new THREE.MeshLambertMaterial({ map: tex, color }));
+    mesh.material.userData.snowCover = 0.22; // camino pisado: poca nieve
     mesh.rotation.x = -Math.PI / 2;
     mesh.position.set(0, 0.012, (z0 + z1) / 2);
     mesh.name = 'ground';
@@ -758,6 +785,7 @@ export function buildWorld(scene, tier, kit = null) {
       new THREE.MeshLambertMaterial({ map: pTex, color: '#e6d6c3' }),
     );
     plazaFloor.position.set(PLAZA.x, 0.016, PLAZA.z);
+    plazaFloor.material.userData.snowCover = 0.3; // Navidad: la plazoleta, barrida
     plazaFloor.name = 'ground';
     groundRoot.add(plazaFloor);
     walkable.push(plazaFloor);
@@ -975,6 +1003,7 @@ export function buildWorld(scene, tier, kit = null) {
     grass.count = placed;
     qualityMeshes.push({ mesh: grass, key: 'grass', count: placed });
     grass.frustumCulled = false;
+    grass.name = 'pasto';
     groundRoot.add(grass);
   }
 
@@ -1149,12 +1178,7 @@ export function buildWorld(scene, tier, kit = null) {
   // ---------- faroles ----------
   const poleMat = new THREE.MeshLambertMaterial({ color: '#1d1a1c' });
   const glassMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(3.4, 2.0, 0.9) });
-  const lampSpots = [
-    [-2.35, 33.2], [2.35, 33.2], [-2.55, 25.3], [2.45, 17.5], [-2.45, 9.8], [2.45, 4.5],
-    // Adentro del salón amplio: cerca de la ofrenda y del cantero central (lejos de las vitrinas de las paredes).
-    [HALL_CENTER.x - 4.8, HALL_CENTER.z + 6.4], [HALL_CENTER.x + 4.8, HALL_CENTER.z + 6.4],
-    [HALL_CENTER.x - 4.6, HALL_CENTER.z - 2.6], [HALL_CENTER.x + 4.6, HALL_CENTER.z - 2.6],
-  ];
+  const lampSpots = LAMP_SPOTS;
   const lampParts = [];
   const hallLampParts = [];
   const lampKitMat = kit?.street_lamp ? Object.assign(poleMat.clone(), { vertexColors: true }) : null;
@@ -2038,7 +2062,7 @@ export function buildWorld(scene, tier, kit = null) {
 
   // Reducir el costo de dibujar sin reconstruir el jardín ni reiniciar la visita.
   function setQuality(quality) {
-    for (const { mesh, key, count } of qualityMeshes) mesh.count = Math.min(count, Math.round(count * quality[key] / tier[key]));
+    for (const { mesh, key, count } of qualityMeshes) mesh.count = Math.min(count, Math.round(count * (mesh.userData.snowKeep ?? 1) * quality[key] / tier[key]));
     // Intensidad a cero en vez de esconderlas: cambiar cuántas luces hay obliga a recompilar todos los
     // materiales de golpe (en el iPhone congelaba la pantalla segundos o le hacía perder el 3D).
     for (const q of qualityLights) {

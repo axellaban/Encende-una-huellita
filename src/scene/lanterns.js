@@ -22,7 +22,30 @@ function kit() {
   };
   return kitCache;
 }
+// En Navidad los farolitos se tiñen de rojo, dorado, verde y blanco cálido (cada color de siempre
+// pasa a uno navideño fijo, así una guirnalda sigue alternando). Se prende antes de armar el jardín.
+const XMAS_TINTS = [[2.4, 0.5, 0.42], [2.2, 1.55, 0.5], [0.62, 1.9, 0.85], [2.1, 1.8, 1.4], [2.3, 0.75, 0.55]];
+let xmasTints = false;
+export function setXmasLanterns(on) { xmasTints = !!on; }
+function xmasTint(t) { return XMAS_TINTS[Math.abs(Math.round(t[0] * 10 + t[1] * 7 + t[2] * 3)) % XMAS_TINTS.length]; }
+
+// El halo se apaga cuando queda muy cerca de la cámara: un farolito de la guirnalda a 2 m tapaba
+// media pantalla con su resplandor aditivo y lavaba todo lo de atrás (el árbol de Navidad salía beige).
+function nearFade(mat) {
+  mat.onBeforeCompile = (sh) => {
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying float vNearFade;')
+      .replace('#include <logdepthbuf_vertex>', 'vNearFade = smoothstep(1.5, 5.0, -mvPosition.z);\n#include <logdepthbuf_vertex>');
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', '#include <common>\nvarying float vNearFade;')
+      .replace('#include <alphahash_fragment>', '#include <alphahash_fragment>\ndiffuseColor.a *= vNearFade;');
+  };
+  mat.customProgramCacheKey = () => 'farolito-halo-cerca';
+  return mat;
+}
+
 export function paperLantern({ scale = 1, tint = [2.2, 1.3, 0.6], glow = 1.4 } = {}) {
+  if (xmasTints) tint = xmasTint(tint);
   const K = kit();
   const g = new THREE.Group();
   const wood = new THREE.MeshBasicMaterial({ color: '#3a2418', transparent: true });
@@ -36,7 +59,7 @@ export function paperLantern({ scale = 1, tint = [2.2, 1.3, 0.6], glow = 1.4 } =
   const flame = new THREE.Sprite(new THREE.SpriteMaterial({ map: flameTexture(), color: new THREE.Color(2.2, 1.6, 0.9), blending: THREE.AdditiveBlending, transparent: true, depthWrite: false }));
   flame.scale.set(0.06, 0.11, 1);
   flame.position.y = -0.06;
-  const halo = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTexture(), blending: THREE.AdditiveBlending, transparent: true, depthWrite: false, color: new THREE.Color(tint[0] * 0.28, tint[1] * 0.28, tint[2] * 0.28) }));
+  const halo = new THREE.Sprite(nearFade(new THREE.SpriteMaterial({ map: glowTexture(), blending: THREE.AdditiveBlending, transparent: true, depthWrite: false, color: new THREE.Color(tint[0] * 0.28, tint[1] * 0.28, tint[2] * 0.28) })));
   halo.scale.setScalar(glow);
   g.add(body, top, bot, cap, tassel, flame, halo);
   g.scale.setScalar(scale);

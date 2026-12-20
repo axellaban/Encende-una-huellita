@@ -10,7 +10,7 @@ import { createValley } from './valley.js';
 
 export const FLOORS = 99;
 
-const NIGHT = {
+export const NIGHT = {
   top: '#0c0824', mid: '#34195e', low: '#a3337a', horizon: '#ff8a3d',
   fog: '#2a1640', bg: '#150d24', hemiSky: '#a184d8', hemiGround: '#2c2414', key: '#c3c4ff',
 };

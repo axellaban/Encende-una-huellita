@@ -85,6 +85,26 @@ function serapeTexture(hue, outfit = 0) {
 // Ultra: siluetas más suaves (más segmentos) y materiales físicos: con el cielo horneado de Ultra la piel,
 // el sarape y los zapatos reciben reflejos y luz ambiente de verdad. Hay que prenderlo antes del primer personaje.
 let ultraChars = false;
+// Navidad: todos con gorrito rojo de borde blanco y pompón (en vez del sombrero o la corona de cempasúchil).
+let xmasHats = false;
+export function setXmasHats(on) { xmasHats = on; }
+let santaGeo = null;
+function santaHat() {
+  if (santaGeo) return santaGeo;
+  // Cono que se dobla hacia atrás y cae de costado, como un gorro de lana de verdad.
+  const cone = new THREE.ConeGeometry(0.215, 0.46, 18, 8, true);
+  const p = cone.attributes.position;
+  for (let i = 0; i < p.count; i++) {
+    const t = (p.getY(i) + 0.23) / 0.46; // 0 abajo, 1 punta
+    p.setXYZ(i, p.getX(i) + t * t * 0.2, p.getY(i) - t * t * 0.13, p.getZ(i) - t * t * 0.1);
+  }
+  cone.computeVertexNormals();
+  cone.translate(0, 0.37, 0);
+  const brim = new THREE.TorusGeometry(0.205, 0.055, 10, 24).rotateX(Math.PI / 2).translate(0, 0.15, 0);
+  const pom = new THREE.SphereGeometry(0.065, 12, 10).translate(0.2, 0.47, -0.1);
+  santaGeo = { cone, brim, pom };
+  return santaGeo;
+}
 let charKit = null; // piezas horneadas en Blender (pierna, zapato, manito) con la oclusión en el color de los vértices
 let torsoHD = null;
 let armHD = null;
@@ -273,7 +293,13 @@ export function createCharacter({ hue = 30, hat = null, light = false } = {}) {
     tie.rotation.x = 1.2;
     head.add(tie);
   }
-  if (useHat) {
+  if (xmasHats) {
+    const g = santaHat();
+    const red = M({ color: '#c41a2c', emissive: '#3a0508' });
+    red.side = THREE.DoubleSide;
+    const fur = M({ color: '#f6f2ec', emissive: '#3a3634' });
+    head.add(new THREE.Mesh(g.cone, red), new THREE.Mesh(g.brim, fur), new THREE.Mesh(g.pom, fur));
+  } else if (useHat) {
     const hatMat = M({ color: '#2a1d2e', emissive: '#120a14' });
     const bandMat = M({ color: new THREE.Color().setHSL(((baseHue + 150) % 360) / 360, 0.75, 0.5), emissive: '#3a0a1a' });
     const brim = new THREE.Mesh(G.brim, hatMat);

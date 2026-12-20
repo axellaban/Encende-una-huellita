@@ -12,6 +12,8 @@ python -m venv .venv && .venv/bin/pip install -r blender/requirements.txt   # bp
 .venv/bin/python blender/bake_env.py                 # el cielo ambiente (segundos)
 .venv/bin/python blender/bake_models.py              # marcos y mantel de la ofrenda (~15 s); una pieza: ... bake_models.py niche
 .venv/bin/python blender/bake_models.py --preview    # además deja imágenes de cada pieza en $TMPDIR/huellita-blender-*/preview
+.venv/bin/python blender/bake_hall_light.py          # luz horneada del piso del salón
+cd blender && ../.venv/bin/python bake_navidad.py    # paquete de Navidad (~1 min); una pieza: ... bake_navidad.py tree --preview
 ```
 
 ## Qué hay
@@ -22,6 +24,7 @@ python -m venv .venv && .venv/bin/pip install -r blender/requirements.txt   # bp
 | `bake_env.py` | Cielo de crepúsculo violeta con resplandor de cempasúchil, como HDR equirectangular. Lo usan los reflejos del oro y el brillo de los materiales. |
 | `bake_models.py` | Arma con numpy los marcos (nicho, cuadrito de vitrina, retrato de Luca con rosetones), el mantel de los tres escalones, el cordón dorado el Puente del Arcoíris (tablas, vigas, postes, pasamanos y bases) los pilares del arco de entrada los ascensores (tableros, marco de bronce, puertas y cabina), los faroles y los bancos del jardín, las vitrinas y los sillones del salón, hornea la oclusión ambiental en los vértices con Cycles y escribe `models.bin`. Las medidas calzan con `hall.js` (`PW`/`PH`, `steps`, `fBorder`). |
 | `bake_hall_light.py` | Luz horneada del piso del salón: oclusión del cielo (Cycles) y rebote cálido de velas y faroles contra el muro y el mantel (numpy). Salida: `hall_ao.webp`, `hall_gi.webp`, `hall_light.json`. |
+| `bake_navidad.py` | **Paquete de Navidad, para todos los niveles** (no sólo Ultra): árbol gigante con ramas caídas, nieve en las puntas, adornos y luces en espiral (en `extra`), guirnalda de oropel, estrella, reno (cuerpo parado, cuerpo echado y cabeza aparte, con metaballs de Blender pasadas a malla), trineo y patines, muñeco de nieve, corona, bastón de caramelo y regalo (blanco, se tiñe en JS). Hornea la oclusión por vértice con Cycles y la multiplica en el color (sRGB). Salida: `public/navidad/navidad.bin`. `--preview` deja imágenes de cada pieza. |
 | `common.py` | Ayudas de escena, nodos y numpy. |
 
 Salida en `public/ultra/`: `<clave>.n.webp` (normales), `<clave>.orm.webp` (R oclusión, G rugosidad, B metal),
