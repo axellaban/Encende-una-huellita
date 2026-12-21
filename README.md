@@ -84,6 +84,9 @@ ofrenda, encendé una vela, dejá flores y firmá su libro de visitas.
   las pisadas quedan marcadas en la nieve, de vez en cuando un trineo cruza el cielo de noche por delante de la luna,
   cada día se arma entre todos un muñeco de nieve (cada visitante le suma hasta tres puñados) y hay una fogata con
   troncos para sentarse, mantas, tazas de chocolate humeante y carámbanos en el muro.
+  Además, un **trineo volador** al que te subís (con tu mascota al lado, si la estás paseando) para juntar estrellas
+  en el cielo, un **lago de hielo para patinar** y un **pueblito** de casitas con ventanas encendidas alrededor del
+  jardín y en las afueras, con humo en las chimeneas.
 - **Cielo mágico**: de noche, Vía Láctea, nebulosas, cometas con su cola y estrellas fugaces; arriba,
   cirros, halo del sol, nubes gigantes, islas que flotan con cascadas de luz y pájaros de luz.
 - **Pasillos y pisos con nombre** ("Pasillo de las veladoras · 4 huellitas", "Piso 24 · Corredor de las

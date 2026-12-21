@@ -1168,6 +1168,872 @@ def build_bow():
     return m
 
 
+
+# ---------- el pueblito navideño (casas alrededor del jardín y en las afueras) ----------
+# Cada casa son dos piezas: el cuerpo (`house_*`, con su color y oclusión) y la luz (`house_*_glow`: vidrios de las
+# ventanas, faroles y lamparitas), que la app dibuja con un material que brilla (multiplica por un color HDR).
+# Se arma con el frente hacia +z, apoyada en y=0 y centrada en el terreno que ocupa.
+PLASTER = hexc('#efe1c6')
+BEAM = hexc('#4b2e1d')
+TRIM = hexc('#f2ece1')
+SHINGLE = hexc('#6a2822')
+SLATE = hexc('#3b404c')
+STONE = hexc('#8f8880')
+STONE_D = hexc('#625c56')
+SHUT_G = hexc('#2c5639')
+SHUT_R = hexc('#7e2520')
+DOOR_R = hexc('#8a2621')
+DOOR_G = hexc('#2b5036')
+BRASS = hexc('#d8b15a')
+PINE = hexc('#1d4a2b')
+PINE_L = hexc('#3b7a44')
+BERRY = hexc('#b3141f')
+CURTAIN = hexc('#9c2a2a')
+LACE = hexc('#efe6d6')
+IRON = hexc('#23201f')
+ICE = hexc('#cfe6fa')
+# luces (en la pieza que brilla; la app las multiplica por un color HDR)
+WARM_CORE = hexc('#ffd79a')
+WARM_EDGE = hexc('#e7893a')
+LAMP_GLOW = hexc('#ffc879')
+FLAME = hexc('#ffd36b')
+CANDLE = hexc('#fff2dc')
+BULBS = [hexc('#ff3b2f'), hexc('#3cff5a'), hexc('#ffc23a'), hexc('#4f86ff'), hexc('#fff0c8')]
+_VILLAGE = {}
+
+
+def xf(m, R=None, t=(0, 0, 0)):
+    o = M()
+    v = m.v if R is None else m.v @ np.asarray(R, np.float32).T
+    o.v = (v + np.asarray(t, np.float32)).astype(np.float32)
+    o.f = m.f.copy()
+    o.c = m.c.copy()
+    return o
+
+
+def poly(pts, color, out):
+    """Polígono convexo (en abanico) con la cara hacia `out`."""
+    P = np.asarray(pts, np.float32)
+    f = np.array([[0, i, i + 1] for i in range(1, len(P) - 1)], np.int64)
+    n = np.zeros(3, np.float32)
+    for i in range(1, len(P) - 1):
+        n += np.cross(P[i] - P[0], P[i + 1] - P[0])
+    if np.dot(n, out) < 0:
+        f = f[:, ::-1].copy()
+    return M().add(P, f, color)
+
+
+def obox(c, h, R, color):
+    return xf(box([0, 0, 0], h, color), R, c)
+
+
+def beam(p0, p1, t, d, color, up=(0, 0, 1)):
+    """Viga de sección t x d entre dos puntos (para el entramado y las vigas inclinadas)."""
+    p0, p1 = np.asarray(p0, np.float32), np.asarray(p1, np.float32)
+    ax = p1 - p0
+    L = float(np.linalg.norm(ax))
+    X = ax / L
+    Z = np.asarray(up, np.float32)
+    Y = np.cross(Z, X)
+    Y /= np.linalg.norm(Y)
+    Z = np.cross(X, Y)
+    R = np.stack([X, Y, Z], 1)
+    return obox((p0 + p1) / 2, [L / 2, t / 2, d / 2], R, color)
+
+
+def octa(c, s, color):
+    P = np.array([[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]], np.float32) * np.asarray(s, np.float32)
+    f = [[0, 2, 4], [4, 2, 1], [1, 2, 5], [5, 2, 0], [4, 3, 0], [1, 3, 4], [5, 3, 1], [0, 3, 5]]
+    return fix_winding(M().add(P + np.asarray(c, np.float32), f, color))
+
+
+def subdiv(m, maxlen=0.7):
+    """Parte triángulos por el lado más largo hasta que ningún lado pase de `maxlen` (caras planas: sin grietas)."""
+    V = [tuple(v) for v in m.v]
+    C = [tuple(c) for c in m.c]
+    out = []
+    stack = [tuple(f) for f in m.f]
+    while stack:
+        a, b, c = stack.pop()
+        pa, pb, pc = (np.array(V[i]) for i in (a, b, c))
+        L = [np.linalg.norm(pb - pa), np.linalg.norm(pc - pb), np.linalg.norm(pa - pc)]
+        k = int(np.argmax(L))
+        if L[k] <= maxlen:
+            out.append((a, b, c))
+            continue
+        i0, i1, i2 = [(a, b, c), (b, c, a), (c, a, b)][k]
+        V.append(tuple((np.array(V[i0]) + np.array(V[i1])) / 2))
+        C.append(tuple((np.array(C[i0]) + np.array(C[i1])) / 2))
+        mid = len(V) - 1
+        stack.append((i0, mid, i2))
+        stack.append((mid, i1, i2))
+    o = M()
+    o.v = np.array(V, np.float32)
+    o.c = np.array(C, np.float32)
+    o.f = np.array(out, np.int64)
+    return o
+
+
+def gable_prism(hw, h, ridge, z0, z1, color):
+    pent = [(-hw, 0), (hw, 0), (hw, h), (0, ridge), (-hw, h)]
+    m = M()
+    m.extend(poly([(x, y, z1) for x, y in pent], color, [0, 0, 1]))
+    m.extend(poly([(x, y, z0) for x, y in pent], color, [0, 0, -1]))
+    for i in range(1, 5):
+        (xa, ya), (xb, yb) = pent[i], pent[(i + 1) % 5]
+        out = np.array([(xa + xb) / 2, (ya + yb) / 2 - h * 0.55, 0], np.float32)
+        m.extend(poly([(xa, ya, z0), (xb, yb, z0), (xb, yb, z1), (xa, ya, z1)], color, out))
+    return subdiv(m, 1.25)
+
+
+def snow_sheet(O, U, V, N, thick, seed, nu=8, nv=None, feather=0.02):
+    """Manto de nieve sobre una superficie plana (techo, alero, toldo): grumoso, más fino en los bordes laterales."""
+    O, U, V, N = (np.asarray(a, np.float32) for a in (O, U, V, N))
+    nv = nv or max(4, int(np.linalg.norm(V) / 0.45) + 1)
+    us = np.linspace(0, 1, nu)
+    vs = np.linspace(0, 1, nv)
+    P = []
+    for u in us:
+        for v in vs:
+            P.append(O + U * u + V * v)
+    P = np.array(P, np.float32)
+    uu = np.repeat(us, nv)
+    vv = np.tile(vs, nu)
+    lump = noise3(P, 1.6, seed)
+    edge = np.sqrt(sstep(0, feather, vv) * sstep(0, feather, 1 - vv))
+    th = thick * (0.78 + 0.22 * lump) * edge * (0.85 + 0.15 * sstep(0.0, 0.3, uu))
+    P = P + N[None] * (0.012 + th[:, None])
+    col = SNOW[None] * (0.96 + 0.04 * lump[:, None]) + np.array([-0.04, -0.02, 0.0], np.float32) * (1 - edge[:, None])
+    m = M().add(P, grid_faces(nu, nv, wrap_u=False), np.clip(col, 0, 1))
+    a, b, c = (m.v[m.f[:, i]] for i in range(3))
+    if (np.cross(b - a, c - a) @ N).sum() < 0:
+        m.f = m.f[:, ::-1].copy()
+    return m
+
+
+def eave_roll(p0, p1, N, r, seed, icicles=True, rng=None):
+    """Rodete de nieve que cuelga del borde del alero, con carámbanos de largos distintos."""
+    p0, p1, N = (np.asarray(a, np.float32) for a in (p0, p1, N))
+    L = float(np.linalg.norm(p1 - p0))
+    n = max(4, int(L / 0.35) + 1)
+    k = np.linspace(0, 1, n)
+    path = p0[None] * (1 - k[:, None]) + p1[None] * k[:, None]
+    lump = noise3(path, 2.1, seed)
+    path = path + N[None] * (0.01 * lump[:, None])
+    rad = r * (0.8 + 0.25 * lump) * np.sqrt(sstep(0, 0.04, k) * sstep(0, 0.04, 1 - k) + 0.12)
+    m = tube(path, rad, SNOW, sides=6)
+    if icicles:
+        rng = rng or np.random.default_rng(seed)
+        cnt = int(L / 0.55)
+        for i in range(cnt):
+            t = (i + rng.uniform(0.2, 0.8)) / cnt
+            base = p0 + (p1 - p0) * t - np.array([0, r * 0.7, 0], np.float32)
+            Li = rng.uniform(0.08, 0.5) * (1.0 if rng.uniform() > 0.35 else 0.4)
+            nn = 4
+            ys = np.linspace(0, Li, nn)
+            pth = np.stack([np.full(nn, base[0]), base[1] - ys, np.full(nn, base[2])], 1)
+            rr = (0.018 + Li * 0.07) * (1 - np.linspace(0, 1, nn)) ** 0.9 + 0.002
+            cols = ICE[None] * (1 - np.linspace(0, 1, nn)[:, None]) + np.array([0.93, 0.97, 1.0], np.float32)[None] * np.linspace(0, 1, nn)[:, None]
+            m.extend(tube(pth, rr, cols, sides=4))
+    return m
+
+
+def roof(hw, h, ridge, hl, ov=0.45, oe=0.4, col=SHINGLE, thick=0.28, seed=0, fascia=TRIM, T=0.14):
+    """Techo a dos aguas con la cumbrera a lo largo de z: losas, manto de nieve, rodetes, carámbanos y frisos.
+    Devuelve la malla y las líneas de los aleros (para colgar lamparitas)."""
+    m = M()
+    slope = (ridge - h) / hw
+    a = math.atan(slope)
+    ex, ey = hw + ov, h - ov * slope
+    zl = hl + oe
+    L = math.hypot(ex, ridge - ey) + T * 0.7
+    rng = np.random.default_rng(seed + 7)
+    eaves = []
+    for s in (-1, 1):
+        nrm = np.array([s * math.sin(a), math.cos(a), 0], np.float32)
+        down = np.array([s * math.cos(a), -math.sin(a), 0], np.float32)  # de la cumbrera al alero
+        eave = np.array([s * ex, ey, 0], np.float32)
+        top = np.array([0, ridge, 0], np.float32)
+        mid = (eave + top) / 2 - down * (T * 0.35) + nrm * T / 2
+        m.extend(obox(mid, [L / 2, T / 2, zl], rot_z(-s * a), col))
+        O = eave + nrm * T - down * 0.03 + np.array([0, 0, -zl], np.float32)
+        U = top - eave + nrm * 0.0
+        V = np.array([0, 0, 2 * zl], np.float32)
+        m.extend(snow_sheet(O, U, V, nrm, thick, seed + s * 3, nu=8))
+        roll0 = eave + nrm * (T + thick * 0.45) + down * 0.05
+        m.extend(eave_roll(roll0 + np.array([0, 0, -zl + 0.02], np.float32), roll0 + np.array([0, 0, zl - 0.02], np.float32), nrm, thick * 0.62, seed + s * 11, rng=rng))
+        eaves.append((eave + np.array([0, -0.06, -zl], np.float32), eave + np.array([0, -0.06, zl], np.float32)))
+        # borde mullido en los hastiales: la nieve asoma redondeada por los frentes en vez de afinarse
+        for zz in (-zl + thick * 0.35, zl - thick * 0.35):
+            q0 = eave + nrm * (T + thick * 0.5) + down * 0.03 + np.array([0, 0, zz], np.float32)
+            q1 = top + nrm * (T + thick * 0.5) + np.array([0, 0, zz], np.float32)
+            m.extend(eave_roll(q0, q1, nrm, thick * 0.55, abs(seed + int(zz * 10) + s) + 1, icicles=False))
+        # frisos de los frentes (tablas del borde, de color)
+        for zz in (-zl - 0.03, zl + 0.03):
+            p0 = eave + down * 0.02 - nrm * 0.05 + np.array([0, 0, zz], np.float32)
+            p1 = top - nrm * 0.05 + np.array([0, 0, zz], np.float32)
+            m.extend(beam(p0, p1, 0.22, 0.06, fascia, up=(0, 0, 1)))
+    # cumbrera cargada de nieve
+    ry = ridge + T / math.cos(a) + thick * 0.55
+    m.extend(eave_roll([0, ry, -zl + 0.05], [0, ry, zl - 0.05], [0, 1, 0], thick * 0.8, seed + 21, icicles=False))
+    rakes = [((s * ex, ey + 0.05, zz), (0, ridge + 0.2, zz)) for s in (-1, 1) for zz in (-zl - 0.08, zl + 0.08)]
+    return m, eaves, rakes
+
+
+def chimney(x, z, y0, y1, hw, seed, col=STONE):
+    m = M()
+    rng = np.random.default_rng(seed)
+    m.extend(box([x, (y0 + y1) / 2, z], [hw, (y1 - y0) / 2, hw], col))
+    # piedras que asoman
+    for i in range(14):
+        face = rng.integers(4)
+        yy = rng.uniform(y0 + 0.3, y1 - 0.2)
+        off = rng.uniform(-hw * 0.7, hw * 0.7)
+        c = col * rng.uniform(0.75, 1.1)
+        if face < 2:
+            s = 1 if face == 0 else -1
+            m.extend(box([x + s * (hw + 0.012), yy, z + off], [0.012, 0.07, rng.uniform(0.08, 0.16)], np.clip(c, 0, 1)))
+        else:
+            s = 1 if face == 2 else -1
+            m.extend(box([x + off, yy, z + s * (hw + 0.012)], [rng.uniform(0.08, 0.16), 0.07, 0.012], np.clip(c, 0, 1)))
+    m.extend(box([x, y1 + 0.05, z], [hw + 0.07, 0.05, hw + 0.07], STONE_D))
+    m.extend(box([x, y1 + 0.13, z], [hw * 0.45, 0.06, hw * 0.45], IRON))
+    sn = ellipsoid([x, y1 + 0.12, z], [hw + 0.06, 0.07, hw + 0.06], SNOW, nu=10, nv=5)
+    m.extend(sn)
+    return m, [x, y1 + 0.2, z]
+
+
+def glass(w, h, z=0.015, nx=3, ny=4, bright=1.0):
+    xs = np.linspace(-w / 2, w / 2, nx)
+    ys = np.linspace(-h / 2, h / 2, ny)
+    P, C = [], []
+    for x in xs:
+        for y in ys:
+            P.append([x, y, z])
+            d = math.hypot(x / (w * 0.6), (y - h * 0.12) / (h * 0.62))
+            k = float(np.clip(1 - d, 0, 1))
+            C.append((WARM_EDGE * (1 - k) + WARM_CORE * k) * bright)
+    m = M().add(P, grid_faces(nx, ny, wrap_u=False), np.clip(np.array(C), 0, 1))
+    a, b, c = (m.v[m.f[:, i]] for i in range(3))
+    if (np.cross(b - a, c - a)[:, 2]).sum() < 0:
+        m.f = m.f[:, ::-1].copy()
+    return m
+
+
+def sprigs(m, x0, x1, y, z, seed, berries=True, n=None):
+    rng = np.random.default_rng(seed)
+    n = n or max(3, int((x1 - x0) / 0.2))
+    g = M()
+    for i in range(n):
+        x = x0 + (x1 - x0) * (i + 0.5) / n
+        g.extend(ellipsoid([x, y + rng.uniform(0.02, 0.06), z + rng.uniform(-0.04, 0.04)], [0.11, rng.uniform(0.08, 0.12), 0.09], PINE * rng.uniform(0.8, 1.2), nu=6, nv=4))
+    paint_snow(g, 1.0, seed, lo=0.3, hi=0.8)
+    m.extend(g)
+    if berries:
+        for i in range(n // 2):
+            x = x0 + (x1 - x0) * rng.uniform(0.1, 0.9)
+            m.extend(ellipsoid([x, y + 0.09, z + 0.07], [0.024, 0.024, 0.024], BERRY, nu=4, nv=3))
+
+
+def window(w, h, shutter=None, frame=TRIM, curtain=CURTAIN, flower=True, candle=True, seed=0, sill=True):
+    """Ventana mirando a +z con la pared en z=0: marco, parteluz, cortinas, postigos, alféizar nevado,
+    jardinera con ramitas y bayas y una velita eléctrica. Devuelve (cuerpo, luz)."""
+    b, g = M(), M()
+    g.extend(glass(w, h))
+    t, d = 0.08, 0.12
+    b.extend(box([0, h / 2 + t / 2, d / 2], [w / 2 + t, t / 2, d / 2], frame))
+    b.extend(box([0, -h / 2 - t / 2, d / 2], [w / 2 + t, t / 2, d / 2], frame))
+    for s in (-1, 1):
+        b.extend(box([s * (w / 2 + t / 2), 0, d / 2], [t / 2, h / 2, d / 2], frame))
+    b.extend(box([0, 0, 0.032], [0.022, h / 2, 0.018], frame))
+    b.extend(box([0, h * 0.14, 0.032], [w / 2, 0.022, 0.018], frame))
+    # cortinas recogidas y cenefa
+    for s in (-1, 1):
+        cw = w * 0.13
+        b.extend(poly([[s * (w / 2), h / 2 - 0.02, 0.024], [s * (w / 2 - cw * 1.6), h / 2 - 0.02, 0.024],
+                       [s * (w / 2 - cw * 0.7), -h * 0.05, 0.024], [s * (w / 2 - cw * 0.9), -h / 2 + 0.02, 0.024],
+                       [s * (w / 2), -h / 2 + 0.02, 0.024]], curtain, [0, 0, 1]))
+    b.extend(box([0, h / 2 - 0.07, 0.026], [w / 2, 0.06, 0.006], curtain * 0.85))
+    b.extend(box([0, h / 2 - 0.135, 0.027], [w / 2, 0.008, 0.005], LACE))
+    if sill:
+        b.extend(box([0, -h / 2 - t - 0.025, 0.12], [w / 2 + 0.15, 0.03, 0.14], frame))
+        b.extend(ellipsoid([0, -h / 2 - t + 0.01, 0.13], [w / 2 + 0.12, 0.04, 0.11], SNOW, nu=8, nv=4))
+    if shutter is not None:
+        sw = w * 0.27
+        for s in (-1, 1):
+            cx = s * (w / 2 + t + 0.02 + sw)
+            b.extend(box([cx, 0, 0.03], [sw, h / 2 + 0.04, 0.022], shutter))
+            for k in (-0.22, 0.22):
+                b.extend(box([cx, k * h, 0.056], [sw * 0.85, 0.018, 0.006], shutter * 0.75))
+            b.extend(octa([cx, h * 0.33, 0.058], [0.05, 0.06, 0.004], shutter * 0.45))
+            b.extend(ellipsoid([cx, h / 2 + 0.06, 0.04], [sw + 0.02, 0.035, 0.05], SNOW, nu=6, nv=3))
+    if flower:
+        by = -h / 2 - t - 0.2
+        b.extend(box([0, by, 0.16], [w / 2 + 0.05, 0.11, 0.12], BEAM))
+        b.extend(box([0, by + 0.1, 0.285], [w / 2 + 0.06, 0.02, 0.012], BEAM * 1.25))
+        sprigs(b, -w / 2, w / 2, by + 0.12, 0.16, seed)
+    if candle:
+        cx = -w * 0.26
+        g.extend(box([cx, -h / 2 + 0.12, 0.05], [0.022, 0.09, 0.012], CANDLE))
+        g.extend(ellipsoid([cx, -h / 2 + 0.25, 0.05], [0.018, 0.038, 0.01], FLAME, nu=6, nv=4))
+        b.extend(box([cx, -h / 2 + 0.028, 0.05], [0.04, 0.012, 0.02], BRASS))
+    return b, g
+
+
+def wreath(c, r=0.24, tr=0.075, seed=0):
+    m = M()
+    rng = np.random.default_rng(seed)
+    n = 18
+    a = np.linspace(0, 2 * math.pi, n + 1)
+    path = np.stack([c[0] + np.cos(a) * r, c[1] + np.sin(a) * r, np.full(n + 1, c[2])], 1)
+    m.extend(tube(path, tr * (1 + 0.15 * np.sin(a * 7)), PINE, sides=6, caps=False))
+    for i in range(6):
+        aa = rng.uniform(0, 2 * math.pi)
+        m.extend(ellipsoid([c[0] + math.cos(aa) * r, c[1] + math.sin(aa) * r, c[2] + 0.05], [0.08, 0.055, 0.04], PINE_L * rng.uniform(0.7, 1.1), nu=5, nv=3))
+    for i in range(5):
+        aa = rng.uniform(0, 2 * math.pi)
+        m.extend(ellipsoid([c[0] + math.cos(aa) * r * 1.05, c[1] + math.sin(aa) * r * 1.05, c[2] + 0.075], [0.027, 0.027, 0.027], BERRY, nu=4, nv=3))
+    by = c[1] - r - 0.02
+    for s in (-1, 1):
+        m.extend(ellipsoid([c[0] + s * 0.08, by, c[2] + 0.08], [0.09, 0.05, 0.03], BERRY, nu=8, nv=5, R=rot_z(s * 0.4)))
+        m.extend(beam([c[0], by, c[2] + 0.07], [c[0] + s * 0.1, by - 0.2, c[2] + 0.07], 0.05, 0.01, BERRY))
+    m.extend(ellipsoid([c[0], by, c[2] + 0.09], [0.035, 0.035, 0.03], BERRY * 0.85, nu=6, nv=4))
+    return m
+
+
+def door(w=1.0, h=2.1, col=DOOR_R, lamp=1, glass_top=False, step=0.3, seed=0, frame=TRIM):
+    """Puerta mirando a +z con la base en y=0 (el escalón baja `step`): tableros, aldaba, corona y farol."""
+    b, g = M(), M()
+    b.extend(box([0, h / 2, 0.04], [w / 2, h / 2, 0.04], col))
+    for py, ph in ((0.27, 0.2), (0.62, 0.12)):
+        for s in (-1, 1):
+            b.extend(box([s * w * 0.22, py * h, 0.088], [w * 0.15, ph * h, 0.01], np.clip(col * 1.15, 0, 1)))
+    if glass_top:
+        gg = glass(w * 0.62, h * 0.28, z=0.085, nx=2, ny=3, bright=1.1)
+        g.extend(xf(gg, None, [0, h * 0.8, 0]))
+        b.extend(box([0, h * 0.8, 0.095], [0.016, h * 0.14, 0.01], col))
+    t = 0.1
+    b.extend(box([0, h + t / 2, 0.08], [w / 2 + t, t / 2, 0.08], frame))
+    for s in (-1, 1):
+        b.extend(box([s * (w / 2 + t / 2), h / 2, 0.08], [t / 2, h / 2, 0.08], frame))
+    b.extend(ellipsoid([w * 0.36, h * 0.47, 0.11], [0.035, 0.035, 0.03], BRASS, nu=6, nv=4))
+    if not glass_top:
+        b.extend(wreath([0, h * 0.7, 0.12], seed=seed))
+    else:
+        b.extend(wreath([0, h + 0.32, 0.14], r=0.2, tr=0.06, seed=seed))
+    if step > 0:
+        b.extend(box([0, -step / 2, 0.34], [w / 2 + 0.35, step / 2, 0.34], STONE))
+        b.extend(ellipsoid([-(w / 2 + 0.25), 0.0, 0.5], [0.22, 0.08, 0.2], SNOW, nu=8, nv=5))
+        b.extend(ellipsoid([(w / 2 + 0.28), 0.0, 0.42], [0.18, 0.07, 0.24], SNOW, nu=8, nv=5))
+    if lamp:
+        lx = lamp * (w / 2 + 0.36)
+        ly = h * 0.86
+        b.extend(box([lx, ly + 0.05, 0.08], [0.025, 0.025, 0.08], IRON))
+        b.extend(box([lx, ly - 0.06, 0.2], [0.1, 0.02, 0.1], IRON))
+        b.extend(box([lx, ly + 0.2, 0.2], [0.11, 0.025, 0.11], IRON))
+        b.extend(octa([lx, ly + 0.27, 0.2], [0.09, 0.07, 0.09], IRON))
+        for sx in (-1, 1):
+            for sz in (-1, 1):
+                b.extend(box([lx + sx * 0.085, ly + 0.07, 0.2 + sz * 0.085], [0.012, 0.13, 0.012], IRON))
+        g.extend(box([lx, ly + 0.07, 0.2], [0.075, 0.12, 0.075], LAMP_GLOW))
+    return b, g
+
+
+def lights(b, g, p0, p1, hooks, sag=0.12, seed=0, per=2):
+    """Cuerda de lamparitas de colores con panza entre ganchos (el cable va en el cuerpo, las lamparitas en la luz)."""
+    p0, p1 = np.asarray(p0, np.float32), np.asarray(p1, np.float32)
+    n = hooks * 2 + 1
+    k = np.linspace(0, 1, n)
+    pts = p0[None] * (1 - k[:, None]) + p1[None] * k[:, None]
+    pts[:, 1] -= sag * np.sin(np.pi * ((k * hooks) % 1.0))
+    b.extend(tube(pts, 0.012, hexc('#18301c'), sides=3, caps=False))
+    nb = hooks * per
+    for i in range(nb):
+        t = (i + 0.5) / nb
+        p = p0 * (1 - t) + p1 * t
+        p[1] -= sag * math.sin(math.pi * ((t * hooks) % 1.0)) + 0.045
+        g.extend(octa(p, [0.035, 0.055, 0.035], BULBS[(i + seed) % len(BULBS)]))
+
+
+def drift(c, r, seed):
+    m = ellipsoid(c, r, SNOW, nu=10, nv=5)
+    lump = noise3(m.v, 2.5, seed)
+    m.v = (m.v + (m.v - np.asarray(c, np.float32)) * 0.12 * lump[:, None]).astype(np.float32)
+    return m
+
+
+def bush(c, r, seed):
+    m = ellipsoid(c, r, PINE, nu=9, nv=5)
+    lump = noise3(m.v, 3.0, seed)
+    m.v = (m.v + (m.v - np.asarray(c, np.float32)) * 0.18 * lump[:, None]).astype(np.float32)
+    m.c = (m.c * (0.85 + 0.3 * (lump[:, None] * 0.5 + 0.5))).astype(np.float32)
+    return paint_snow(m, 1.0, seed, lo=0.2, hi=0.7)
+
+
+def place(dst, src, R, t):
+    dst.extend(xf(src, R, t))
+
+
+def _house_a():
+    """Cabaña de entramado con el frente a dos aguas: revoque crema, vigas oscuras, techo rojo cargado de nieve."""
+    b, g = M(), M()
+    hw, h, ridge, hl = 2.6, 2.8, 5.3, 3.0
+    b.extend(box([0, 0.18, 0], [hw + 0.1, 0.18, hl + 0.1], STONE))
+    b.extend(gable_prism(hw, h, ridge, -hl, hl, PLASTER))
+    T = 0.11
+    for zf, sz in ((hl, 1), (-hl, -1)):
+        zz = zf + sz * 0.025
+        for s in (-1, 1):
+            b.extend(box([s * (hw - T / 2), (0.36 + h) / 2, zz], [T / 2, (h - 0.36) / 2, 0.03], BEAM))
+            b.extend(beam([s * hw, h, zz], [0, ridge, zz], T, 0.06, BEAM))
+            b.extend(beam([s * hw * 0.82, h, zz], [s * hw * 0.34, h + (ridge - h) * 0.62, zz], T * 0.8, 0.06, BEAM))
+        b.extend(box([0, h, zz], [hw, T / 2, 0.03], BEAM))
+        b.extend(box([0, 0.42, zz], [hw, T / 2, 0.03], BEAM))
+    for s in (-1, 1):
+        xx = s * (hw + 0.025)
+        for z in (-hl + T / 2, 0, hl - T / 2):
+            b.extend(box([xx, (0.36 + h) / 2, z], [0.03, (h - 0.36) / 2, T / 2], BEAM))
+        b.extend(box([xx, h - 0.02, 0], [0.03, T / 2, hl], BEAM))
+        b.extend(box([xx, 0.42, 0], [0.03, T / 2, hl], BEAM))
+    # ventanas y puerta
+    for s in (-1, 1):
+        wb, wg = window(0.82, 1.08, SHUT_G, seed=3 + s, candle=(s < 0))
+        place(b, wb, None, [s * 1.62, 1.6, hl])
+        place(g, wg, None, [s * 1.62, 1.6, hl])
+    wb, wg = window(0.62, 0.74, None, flower=False, candle=False, seed=9)
+    place(b, wb, None, [0, 3.85, hl])
+    place(g, wg, None, [0, 3.85, hl])
+    for s in (-1, 1):
+        for z in (-1.4, 1.4):
+            wb, wg = window(0.78, 1.0, SHUT_G, flower=(z > 0), candle=(z < 0), seed=int(5 + z * 3 + s))
+            place(b, wb, rot_y(s * math.pi / 2), [s * hw, 1.6, z])
+            place(g, wg, rot_y(s * math.pi / 2), [s * hw, 1.6, z])
+    wb, wg = window(0.78, 1.0, SHUT_G, flower=False, seed=13)
+    place(b, wb, rot_y(math.pi), [0, 1.6, -hl])
+    place(g, wg, rot_y(math.pi), [0, 1.6, -hl])
+    db, dg = door(1.0, 2.1, DOOR_R, lamp=1, step=0.36, seed=4)
+    place(b, db, None, [0, 0.36, hl])
+    place(g, dg, None, [0, 0.36, hl])
+    rb, eaves, rakes = roof(hw, h, ridge, hl, col=SHINGLE, thick=0.3, seed=11)
+    b.extend(rb)
+    slope = (ridge - h) / hw
+    cb, top = chimney(1.35, -1.5, ridge - slope * 1.35 - 0.4, ridge + 0.9, 0.36, 5)
+    b.extend(cb)
+    for p0, p1 in rakes:
+        if p0[2] > 0:
+            lights(b, g, p0, p1, 6, sag=0.08, seed=int(p0[0] > 0))
+    for p0, p1 in eaves:
+        lights(b, g, p0, p1, 7, sag=0.1, seed=2)
+    for s in (-1, 1):
+        b.extend(bush([s * 0.98, 0.3, hl + 0.42], [0.34, 0.32, 0.3], 30 + s))
+        b.extend(drift([s * (hw + 0.3), 0.06, hl * 0.2], [0.5, 0.22, 1.6], 40 + s))
+    b.extend(drift([0.4, 0.05, -hl - 0.35], [1.8, 0.2, 0.45], 44))
+    b.extra = {'chimney': top, 'foot': [hw + 0.5, hl + 0.6], 'door': [0, hl + 0.9]}
+    return b, g
+
+
+def log(p0, p1, r, seed, sides=6):
+    p0, p1 = np.asarray(p0, np.float32), np.asarray(p1, np.float32)
+    d = (p1 - p0) / np.linalg.norm(p1 - p0)
+    pts = np.array([p0, p0 + d * 0.03, p1 - d * 0.03, p1], np.float32)
+    shade = 0.85 + 0.3 * np.random.default_rng(abs(int(seed)) + 1).uniform()
+    cols = np.array([WOOD, BARK * shade, BARK * shade * 1.06, WOOD], np.float32)
+    return tube(pts, r, np.clip(cols, 0, 1), sides=sides)
+
+
+def sled(c, R):
+    m = M()
+    red = hexc('#b2221f')
+    for x in (-0.18, 0.18):
+        a = np.linspace(0, math.pi * 0.55, 6)
+        run = [[x, 0.0, -0.45 + i * 0.16] for i in range(6)] + [[x, 0.12 - 0.12 * math.cos(t), 0.38 + 0.12 * math.sin(t)] for t in a[1:]]
+        m.extend(tube(np.array(run, np.float32), 0.018, IRON, sides=5))
+        for z in (-0.3, 0.05, 0.3):
+            m.extend(box([x, 0.07, z], [0.015, 0.07, 0.015], IRON))
+    for i in range(5):
+        m.extend(box([0, 0.15, -0.36 + i * 0.17], [0.24, 0.018, 0.065], red))
+    return xf(m, R, c)
+
+
+def _house_b():
+    """Cabaña de troncos con galería: troncos cruzados en las esquinas, chimenea de piedra, banco, leña y trineo."""
+    b, g = M(), M()
+    hx, hz, h, ridge = 3.2, 2.4, 2.62, 4.55
+    r = 0.155
+    rng = np.random.default_rng(21)
+    b.extend(box([0, 0.12, 0], [hx + 0.05, 0.12, hz + 0.05], STONE_D))
+    for i in range(9):
+        y = 0.24 + 0.15 + 0.3 * i
+        for s in (-1, 1):
+            b.extend(log([-hx - 0.3, y, s * hz], [hx + 0.3, y, s * hz], r, i * 2 + s))
+        y2 = y + 0.15
+        if y2 < h + 0.1:
+            for s in (-1, 1):
+                b.extend(log([s * hx, y2, -hz - 0.3], [s * hx, y2, hz + 0.3], r, i * 3 + s + 50))
+    y = h + 0.12
+    while y < ridge - 0.25:
+        half = hz * (ridge - y) / (ridge - h)
+        for s in (-1, 1):
+            b.extend(log([s * hx, y, -half], [s * hx, y, half], r * 0.95, int(y * 10) + s))
+        y += 0.3
+    b.extend(box([0, (h + 0.24) / 2, 0], [hx - 0.1, (h - 0.24) / 2, hz - 0.1], BARK_DARK))
+    rb, eaves, rakes = roof(hz, h, ridge, hx, ov=0.55, oe=0.5, col=hexc('#3a2a22'), thick=0.34, seed=17, fascia=hexc('#5a3a26'))
+    Rr = rot_y(math.pi / 2)
+    b.extend(xf(rb, Rr))
+    eaves = [(Rr @ p0, Rr @ p1) for p0, p1 in eaves]
+    # galería
+    dz0, dz1 = hz + r, hz + 1.9
+    b.extend(box([0, 0.14, (dz0 + dz1) / 2], [2.7, 0.14, (dz1 - dz0) / 2], hexc('#7a5536')))
+    for i in range(9):
+        b.extend(box([-2.4 + i * 0.6, 0.285, (dz0 + dz1) / 2], [0.008, 0.006, (dz1 - dz0) / 2], BARK_DARK))
+    for s in (-1, 1):
+        b.extend(log([s * 2.45, 0.28, dz1 - 0.15], [s * 2.45, 2.32, dz1 - 0.15], 0.1, 70 + s))
+    pa = math.atan((2.55 - 2.25) / (dz1 + 0.2 - dz0))
+    pr = rot_x(pa)
+    pc = np.array([0, (2.55 + 2.25) / 2 + 0.06, (dz0 + dz1 + 0.2) / 2], np.float32)
+    b.extend(obox(pc, [2.85, 0.06, (dz1 + 0.2 - dz0) / 2 / math.cos(pa)], pr, hexc('#3a2a22')))
+    pn = pr @ np.array([0, 1, 0], np.float32)
+    O = np.array([-2.85, 2.58, dz0], np.float32) + pn * 0.04
+    b.extend(snow_sheet(O, [0, -0.3, dz1 + 0.2 - dz0], [5.7, 0, 0], pn, 0.22, 33, nu=5))
+    b.extend(eave_roll([-2.8, 2.27, dz1 + 0.22], [2.8, 2.27, dz1 + 0.22], pn, 0.13, 34))
+    b.extend(log([-2.6, 2.22, dz1 - 0.15], [2.6, 2.22, dz1 - 0.15], 0.09, 77))
+    lights(b, g, [-2.8, 2.12, dz1 + 0.24], [2.8, 2.12, dz1 + 0.24], 8, sag=0.11, seed=1)
+    for p0, p1 in eaves:
+        if p0[2] > 0:
+            lights(b, g, p0 + np.array([0, -0.04, 0.02], np.float32), p1 + np.array([0, -0.04, 0.02], np.float32), 9, sag=0.12, seed=3)
+    # puerta, ventanas
+    db, dg = door(1.0, 2.05, DOOR_G, lamp=-1, step=0, seed=8, frame=hexc('#6a4529'))
+    place(b, db, None, [0, 0.28, hz + r])
+    place(g, dg, None, [0, 0.28, hz + r])
+    for s in (-1, 1):
+        wb, wg = window(1.0, 0.95, None, frame=hexc('#6a4529'), curtain=hexc('#a33b2a'), seed=60 + s, candle=(s > 0))
+        place(b, wb, None, [s * 1.75, 1.5, hz + r])
+        place(g, wg, None, [s * 1.75, 1.5, hz + r])
+    wb, wg = window(0.9, 0.9, None, frame=hexc('#6a4529'), flower=False, seed=64)
+    place(b, wb, rot_y(-math.pi / 2), [-hx - r, 1.5, 0])
+    place(g, wg, rot_y(-math.pi / 2), [-hx - r, 1.5, 0])
+    wb, wg = window(0.9, 0.9, None, frame=hexc('#6a4529'), flower=False, seed=65)
+    place(b, wb, rot_y(math.pi), [0.8, 1.5, -hz - r])
+    place(g, wg, rot_y(math.pi), [0.8, 1.5, -hz - r])
+    # chimenea de piedra apilada en el costado
+    cx = hx + 0.5
+    yy = 0.0
+    while yy < ridge + 0.8:
+        w0 = 0.62 if yy < 2.4 else 0.4
+        for k in range(3):
+            a = k * math.pi * 2 / 3 + yy * 1.7 + rng.uniform(-0.2, 0.2)
+            px = cx + math.cos(a) * w0 * 0.42
+            pz = math.sin(a) * w0 * 0.42
+            b.extend(obox([px, yy + 0.12, pz], [w0 * 0.36, 0.13, w0 * 0.32], rot_y(a + rng.uniform(-0.2, 0.2)), np.clip(STONE * rng.uniform(0.7, 1.15), 0, 1)))
+        yy += 0.32
+    b.extend(box([cx, ridge * 0.5, 0], [0.3, ridge * 0.5 + 0.4, 0.3], STONE_D))
+    b.extend(box([cx, ridge + 0.85, 0], [0.32, 0.05, 0.32], STONE_D))
+    b.extend(ellipsoid([cx, ridge + 0.92, 0], [0.34, 0.08, 0.34], SNOW, nu=10, nv=5))
+    top = [cx, ridge + 1.0, 0]
+    # banco, leña y trineo
+    bx = 1.75
+    b.extend(box([bx, 0.72, dz0 + 0.28], [0.62, 0.035, 0.17], hexc('#8a6240')))
+    b.extend(box([bx, 0.98, dz0 + 0.12], [0.62, 0.14, 0.025], hexc('#8a6240')))
+    for s in (-1, 1):
+        b.extend(box([bx + s * 0.55, 0.5, dz0 + 0.28], [0.03, 0.2, 0.14], hexc('#5c3d25')))
+    b.extend(box([bx - 0.25, 0.79, dz0 + 0.3], [0.2, 0.04, 0.14], hexc('#b8382f')))
+    for row in range(3):
+        for k in range(4 - (row == 2)):
+            zc = 1.0 + k * 0.21 + row * 0.1
+            b.extend(log([-hx - 0.55, 0.12 + row * 0.19, zc], [-hx - 0.2, 0.12 + row * 0.19, zc], 0.095, row * 7 + k))
+    b.extend(drift([-hx - 0.38, 0.62, 1.32], [0.22, 0.06, 0.42], 81))
+    b.extend(sled([-1.0, 0.3, hz + r + 0.2], rot_x(-1.25)))
+    b.extend(bush([-2.9, 0.3, dz1 + 0.35], [0.4, 0.38, 0.36], 82))
+    b.extend(drift([2.9, 0.06, dz1 + 0.3], [0.6, 0.25, 0.5], 83))
+    b.extend(drift([0, 0.05, -hz - 0.5], [2.6, 0.22, 0.5], 84))
+    b.extra = {'chimney': top, 'foot': [hx + 0.9, hz + 1.9], 'door': [0, dz1 + 0.6]}
+    return b, g
+
+
+def lap_wall(b, x0, x1, z, y0, y1, ridge=None, hw=None, h=None, col=None, out=1, seed=0, step=0.24, axis='z'):
+    """Tablas solapadas (siding) en una pared; con `ridge` recorta el triángulo del hastial."""
+    rng = np.random.default_rng(seed)
+    y = y0
+    while y < y1 - 0.02:
+        ya, yb = y, min(y + step, y1)
+        def half(yy):
+            if ridge is None or yy <= h:
+                return (x1 - x0) / 2
+            return max(0.0, hw * (ridge - yy) / (ridge - h))
+        c = np.clip(col * rng.uniform(0.92, 1.05), 0, 1)
+        xm = (x0 + x1) / 2
+        wa, wb_ = half(ya), half(yb)
+        if wa <= 0.01:
+            break
+        lip = 0.028
+        if axis == 'z':
+            q = [[xm - wa, ya, z + out * lip], [xm + wa, ya, z + out * lip], [xm + wb_, yb, z], [xm - wb_, yb, z]]
+            b.extend(subdiv(poly(q, c, [0, 0.12, out]), 1.6))
+            b.extend(poly([[xm - wa, ya, z], [xm + wa, ya, z], [xm + wa, ya, z + out * lip], [xm - wa, ya, z + out * lip]], c * 0.7, [0, -1, 0]))
+        else:
+            q = [[z + out * lip, ya, xm - wa], [z + out * lip, ya, xm + wa], [z, yb, xm + wb_], [z, yb, xm - wb_]]
+            b.extend(subdiv(poly(q, c, [out, 0.12, 0]), 1.6))
+            b.extend(poly([[z, ya, xm - wa], [z, ya, xm + wa], [z + out * lip, ya, xm + wa], [z + out * lip, ya, xm - wa]], c * 0.7, [0, -1, 0]))
+        y += step
+
+
+def _house_c():
+    """Casita alta de dos pisos con tablas solapadas azul petróleo, mirador con arbolito y ventana redonda."""
+    b, g = M(), M()
+    hw, h, ridge, hl = 2.2, 5.2, 7.5, 2.6
+    base = hexc('#5a8fa6')
+    b.extend(box([0, 0.2, 0], [hw + 0.08, 0.2, hl + 0.08], STONE))
+    b.extend(gable_prism(hw - 0.01, h, ridge - 0.01, -hl + 0.01, hl - 0.01, base * 0.8))
+    lap_wall(b, -hw, hw, hl, 0.4, ridge, ridge=ridge, hw=hw, h=h, col=base, out=1, seed=1)
+    lap_wall(b, -hw, hw, -hl, 0.4, ridge, ridge=ridge, hw=hw, h=h, col=base, out=-1, seed=2)
+    lap_wall(b, -hl, hl, hw, 0.4, h, col=base, out=1, seed=3, axis='x')
+    lap_wall(b, -hl, hl, -hw, 0.4, h, col=base, out=-1, seed=4, axis='x')
+    for sx in (-1, 1):
+        for sz in (-1, 1):
+            b.extend(box([sx * (hw + 0.02), (0.4 + h) / 2, sz * (hl + 0.02)], [0.07, (h - 0.4) / 2, 0.07], TRIM))
+    b.extend(box([0, 2.75, 0], [hw + 0.06, 0.07, hl + 0.06], TRIM))
+    b.extend(box([0, h - 0.04, hl + 0.04], [hw + 0.06, 0.06, 0.05], TRIM))
+    # mirador de la planta baja con un arbolito adentro
+    mx, mw, md = -0.85, 0.85, 0.55
+    zf = hl + md
+    b.extend(box([mx, 0.62, hl + md / 2], [mw + 0.08, 0.22, md / 2 + 0.03], TRIM))
+    gw = glass(mw * 2 - 0.16, 1.15, z=0.0, nx=3, ny=4)
+    place(g, gw, None, [mx, 1.47, zf])
+    for s in (-1, 1):
+        gs = glass(md - 0.08, 1.15, z=0.0, nx=2, ny=4)
+        place(g, gs, rot_y(s * math.pi / 2), [mx + s * mw, 1.47, hl + md / 2])
+    for x in (mx - mw, mx - mw / 3, mx + mw / 3, mx + mw):
+        b.extend(box([x, 1.47, zf + 0.02], [0.04, 0.62, 0.04], TRIM))
+    b.extend(box([mx, 0.88, zf + 0.04], [mw + 0.05, 0.04, 0.06], TRIM))
+    b.extend(box([mx, 2.08, zf + 0.04], [mw + 0.08, 0.05, 0.06], TRIM))
+    tri = M()
+    for i, (yb, wb_) in enumerate(((1.0, 0.3), (1.32, 0.24), (1.6, 0.17))):
+        tri.extend(poly([[mx - wb_, yb, zf + 0.012], [mx + wb_, yb, zf + 0.012], [mx, yb + 0.42, zf + 0.012]], hexc('#173a22'), [0, 0, 1]))
+    b.extend(tri)
+    for k in range(9):
+        a = k * 2.4
+        yy = 1.08 + (k / 9) * 0.85
+        ww = 0.26 * (1 - (k / 9)) + 0.03
+        g.extend(octa([mx + math.sin(a) * ww * 0.8, yy, zf + 0.02], [0.018, 0.018, 0.006], BULBS[k % 5]))
+    g.extend(octa([mx, 2.05, zf + 0.02], [0.035, 0.035, 0.006], BULBS[2]))
+    pa = math.atan(0.35 / md)
+    pr = rot_x(pa)
+    b.extend(obox([mx, 2.32, hl + md / 2 + 0.05], [mw + 0.15, 0.05, (md + 0.15) / 2 / math.cos(pa)], pr, SLATE))
+    pn = pr @ np.array([0, 1, 0], np.float32)
+    b.extend(snow_sheet([mx - mw - 0.14, 2.49, hl + 0.02], [0, -0.33, md + 0.12], [mw * 2 + 0.28, 0, 0], pn, 0.18, 91, nu=4))
+    b.extend(eave_roll([mx - mw - 0.1, 2.2, zf + 0.15], [mx + mw + 0.1, 2.2, zf + 0.15], pn, 0.1, 92))
+    # puerta con dos escalones
+    db, dg = door(0.92, 2.1, hexc('#7a1f1c'), lamp=0, step=0, seed=12)
+    place(b, db, None, [1.25, 0.4, hl + 0.035])
+    place(g, dg, None, [1.25, 0.4, hl + 0.035])
+    b.extend(box([1.25, 0.28, hl + 0.35], [0.62, 0.12, 0.35], STONE))
+    b.extend(box([1.25, 0.1, hl + 0.62], [0.62, 0.1, 0.3], STONE))
+    b.extend(drift([1.25, 0.18, hl + 0.88], [0.5, 0.06, 0.12], 93))
+    # farol colgado a la derecha de la puerta
+    lx = 1.25 + 0.83
+    b.extend(box([lx, 2.25, hl + 0.08], [0.025, 0.025, 0.08], IRON))
+    b.extend(box([lx, 2.42, hl + 0.2], [0.1, 0.025, 0.1], IRON))
+    b.extend(box([lx, 2.12, hl + 0.2], [0.09, 0.02, 0.09], IRON))
+    g.extend(box([lx, 2.27, hl + 0.2], [0.07, 0.12, 0.07], LAMP_GLOW))
+    # primer piso
+    for s in (-1, 1):
+        wb, wg = window(0.78, 1.12, SHUT_R, seed=95 + s, candle=(s > 0))
+        place(b, wb, None, [s * 1.0, 4.1, hl + 0.035])
+        place(g, wg, None, [s * 1.0, 4.1, hl + 0.035])
+    lights(b, g, [-hw, 3.35, hl + 0.32], [hw, 3.35, hl + 0.32], 6, sag=0.1, seed=4)
+    # ventana redonda del altillo
+    n = 12
+    a = np.linspace(0, 2 * math.pi, n, endpoint=False)
+    oc = np.array([0, 6.25, hl + 0.045], np.float32)
+    P = [oc] + [oc + np.array([math.cos(t) * 0.36, math.sin(t) * 0.36, 0], np.float32) for t in a]
+    C = [WARM_CORE] + [WARM_EDGE] * n
+    f = [[0, 1 + i, 1 + (i + 1) % n] for i in range(n)]
+    gm = M().add(P, f, np.array(C))
+    av, bv, cv = (gm.v[gm.f[:, i]] for i in range(3))
+    if (np.cross(bv - av, cv - av)[:, 2]).sum() < 0:
+        gm.f = gm.f[:, ::-1].copy()
+    g.extend(gm)
+    ring = np.array([oc + np.array([math.cos(t) * 0.42, math.sin(t) * 0.42, 0.04], np.float32) for t in np.linspace(0, 2 * math.pi, 17)])
+    b.extend(tube(ring, 0.06, TRIM, sides=6, caps=False))
+    b.extend(box([0, 6.25, hl + 0.065], [0.36, 0.02, 0.02], TRIM))
+    b.extend(box([0, 6.25, hl + 0.065], [0.02, 0.36, 0.02], TRIM))
+    b.extend(wreath([0, 6.25, hl + 0.1], r=0.46, tr=0.06, seed=96))
+    # costados
+    for s in (-1, 1):
+        for y in (1.55, 4.1):
+            wb, wg = window(0.72, 1.05, SHUT_R, flower=(y < 2), candle=False, seed=int(97 + s + y))
+            place(b, wb, rot_y(s * math.pi / 2), [s * (hw + 0.035), y, 0.3])
+            place(g, wg, rot_y(s * math.pi / 2), [s * (hw + 0.035), y, 0.3])
+    rb, eaves, rakes = roof(hw, h, ridge, hl, ov=0.35, oe=0.35, col=SLATE, thick=0.3, seed=27)
+    b.extend(rb)
+    slope = (ridge - h) / hw
+    cb, top = chimney(-1.0, -1.2, ridge - slope * 1.0 - 0.4, ridge + 0.7, 0.3, 28, col=hexc('#9a5040'))
+    b.extend(cb)
+    for p0, p1 in rakes:
+        if p0[2] > 0:
+            lights(b, g, p0, p1, 7, sag=0.07, seed=int(p0[0] > 0) * 2)
+    b.extend(bush([-2.05, 0.3, hl + 0.45], [0.3, 0.34, 0.28], 98))
+    b.extend(drift([0, 0.05, -hl - 0.35], [1.6, 0.2, 0.4], 99))
+    b.extra = {'chimney': top, 'foot': [hw + 0.4, hl + 1.0], 'door': [1.25, hl + 1.2]}
+    return b, g
+
+
+def _house_d():
+    """La panadería del pueblo: vidriera llena de panes, tortas y regalitos, toldo a rayas, cartel con corazón y dos buhardillas."""
+    b, g = M(), M()
+    hz, hx, h, ridge = 2.5, 3.1, 3.3, 5.4
+    wall = hexc('#f0d9b5')
+    green = hexc('#24503a')
+    b.extend(box([0, 0.15, 0], [hx + 0.08, 0.15, hz + 0.08], STONE_D))
+    core = gable_prism(hz, h, ridge, -hx, hx, wall)
+    b.extend(xf(core, rot_y(math.pi / 2)))
+    for sx in (-1, 1):
+        for sz in (-1, 1):
+            b.extend(box([sx * (hx + 0.02), (0.3 + h) / 2, sz * (hz + 0.02)], [0.08, (h - 0.3) / 2, 0.08], green))
+    b.extend(box([0, h - 0.08, hz + 0.04], [hx + 0.08, 0.1, 0.06], green))
+    b.extend(box([0, 0.38, hz + 0.03], [hx, 0.08, 0.04], green))
+    # vidriera
+    vx, vw, vh, vy = -1.05, 2.5, 1.55, 1.45
+    gw = glass(vw, vh, z=0.0, nx=4, ny=4, bright=1.08)
+    place(g, gw, None, [vx, vy, hz + 0.01])
+    t = 0.1
+    b.extend(box([vx, vy + vh / 2 + t / 2, hz + 0.07], [vw / 2 + t, t / 2, 0.07], green))
+    b.extend(box([vx, vy - vh / 2 - t / 2, hz + 0.09], [vw / 2 + t, t / 2, 0.09], green))
+    for x in (vx - vw / 2 - t / 2, vx - vw / 6, vx + vw / 6, vx + vw / 2 + t / 2):
+        b.extend(box([x, vy, hz + 0.07], [t / 2 if abs(abs(x - vx) - vw / 2 - t / 2) < 0.01 else 0.03, vh / 2, 0.07], green))
+    rng = np.random.default_rng(55)
+    for sy in (vy - vh / 2 + 0.05, vy + 0.08):
+        b.extend(box([vx, sy, hz + 0.06], [vw / 2, 0.02, 0.05], hexc('#8a5a34')))
+        x = vx - vw / 2 + 0.16
+        while x < vx + vw / 2 - 0.15:
+            kind = rng.integers(3)
+            if kind == 0:
+                b.extend(ellipsoid([x, sy + 0.08, hz + 0.065], [0.13, 0.07, 0.04], hexc('#b5733a'), nu=8, nv=5))
+                b.extend(box([x, sy + 0.12, hz + 0.106], [0.08, 0.006, 0.004], hexc('#e8c090')))
+                x += 0.3
+            elif kind == 1:
+                b.extend(tube(np.array([[x, sy + 0.02, hz + 0.065], [x, sy + 0.16, hz + 0.065]], np.float32), 0.1, hexc('#f4e6d0'), sides=8))
+                b.extend(ellipsoid([x, sy + 0.17, hz + 0.065], [0.1, 0.025, 0.04], hexc('#c0222c'), nu=8, nv=4))
+                b.extend(ellipsoid([x, sy + 0.21, hz + 0.065], [0.025, 0.025, 0.02], hexc('#d0202a'), nu=5, nv=4))
+                x += 0.3
+            else:
+                c = [hexc('#b3222a'), hexc('#2c6a3c'), hexc('#e0b040')][rng.integers(3)]
+                s_ = rng.uniform(0.07, 0.11)
+                b.extend(box([x, sy + 0.02 + s_, hz + 0.06], [s_, s_, 0.035], c))
+                b.extend(box([x, sy + 0.02 + s_, hz + 0.097], [0.012, s_, 0.002], BRASS))
+                x += s_ * 2 + 0.12
+    # toldo a rayas con volados
+    aw0, aw1 = vy + vh / 2 + 0.25, vy + vh / 2 - 0.15
+    ad = 0.85
+    n = 10
+    for i in range(n):
+        x0 = vx - vw / 2 - 0.2 + i * (vw + 0.4) / n
+        x1 = x0 + (vw + 0.4) / n
+        c = hexc('#c0262c') if i % 2 == 0 else hexc('#f4efe6')
+        b.extend(poly([[x0, aw0, hz + 0.05], [x1, aw0, hz + 0.05], [x1, aw1, hz + ad], [x0, aw1, hz + ad]], c, [0, 1, 0.4]))
+        b.extend(poly([[x0, aw0 - 0.02, hz + 0.05], [x1, aw0 - 0.02, hz + 0.05], [x1, aw1 - 0.02, hz + ad], [x0, aw1 - 0.02, hz + ad]], c * 0.75, [0, -1, -0.4]))
+        b.extend(poly([[x0, aw1, hz + ad], [x1, aw1, hz + ad], [(x0 + x1) / 2, aw1 - 0.2, hz + ad]], c, [0, 0, 1]))
+        b.extend(poly([[x0, aw1, hz + ad - 0.005], [x1, aw1, hz + ad - 0.005], [(x0 + x1) / 2, aw1 - 0.2, hz + ad - 0.005]], c * 0.75, [0, 0, -1]))
+    an = np.array([0, ad, 0.4], np.float32)
+    an /= np.linalg.norm(an)
+    b.extend(snow_sheet([vx - vw / 2 - 0.18, aw0 + 0.01, hz + 0.08], [0, aw1 - aw0, ad - 0.06], [vw + 0.36, 0, 0], an, 0.1, 57, nu=4))
+    b.extend(eave_roll([vx - vw / 2 - 0.15, aw1 + 0.05, hz + ad], [vx + vw / 2 + 0.15, aw1 + 0.05, hz + ad], an, 0.07, 58))
+    for s in (-1, 1):
+        b.extend(beam([vx + s * (vw / 2 + 0.18), aw0, hz + 0.05], [vx + s * (vw / 2 + 0.18), aw1, hz + ad], 0.025, 0.025, IRON))
+    # puerta con vidrio, farol
+    db, dg = door(1.0, 2.15, green, lamp=1, glass_top=True, step=0.3, seed=14, frame=green)
+    place(b, db, None, [1.65, 0.3, hz])
+    place(g, dg, None, [1.65, 0.3, hz])
+    # cartel colgante con un corazón
+    sx_ = -hx + 0.05
+    b.extend(box([sx_ - 0.05, 2.95, hz + 0.4], [0.02, 0.02, 0.4], IRON))
+    b.extend(beam([sx_ - 0.05, 2.95, hz + 0.05], [sx_ - 0.05, 2.65, hz + 0.05], 0.02, 0.02, IRON))
+    b.extend(beam([sx_ - 0.05, 2.65, hz + 0.05], [sx_ - 0.05, 2.95, hz + 0.5], 0.02, 0.02, IRON))
+    for zz in (hz + 0.35, hz + 0.65):
+        b.extend(box([sx_ - 0.05, 2.86, zz], [0.008, 0.09, 0.008], IRON))
+    b.extend(box([sx_ - 0.05, 2.55, hz + 0.5], [0.025, 0.24, 0.3], hexc('#7a4e2c')))
+    for s in (-1, 1):
+        xx = sx_ - 0.05 + s * 0.03
+        b.extend(ellipsoid([xx, 2.6, hz + 0.44], [0.01, 0.07, 0.07], hexc('#c0222c'), nu=6, nv=4))
+        b.extend(ellipsoid([xx, 2.6, hz + 0.56], [0.01, 0.07, 0.07], hexc('#c0222c'), nu=6, nv=4))
+        b.extend(poly([[xx, 2.6, hz + 0.37], [xx, 2.6, hz + 0.63], [xx, 2.42, hz + 0.5]], hexc('#c0222c'), [s, 0, 0]))
+    b.extend(ellipsoid([sx_ - 0.05, 2.8, hz + 0.5], [0.04, 0.03, 0.3], SNOW, nu=8, nv=4))
+    # techo y buhardillas
+    rb, eaves, rakes = roof(hz, h, ridge, hx, ov=0.45, oe=0.4, col=hexc('#5b2a24'), thick=0.3, seed=37)
+    Rr = rot_y(math.pi / 2)
+    b.extend(xf(rb, Rr))
+    eaves = [(Rr @ p0, Rr @ p1) for p0, p1 in eaves]
+    slope = (ridge - h) / hz
+    for s in (-1, 1):
+        dx = s * 1.45
+        zf = 1.75
+        yb = h + (hz - zf) * slope - 0.05
+        dm = gable_prism(0.5, 0.78, 1.22, -1.4, 0.0, wall)
+        place(b, dm, None, [dx, yb, zf])
+        wb, wg = window(0.48, 0.52, None, frame=green, flower=False, candle=(s > 0), seed=70 + s, sill=False)
+        place(b, wb, None, [dx, yb + 0.42, zf])
+        place(g, wg, None, [dx, yb + 0.42, zf])
+        rr, _, _ = roof(0.5, 0.78, 1.22, 0.7, ov=0.12, oe=0.14, col=hexc('#5b2a24'), thick=0.16, seed=71 + s, T=0.08)
+        place(b, rr, None, [dx, yb, zf - 0.7])
+    cb, top = chimney(-1.9, -1.1, ridge - 0.9, ridge + 0.85, 0.34, 38, col=hexc('#8c4a3a'))
+    b.extend(cb)
+    for p0, p1 in eaves:
+        if p0[2] > 0:
+            lights(b, g, p0 + np.array([0, -0.05, 0.03], np.float32), p1 + np.array([0, -0.05, 0.03], np.float32), 9, sag=0.12, seed=0)
+    b.extend(bush([2.75, 0.32, hz + 0.45], [0.32, 0.34, 0.3], 59))
+    b.extend(drift([-2.7, 0.06, hz + 0.5], [0.5, 0.2, 0.4], 60))
+    b.extend(drift([0, 0.05, -hz - 0.4], [2.8, 0.22, 0.45], 61))
+    b.extra = {'chimney': top, 'foot': [hx + 0.5, hz + 1.0], 'door': [1.65, hz + 1.0]}
+    return b, g
+
+
+def _village(name):
+    if name not in _VILLAGE:
+        _VILLAGE[name] = {'house_a': _house_a, 'house_b': _house_b, 'house_c': _house_c, 'house_d': _house_d}[name]()
+    return _VILLAGE[name]
+
+
+def build_pine_snow():
+    """Pino nevado de 3,2 m (la app lo escala): pisos de ramas caídas con nieve encima y tronco."""
+    m = M()
+    m.extend(tube(np.array([[0, 0, 0], [0, 0.9, 0]], np.float32), [0.14, 0.11], BARK, sides=6))
+    tiers = [(0.45, 1.25, 1.15), (1.05, 1.0, 1.0), (1.6, 0.78, 0.85), (2.1, 0.55, 0.75), (2.55, 0.32, 0.65)]
+    for i, (y, r, hgt) in enumerate(tiers):
+        prof = [(0.02, y + hgt), (r * 0.35, y + hgt * 0.62), (r * 0.8, y + hgt * 0.18), (r, y - 0.02), (r * 0.82, y + 0.02), (0.05, y + 0.12)]
+        t = lathe(prof, PINE, sides=11)
+        ang = np.arctan2(t.v[:, 2], t.v[:, 0])
+        wob = 1 + 0.1 * np.sin(ang * 5 + i) * sstep(0.2, 1.0, np.hypot(t.v[:, 0], t.v[:, 2]) / r)
+        t.v[:, 0] *= wob
+        t.v[:, 2] *= wob
+        t.v[:, 1] -= 0.08 * np.sin(ang * 5 + i) * (np.hypot(t.v[:, 0], t.v[:, 2]) / r)
+        k = np.clip((t.v[:, 1] - y) / hgt, 0, 1)
+        t.c = (PINE[None] * (1 - k[:, None]) * 0.8 + PINE_L[None] * k[:, None] * 0.75 + PINE[None] * 0.2).astype(np.float32)
+        paint_snow(t, 1.0, 120 + i, lo=0.35, hi=0.75)
+        m.extend(t)
+    return m
+
+
+def build_fence():
+    """Tramo de cerca de 2,4 m a lo largo de x (estacas con punta, dos travesaños y nieve encima)."""
+    m = M()
+    wood = hexc('#e9e2d4')
+    dark = hexc('#5a3c26')
+    for x in (-1.2, 1.2):
+        m.extend(box([x, 0.5, 0], [0.06, 0.5, 0.06], dark))
+        m.extend(ellipsoid([x, 1.02, 0], [0.09, 0.05, 0.09], SNOW, nu=8, nv=4))
+    for y in (0.35, 0.8):
+        m.extend(box([0, y, -0.05], [1.2, 0.04, 0.025], dark))
+        m.extend(ellipsoid([0, y + 0.05, -0.05], [1.18, 0.025, 0.04], SNOW, nu=12, nv=4))
+    for i in range(7):
+        x = -0.9 + i * 0.3
+        m.extend(box([x, 0.46, -0.09], [0.055, 0.42, 0.015], wood))
+        m.extend(poly([[x - 0.055, 0.88, -0.09], [x + 0.055, 0.88, -0.09], [x, 0.97, -0.09]], wood, [0, 0, -1]))
+        m.extend(poly([[x - 0.055, 0.88, -0.075], [x + 0.055, 0.88, -0.075], [x, 0.97, -0.075]], wood, [0, 0, 1]))
+        m.extend(ellipsoid([x, 0.9, -0.085], [0.04, 0.03, 0.025], SNOW, nu=6, nv=4))
+    m.extend(drift([0, 0.0, 0], [1.3, 0.14, 0.3], 140))
+    return m
+
+
 PIECES = {
     'tree': build_tree,
     'tree_garland': build_tree_garland,
@@ -1198,6 +2064,15 @@ AO_DIST = {'pine_swag': 0.12, 'bow': 0.1, 'fire_ring': 0.4, 'log_seat': 0.3, 'st
 
 NORM_X = {'pine_swag': 1 / SWAG_W}
 
+for _n in ('house_a', 'house_b', 'house_c', 'house_d'):
+    PIECES[_n] = (lambda n: lambda: _village(n)[0])(_n)
+    PIECES[_n + '_glow'] = (lambda n: lambda: _village(n)[1])(_n)
+PIECES['pine_snow'] = build_pine_snow
+PIECES['fence'] = build_fence
+AO_DIST.update({'house_a': 0.7, 'house_b': 0.7, 'house_c': 0.7, 'house_d': 0.7, 'pine_snow': 0.5, 'fence': 0.25})
+NO_AO = {'house_a_glow', 'house_b_glow', 'house_c_glow', 'house_d_glow'}
+HARD = {'house_a', 'house_b', 'house_c', 'house_d', 'fence', 'house_a_glow', 'house_b_glow', 'house_c_glow', 'house_d_glow'}
+
 
 # ---------- oclusión en Blender ----------
 def bake_ao(name, m, distance):
@@ -1227,11 +2102,23 @@ def bake_ao(name, m, distance):
     return arr.reshape(-1, 4)[:, 0]
 
 
+def flat_normals(m):
+    """Normales sin fundir vértices repetidos: las caras sueltas de las cajas quedan con filo (casas, cercas)."""
+    a, b, c = (m.v[m.f[:, i]] for i in range(3))
+    fn = np.cross(b - a, c - a)
+    n = np.zeros_like(m.v)
+    for i in range(3):
+        np.add.at(n, m.f[:, i], fn)
+    return n / np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1e-9)
+
+
 def finish(name, m):
-    ao = bake_ao(name, m, AO_DIST.get(name, 0.35))
+    ao = np.ones(len(m.v), np.float32) if name in NO_AO else bake_ao(name, m, AO_DIST.get(name, 0.35))
     if name in NORM_X:  # se guarda con el ancho en 1 (después de hornear, para que la oclusión salga a escala real)
         m.v = (m.v * [NORM_X[name], 1, 1]).astype(np.float32)
-    nrm = m.normals()
+    nrm = flat_normals(m) if name in HARD else m.normals()
+    if name in NO_AO:
+        return m.v, nrm, np.clip(m.c, 0, 1), m.f, ao
     col = m.c * (0.32 + 0.68 * ao[:, None])
     return m.v, nrm, np.clip(col, 0, 1), m.f, ao
 

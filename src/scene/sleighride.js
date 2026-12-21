@@ -263,6 +263,7 @@ export function createSleighRide({ root, scene, kit, tier, glowTex, mats, pivot,
     let m = groundY(px, pz, false) + MIN_ALT;
     if (Math.hypot(px - PLAZA.x, pz - PLAZA.z) < 7) m = Math.max(m, 15.5); // el árbol gigante
     if (Math.hypot(px - HALL_CENTER.x, pz - HALL_CENTER.z) < 17) m = Math.max(m, 13.5); // la pérgola y el poste
+    if (colliders?.roofAt) m = Math.max(m, colliders.roofAt(px, pz) + 3.5); // las casas del pueblito
     return m;
   }
 

@@ -24,8 +24,18 @@ Del 1/12 al 6/1, en todos los niveles (celular incluido), se apaga en Opciones. 
       cada visitante le suma hasta 3 puñados (`/api/snowman`) y con 9 queda terminado (crece por etapas, cartel con el avance).
 - [x] Más acogedor: fogata con troncos para sentarse (crepita y titila), mantas escocesas, tazas de chocolate que
       humean y carámbanos en el muro del salón (horneados en Blender).
-- [ ] Ideas: ventanitas con luz cálida en el pueblito del fondo, guirnaldas de pino en la pérgola, un trineo para
-      deslizarse por una lomita, chocolate caliente que se pueda "tomar" junto al fuego.
+- [x] **Trineo volador** (21/12): subirse con el botón de acción, manejarlo con la palanca, 12 aros de estrellas, volver
+      y aterrizar; si paseás a tu mascota, se sienta a tu lado en el trineo.
+- [x] **Lago de hielo para patinar** con inercia, piruetas y marcas de patín; guirnaldas de pino con moños en el salón;
+      aurora con rayos y halo de la luna.
+- [x] **El pueblito** (21/12): cuatro casitas horneadas (entramado, troncos, alta de tablas, panadería) con ventanas que
+      brillan, cortinas, velitas, coronas, faroles, lamparitas, nieve mullida y carámbanos; dos anillos alrededor del
+      jardín y caseríos en las afueras al infinito; humo de chimeneas; textura de revoque, madera, piedra y nieve en el shader.
+- [ ] Probar el pueblito en un iPhone real: suma ~0,7 MB al paquete (queda en ~2 MB) y ~8–10k triángulos por casa
+      (en Ahorro se ven hasta ~11 casas). Si va justo, bajar `CAP`/`VIEW` en `village.js` para Ahorro.
+- [ ] Piso 99: otro trineo y un valle nevado infinito (pilares, cascadas) para volar.
+- [ ] Ideas: chocolate caliente que se pueda "tomar" junto al fuego, entrar a la panadería, que las mascotas
+      resbalen en el hielo.
 
 ## 🆕 27/11/2026: el libro de "La sexta etapa" en el piso 99
 

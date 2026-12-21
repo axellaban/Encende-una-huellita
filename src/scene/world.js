@@ -478,6 +478,14 @@ export const POND = { x: -14.2, z: 28, r: 2.7 };
 export const BEDS = [[-8.2, 27.2, 1.7], [8.2, 31.4, 1.6], [8.4, 12.8, 1.8], [-14.5, 21.6, 1.7], [11.5, 33.5, 1.5]];
 // Navidad: la laguna congelada para patinar (setIceLake antes de armar el jardín deja ese claro libre).
 export const ICE_LAKE = { x: -35, z: 17, r: 8 }; // lejos del ahuehuete (-24, 8)
+// Lugares del mundo abierto reservados (el pueblito de Navidad): ahí no se plantan árboles, faroles ni fogatas.
+let openReserve = null;
+let openDirty = false;
+export function setOpenReserve(fn) {
+  openReserve = fn;
+  openDirty = true;
+}
+const reserved = (x, z) => !!openReserve && openReserve(x, z);
 let iceLakeOn = false;
 export function setIceLake(on) { iceLakeOn = !!on; }
 export const onIce = (x, z, pad = 0) => iceLakeOn && Math.hypot(x - ICE_LAKE.x, z - ICE_LAKE.z) < ICE_LAKE.r + pad;
@@ -1940,7 +1948,7 @@ export function buildWorld(scene, tier, kit = null) {
             // Un farolito de sendero en claros del valle.
             const lx = x0 + CHUNK * (0.35 + cr() * 0.3);
             const lz = z0 + CHUNK * (0.35 + cr() * 0.3);
-            if (Math.hypot(lx, lz) > GARDEN_RADIUS + 6 && !inWater(lx, lz)) {
+            if (Math.hypot(lx, lz) > GARDEN_RADIUS + 6 && !inWater(lx, lz) && !reserved(lx, lz) && !reserved(lx + 1.8, lz + 1.2)) {
               dummy.position.set(lx, 0, lz);
               dummy.rotation.set(0, 0, 0);
               dummy.scale.setScalar(1);
@@ -1968,7 +1976,7 @@ export function buildWorld(scene, tier, kit = null) {
           for (let t = 0; t < treesInCell && nT < MAX_TREES; t++) {
             const tx = x0 + 3 + cr() * (CHUNK - 6);
             const tz = z0 + 3 + cr() * (CHUNK - 6);
-            if (Math.hypot(tx, tz) < GARDEN_RADIUS + 3 || inWater(tx, tz)) continue;
+            if (Math.hypot(tx, tz) < GARDEN_RADIUS + 3 || inWater(tx, tz) || reserved(tx, tz)) continue;
             if (pond && Math.hypot(tx - pond.x, tz - pond.z) < pond.r + 2.2) continue;
             const sc = 0.85 + cr() * 0.55;
             dummy.position.set(tx, 0, tz);
@@ -2014,7 +2022,7 @@ export function buildWorld(scene, tier, kit = null) {
             const d = Math.sqrt(cr()) * 5.5;
             const fx = fxCenter + Math.cos(a) * d;
             const fz = fzCenter + Math.sin(a) * d;
-            if (Math.hypot(fx, fz) < GARDEN_RADIUS + 1 || inWater(fx, fz)) continue;
+            if (Math.hypot(fx, fz) < GARDEN_RADIUS + 1 || inWater(fx, fz) || reserved(fx, fz)) continue;
             dummy.position.set(fx, 0.18 + cr() * 0.18, fz);
             dummy.rotation.set((cr() - 0.5) * 0.4, cr() * 6, (cr() - 0.5) * 0.4);
             dummy.scale.setScalar(0.75 + cr() * 0.75);
@@ -2062,7 +2070,8 @@ export function buildWorld(scene, tier, kit = null) {
       if (sky.userData.flies) sky.userData.flies.position.set(px, 0, pz);
       const cx = Math.floor(px / CHUNK);
       const cz = Math.floor(pz / CHUNK);
-      if (cx !== curCx || cz !== curCz) {
+      if (cx !== curCx || cz !== curCz || openDirty) {
+        openDirty = false;
         curCx = cx;
         curCz = cz;
         rebuildOpenChunks(cx, cz);

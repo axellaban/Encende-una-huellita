@@ -16,6 +16,7 @@ import {
 import { glowTexture } from './textures.js';
 import { jingle } from '../audio.js';
 import { createSleighRide } from './sleighride.js';
+import { createVillage } from './village.js';
 
 const KEY = 'huellita.navidad';
 
@@ -2062,9 +2063,13 @@ export function createNavidad(scene, { kit, tier, colliders, ground, pixelRatio 
     }
   }
 
+  // El pueblito: casitas alrededor del jardín y en las afueras (village.js).
+  const village = createVillage(root, { kit, tier, colliders, kitMaterial, pixelRatio, reduced });
+
   let indoorK = 1;
   return {
     root,
+    village,
     pickables,
     reindeer,
     snowman,
@@ -2089,6 +2094,7 @@ export function createNavidad(scene, { kit, tier, colliders, ground, pixelRatio 
     flySleigh() { sky?.launch(lastCam, lastDir); return !!sky; },
     update(dt, t, camPos, player, indoor = false, up = false, camDir = null) {
       for (const f of animated) f(t);
+      village?.update(player ? player.x : camPos.x, player ? player.z : camPos.z, up);
       updateReindeer(dt, t, player);
       snowman.update(dt, t);
       fire?.update(dt, t);

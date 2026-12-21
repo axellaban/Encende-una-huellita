@@ -259,6 +259,43 @@ Node 22. Sin dependencias de servidor (sólo `three` y `vite`).
     "🔥 Sentarse junto al fuego" usa `sitOnSofa` (con `fire: true` cambia el aviso). Sonido: `setFire(k)` en `audio.js`
     (soplo grave + chasquidos), según la distancia, junto con el río. **Carámbanos** (`icicles`, tramos de 1 m; 1,5 m en
     Media/Ahorro): por fuera del muro del salón, bajo la cornisa, salvo frente a los ascensores; van en `inHall`.
+    **Trineo volador** (`src/scene/sleighride.js`, `createSleighRide`; lo arma `navidad.js` con `kit.sleigh` y los renos
+    que caminan): estacionado cerca de la plazoleta con 2 renos (4 en Alta/Ultra), riendas doradas y farolitos. Botón de
+    acción "🛷 Subir al trineo" a menos de 2,6 m (o tocarlo); si estás paseando a tu mascota, sube con vos y se sienta a tu
+    lado (`spirits.seat(seat)` → estado `ride`; al bajar, `spirits.unseat`). Modos: `parked` → `takeoff` (galopa y sube a
+    ~15 m) → `fly` (la palanca o WASD giran y suben/bajan, Shift/espacio acelera; no baja de `floorAt`: 8 m sobre el suelo,
+    más sobre el árbol, el salón y las casas del pueblito con `colliders.roofAt`; a más de 125 m da la vuelta solo) →
+    `home` (curva de regreso y aterrizaje) → `parked`. 12 aros de estrellas para atravesar (`onStar`, `starChime`);
+    `#sleigh-hud` muestra cuántas, una flecha hacia la próxima y "Volver" (`#sh-home`). El mejor puntaje queda en
+    `huellita.sleigh.best`. Durante el vuelo `body.sleighing` esconde la interfaz y `controls.held` deja quieto al
+    personaje (sentado en el trineo: `seatWorld`, `seatQuat`). Viento (`setFlightWind`) y cascabeles en `audio.js`.
+    Para probar: `?debug` y `__huellita.boardSleigh()`.
+    **Lago de hielo para patinar** (`createIceLake` en `navidad.js`; `ICE_LAKE` en `world.js`, en (-35, 17), r 8, lejos
+    del ahuehuete): hielo con grietas y burbujas (canvas), orilla nevada, juncos, postes con guirnaldas de luces y coronas,
+    un tronco con manta y destellos. `setIceLake(true)` lo activa (y `inFeature` deja de plantar ahí); en
+    `controls.js` (`iceAt`, `skating`, `spin()`) sobre el hielo hay inercia: la palanca empuja y se sigue deslizando.
+    Botón de acción "⛸️ Hacer una pirueta" (`skateSpin`); marcas de patín que se borran solas (`lake.mark`) y sonido
+    `skate(k)` en `audio.js`. Las mascotas no patinan (caminan normal).
+    **Guirnaldas de pino** (`pine_swag` y `bow` de `bake_navidad.py`): por dentro del salón, bajo la cornisa, tramos de
+    pino con piñas, bayas y bolitas (se hornea a 1,9 m y se guarda con el ancho en 1: `NORM_X`; la app lo estira al largo
+    de cada tramo) y un moño de terciopelo en cada unión; las lamparitas van por encima.
+    **Cielo de invierno**: aurora de dos capas con rayos verticales que va del verde al turquesa y al violeta, hacia −z
+    (`uWinter` en el cielo de `world.js`), una cinta tenue en el cenit y un halo de 22° alrededor de la luna.
+    **El pueblito** (`src/scene/village.js`, `createVillage`; piezas `house_a` entramado, `house_b` troncos con galería,
+    banco, leña y trineo, `house_c` alta de tablas azules con mirador y arbolito, `house_d` la panadería con vidriera,
+    toldo a rayas, cartel con corazón y buhardillas, cada una con su `*_glow`; más `pine_snow` y `fence`): dos anillos de
+    casas alrededor del jardín (~71 y ~88 m; uno solo en Media/Ahorro), de frente al jardín, y caseríos de 1 a 3 casas en
+    celdas de 32 m de las afueras (hash, como las lagunitas), al infinito. Nunca en el agua ni sobre el camino de
+    llegada (`onArrival`). Se rearma cada 10 m caminados con lo que queda a menos de 118/100/82 m (Alta/Media/Ahorro),
+    hasta 14/10/7 casas por tipo. Choques en `colliders.village` (los lee `createBlocker` y la cámara) y los árboles,
+    faroles y flores del mundo abierto les dejan lugar con `setOpenReserve` (world.js). Humo de chimeneas (`Points`,
+    todo en el shader; no en `reduced`). **Textura sin UV**: `houseMaterial` clasifica cada fragmento por el color del
+    vértice (nieve, madera, revoque, piedra, pintura) y le suma grano, veta, juntas, pinceladas o destellos, con relieve
+    (normal perturbada con `dFdx`/`dFdy`) y un poco de luz propia cálida para que de noche no queden negras. La luz
+    (`glowMaterial`) titila sólo en las lamparitas de colores (los vidrios naranja no: si no, salen a cuadritos).
+    Cada casa pesa ~8–10k triángulos: si sumás otra, medí con `?perf`. En el horneado, las caras grandes se
+    subdividen (`subdiv`) para que la oclusión de los rincones no oscurezca paredes enteras; las ventanas de la casa
+    de tablas van 3,5 cm afuera (si no, los bordes de las tablas tapan el vidrio a rayas).
   - `src/api.js`: cliente HTTP + **modo demo** (localStorage) si no hay base de datos.
     Una vez usado el jardín compartido, un corte de internet ofrece reintentar y no abre otro jardín
     privado. `src/migrate.js` recupera huellitas, fotos, voz, diarios, libros, regalos, notas y gestos

@@ -316,6 +316,35 @@ async function full(b, tag, dev) {
     check(tag, 'Navidad: sumar nieve al muñeco de todos', snowBtn && await toastIs(p, /puñado|nieve/), await toastText(p));
   }
 
+  // Navidad: el pueblito (casas alrededor del jardín), patinar en el lago de hielo y el trineo volador.
+  if (await p.evaluate(() => !!window.__huellita.xmas?.village)) {
+    await p.evaluate(() => { const H = window.__huellita; H.controls.placePlayer(new H.THREE.Vector3(-12, 0, -66), new H.THREE.Vector3(-30, 0, -75)); H.controls.snapFollow(); });
+    const houses = await p.waitForFunction(() => window.__huellita.xmas.village.count > 0, null, { timeout: 15000 * SLOW }).then(() => p.evaluate(() => window.__huellita.xmas.village.count), () => 0);
+    check(tag, 'Navidad: el pueblito alrededor del jardín', houses > 0, `${houses} casas`);
+  }
+  if (await p.evaluate(() => !!window.__huellita.xmas?.lake)) {
+    await p.evaluate(() => { const H = window.__huellita; const l = H.xmas.lake.center; H.controls.placePlayer(new H.THREE.Vector3(l.x, 0, l.z + 4), new H.THREE.Vector3(l.x, 0, l.z - 4)); H.controls.snapFollow(); });
+    await p.keyboard.down('w');
+    const skating = await p.waitForFunction(() => window.__huellita.controls.skating, null, { timeout: 12000 * SLOW }).then(() => true, () => false);
+    await p.keyboard.up('w');
+    const spin = skating && await p.waitForFunction(() => document.querySelector('#act-btn')?.dataset.kind === 'skate', null, { timeout: 10000 * SLOW }).then(() => true, () => false);
+    if (spin) await p.evaluate(() => document.querySelector('#act-btn').click());
+    check(tag, 'Navidad: patinar en el lago y hacer una pirueta', skating && spin);
+  }
+  if (await p.evaluate(() => !!window.__huellita.xmas?.ride)) {
+    await p.evaluate(() => { const H = window.__huellita; const r = H.xmas.ride; const s = r.seatWorld(new H.THREE.Vector3(), 2.0);
+      H.controls.placePlayer(new H.THREE.Vector3(s.x, 0, s.z), new H.THREE.Vector3(r.rig.position.x, 0, r.rig.position.z)); H.controls.snapFollow(); });
+    const board = await p.waitForFunction(() => document.querySelector('#act-btn')?.dataset.kind === 'sleigh', null, { timeout: 15000 * SLOW }).then(() => true, () => false);
+    if (board) await p.evaluate(() => document.querySelector('#act-btn').click());
+    const flying = board && await p.waitForFunction(() => window.__huellita.xmas.ride.mode === 'fly', null, { timeout: 60000 * SLOW }).then(() => true, () => false);
+    check(tag, 'Navidad: subir al trineo y despegar', flying, await p.evaluate(() => window.__huellita.xmas.ride.mode));
+    if (board) {
+      await p.evaluate(() => document.querySelector('#sh-home')?.click());
+      const landed = await p.waitForFunction(() => !window.__huellita.sleighing, null, { timeout: 150000 * SLOW }).then(() => true, () => false);
+      check(tag, 'Navidad: volver con el trineo y bajarse', landed, await p.evaluate(() => window.__huellita.xmas.ride.mode));
+    }
+  }
+
   // Guía, frasco, farolillo, consuelo, "Así te ven los demás".
   await hub(p, tag, '[data-guide]', 'La sexta etapa');
   await wait(p, 800);
