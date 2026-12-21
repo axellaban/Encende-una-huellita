@@ -1103,3 +1103,22 @@ body.sleighing .emote-tray, body.sleighing .bottom, body.sleighing .return-hall,
   background: rgba(34, 14, 44, .9); border: 1.5px solid rgba(255, 214, 150, .5); color: #fff3dc; font-weight: 800; font-size: 15px; box-shadow: 0 6px 20px rgba(0,0,0,.4); }
 .sh-home:active { transform: scale(.94); }
 .sh-home:disabled { opacity: .65; }
+/* Acrobacias del trineo: dos botones redondos arriba de "Volver" (para el pulgar derecho; el izquierdo maneja). */
+.sh-tricks { position: absolute; right: 16px; bottom: calc(var(--safe-b) + 76px); display: flex; flex-direction: column; gap: 12px; align-items: flex-end; }
+.sh-trick { pointer-events: auto; display: flex; flex-direction: column; align-items: center; gap: 2px; width: 74px; padding: 9px 4px 7px; border-radius: 22px;
+  background: radial-gradient(circle at 50% 30%, rgba(92, 36, 84, .92), rgba(30, 12, 40, .92)); border: 1.5px solid rgba(255, 214, 150, .55); color: #fff3dc;
+  box-shadow: 0 6px 20px rgba(0,0,0,.4), 0 0 14px rgba(255, 196, 100, .18) inset; transition: opacity .25s, transform .15s; touch-action: manipulation; }
+.sh-trick b { font-size: 26px; line-height: 1; filter: drop-shadow(0 0 6px rgba(255, 210, 120, .6)); }
+.sh-trick span { font-size: 10.5px; font-weight: 800; line-height: 1.1; text-align: center; }
+.sh-trick:active { transform: scale(.92); }
+.sh-trick:disabled { opacity: .4; }
+.sh-trick.go b { animation: shSpin .9s var(--ease); }
+@keyframes shSpin { to { transform: rotate(360deg); } }
+@media (pointer: fine) { .sh-trick span::after { content: attr(data-key); display: block; opacity: .7; font-weight: 700; } }
+/* Altímetro: una rayita que sube a la izquierda. */
+.sh-alt { position: absolute; left: 14px; top: 50%; height: 34vh; margin-top: -17vh; width: 8px; border-radius: 6px; background: rgba(30, 12, 40, .45);
+  border: 1px solid rgba(255, 214, 150, .3); }
+.sh-alt i { position: absolute; left: 50%; bottom: var(--h, 0%); width: 14px; height: 14px; margin: 0 0 -7px -7px; border-radius: 50%; background: #ffd06a;
+  box-shadow: 0 0 10px rgba(255, 200, 90, .9); }
+.sh-alt span { position: absolute; left: 14px; bottom: var(--h, 0%); margin-bottom: -10px; white-space: nowrap; color: #ffe7b8; font-weight: 800; font-size: 11px;
+  padding: 2px 7px; border-radius: 9px; background: rgba(30, 12, 40, .62); text-shadow: 0 1px 4px rgba(0,0,0,.7); }

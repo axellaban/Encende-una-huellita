@@ -359,6 +359,16 @@ async function full(b, tag, dev) {
       const yaw1 = await p.evaluate(() => window.__huellita.xmas.ride.yaw);
       check(tag, 'Navidad: manejar el trineo con el dedo', Math.abs(yaw1 - yaw0) > 0.3, `giro ${(yaw1 - yaw0).toFixed(2)} rad`);
     }
+    // Acrobacias: la vuelta al mundo (botón 🔄) y la pirueta (botón 🌀), en cuanto se pueda.
+    if (flying) {
+      await p.waitForFunction(() => window.__huellita.xmas.ride.canTrick, null, { timeout: 20000 * SLOW }).catch(() => {});
+      await p.evaluate(() => document.querySelector('#sh-loop')?.click());
+      const looped = await p.evaluate(() => window.__huellita.xmas.ride.mode === 'loop');
+      const back = looped && await p.waitForFunction(() => window.__huellita.xmas.ride.canTrick, null, { timeout: 60000 * SLOW }).then(() => true, () => false);
+      await p.evaluate(() => document.querySelector('#sh-roll')?.click());
+      const rolled = back && await p.evaluate(() => window.__huellita.xmas.ride.tricking);
+      check(tag, 'Navidad: vuelta al mundo y pirueta en el trineo', looped && back && rolled, `${await p.evaluate(() => window.__huellita.xmas.ride.tricks)} acrobacias`);
+    }
     if (board) {
       await p.evaluate(() => document.querySelector('#sh-home')?.click());
       const landed = await p.waitForFunction(() => !window.__huellita.sleighing, null, { timeout: 150000 * SLOW }).then(() => true, () => false);

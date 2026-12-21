@@ -770,7 +770,9 @@ async function buildScene() {
     const P = controls.player;
     const ride = sleighing ? sleighRide : activeRide();
     if (ride) {
-      ride.update(dt, t, sleighing ? controls.input() : undefined);
+      const inp = sleighing ? controls.input() : undefined;
+      if (sleighing) sleighKeys(inp);
+      ride.update(dt, t, inp);
       if (sleighing) {
         ride.seatWorld(P.pos);
         P.heading = ride.yaw;
@@ -778,6 +780,7 @@ async function buildScene() {
         P.moving = false;
         ride.camera(camera, dt);
         if (ride.flying) sleighHud(dt);
+        sleighFog(ride);
       }
     }
     if (!world.colliders.up) world.updateOpen?.(P.pos.x, P.pos.z);
@@ -4300,6 +4303,8 @@ function boardSleigh() {
   haptic(12);
   hideHint();
   const pet = walking && spirits?.seat(ride.seat) ? walking.name : null;
+  sleighPet = pet;
+  sleighFogBase = scene.fog ? scene.fog.density : null;
   ride.camera(camera, 0, true);
   document.body.classList.add('sleighing');
   const hud = $('#sleigh-hud');
@@ -4323,13 +4328,13 @@ function boardSleigh() {
   const desk = matchMedia('(pointer: fine)').matches;
   if (ride.upper) {
     toast(desk
-      ? `🛷 ¡Arriba${pet ? `, ${pet}` : ''}! El cielo no termina nunca: volá entre los pilares nevados y las cascadas. Flechas o W A S D, Shift para ir más rápido ✨`
-      : `🛷 ¡Arriba${pet ? `, ${pet}` : ''}! El cielo no termina nunca: volá entre los pilares nevados y las cascadas. Deslizá el dedo para manejar ✨`);
+      ? `🛷 ¡Arriba${pet ? `, ${pet}` : ''}! El cielo no termina nunca: volá entre los pilares nevados y las cascadas. Flechas o W A S D, Shift para ir más rápido, E para la vuelta al mundo y Q para una pirueta ✨`
+      : `🛷 ¡Arriba${pet ? `, ${pet}` : ''}! El cielo no termina nunca: volá entre los pilares nevados y las cascadas. Deslizá el dedo para manejar; los botones de la derecha hacen acrobacias ✨`);
     return;
   }
   toast(desk
-    ? `🛷 ¡Arriba${pet ? `, ${pet}` : ''}! Flechas o W A S D para manejar, Shift para ir más rápido. Pasá por los aros de las estrellas ✨`
-    : `🛷 ¡Arriba${pet ? `, ${pet}` : ''}! Deslizá el dedo: a los costados doblás, arriba subís, abajo bajás. Pasá por los aros de las estrellas ✨`);
+    ? `🛷 ¡Arriba${pet ? `, ${pet}` : ''}! Flechas o W A S D para manejar, Shift para ir más rápido, E para la vuelta al mundo y Q para una pirueta. Pasá por los aros de las estrellas ✨`
+    : `🛷 ¡Arriba${pet ? `, ${pet}` : ''}! Deslizá el dedo: a los costados doblás, arriba subís, abajo bajás. Los botones de la derecha hacen acrobacias. Pasá por los aros de las estrellas ✨`);
 }
 function updateSleighStars(n, total, pop = false) {
   $('#sh-n').textContent = n;
@@ -4348,6 +4353,13 @@ function sleighHud(dt) {
   sleighHudT = 0.08;
   const arrow = $('#sh-arrow');
   const ride = sleighRide;
+  const can = ride.canTrick;
+  $('#sh-loop').disabled = !can;
+  $('#sh-roll').disabled = !can;
+  const alt = Math.max(0, ride.altitude);
+  const altEl = $('#sh-alt');
+  altEl.style.setProperty('--h', `${Math.min(100, (alt / ride.ceiling) * 100).toFixed(1)}%`);
+  $('#sh-alt-n').textContent = `${Math.round(alt)} m`;
   if (ride.mode === 'home' || !ride.nextStar(_star)) { arrow.hidden = true; return; }
   const dist = Math.round(_star.distanceTo(controls.player.pos));
   _v.copy(_star).project(camera);
@@ -4375,6 +4387,8 @@ function leaveSleigh() {
   sleighing = false;
   controls.freeStick = false;
   sleighRide = null;
+  if (scene.fog && sleighFogBase !== null) scene.fog.density = sleighFogBase;
+  sleighFogBase = null;
   document.body.classList.remove('sleighing');
   $('#sleigh-hud').hidden = true;
   const { got, total } = ride.stars;
@@ -4383,6 +4397,47 @@ function leaveSleigh() {
     : got ? `🛷 ¡Qué paseo! Juntaste ${got} de ${total} estrellas. Los renos te esperan para otra vuelta 🦌`
       : '🛷 ¡Qué lindo paseo! Los renos te esperan para otra vuelta 🦌');
 }
+// Acrobacias: la vuelta al mundo (un rizo entero) y la pirueta (un tirabuzón). Botones en pantalla o teclas E y Q.
+function sleighTrick(kind) {
+  const ride = sleighRide;
+  if (!ride || !sleighing || !ride.canTrick) return false;
+  const ok = kind === 'loop' ? ride.loop() : ride.roll(controls.input().x < -0.2 ? -1 : controls.input().x > 0.2 ? 1 : 0);
+  if (!ok) return false;
+  const btn = $(kind === 'loop' ? '#sh-loop' : '#sh-roll');
+  btn.classList.remove('go');
+  void btn.offsetWidth;
+  btn.classList.add('go');
+  haptic(kind === 'loop' ? [18, 60, 18, 60, 30] : [12, 40, 12]);
+  me?.smile(4);
+  const n = ride.tricks;
+  if (kind === 'loop' && !sleighSaid.loop) {
+    sleighSaid.loop = true;
+    toast(sleighPet ? `🔄 ¡La vuelta al mundo! ${sleighPet} se agarra fuerte… ¡y le encanta! 🦌✨` : '🔄 ¡La vuelta al mundo! Los renos ni se despeinan 🦌✨');
+  } else if (kind === 'roll' && !sleighSaid.roll) {
+    sleighSaid.roll = true;
+    toast('🌀 ¡Qué pirueta! Probá doblar mientras la hacés: gira para ese lado.');
+  } else if (n === 10) toast('🎪 ¡Diez acrobacias! Ya sos parte del circo de los renos 🦌🌟');
+  return true;
+}
+let sleighPet = null;
+let sleighFogBase = null;
+const sleighSaid = { loop: false, roll: false };
+const sleighPrev = { loop: false, roll: false };
+// Las teclas cuentan al apretarlas (no mientras quedan apretadas).
+function sleighKeys(inp) {
+  if (inp.loop && !sleighPrev.loop) sleighTrick('loop');
+  if (inp.roll && !sleighPrev.roll) sleighTrick('roll');
+  sleighPrev.loop = inp.loop;
+  sleighPrev.roll = inp.roll;
+}
+// Bien alto, la niebla se abre para ver el jardín, el pueblito y las montañas desde arriba.
+function sleighFog(ride) {
+  if (!scene.fog || sleighFogBase === null) return;
+  const k = THREE.MathUtils.smoothstep(ride.altitude, 18, 140);
+  scene.fog.density = sleighFogBase * (1 - 0.55 * k);
+}
+$('#sh-loop').onclick = () => sleighTrick('loop');
+$('#sh-roll').onclick = () => sleighTrick('roll');
 $('#sh-home').onclick = () => {
   if (!sleighRide?.flying) return;
   sleighRide.goHome();

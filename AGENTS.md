@@ -304,6 +304,14 @@ Node 22. Sin dependencias de servidor (sólo `three` y `vite`).
     `huellita.sleigh.best`. Durante el vuelo `body.sleighing` esconde la interfaz y `controls.held` deja quieto al
     personaje (sentado en el trineo: `seatWorld`, `seatQuat`). **La cámara del vuelo está en modo `fixed`**, donde la palanca táctil
     normalmente no se activa: `controls.freeStick = true` mientras volás la habilita (sin eso, en el celular no se podía manejar). Viento (`setFlightWind`) y cascabeles en `audio.js`.
+    **Más alto y acrobacias** (21/12): se sube hasta 150 m sobre el despegue (230 en el piso 99; `maxAlt()`) a 14 m/s
+    (`CLIMB`), con altímetro a la izquierda (`#sh-alt`). Bien alto la cámara sube y mira hacia abajo y la niebla se abre
+    hasta un 55 % (`sleighFog` en `main.js`; al bajarse vuelve a la densidad de antes, `sleighFogBase`). Dos botones a la
+    derecha (y teclas E y Q en la compu): **vuelta al mundo** (`ride.loop()`, modo `loop`: un rizo vertical de radio 9-14 m
+    en `LOOP_DUR` s; `rotation.x = -ángulo`, así queda patas para arriba arriba; la cámara se queda a un costado para ver
+    el círculo entero) y **pirueta** (`ride.roll(dir)`: tirabuzón de `ROLL_DUR` s encima del vuelo, `f.roll` de 0 a 1, con
+    caracolito alrededor de la línea de vuelo; si doblás, gira para ese lado). Tu personaje sigue al trineo con `seatQuat`
+    y tu mascota con `seat.quat` (en `spirits.js`, estado `ride`). `canTrick`/`tricking`/`tricks`; `sleighTrick` en `main.js`.
     Para probar: `?debug` y `__huellita.boardSleigh()`.
     **Lago de hielo para patinar** (`createIceLake` en `navidad.js`; `ICE_LAKE` en `world.js`, en (-35, 17), r 8, lejos
     del ahuehuete): hielo con grietas y burbujas (canvas), orilla nevada, juncos, postes con guirnaldas de luces y coronas,

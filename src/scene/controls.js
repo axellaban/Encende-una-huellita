@@ -340,7 +340,7 @@ export function createControls(camera, dom, colliders, { reduced = false } = {})
       if (keys.has('d') || keys.has('arrowright')) x += 1;
       if (keys.has('w') || keys.has('arrowup')) y -= 1;
       if (keys.has('s') || keys.has('arrowdown')) y += 1;
-      return { x: Math.max(-1, Math.min(1, x)), y: Math.max(-1, Math.min(1, y)), boost: keys.has('shift') || keys.has(' ') };
+      return { x: Math.max(-1, Math.min(1, x)), y: Math.max(-1, Math.min(1, y)), boost: keys.has('shift') || keys.has(' '), loop: keys.has('e'), roll: keys.has('q') };
     },
     // Planear: un salto y después cae despacio hacia adelante. Devuelve false si no se puede.
     glide() {

@@ -1609,6 +1609,8 @@ export function createSpirits(scene, { blocked, tier }) {
           animate(a, Math.min(a.d.animAcc, 0.15));
           a.d.animAcc = 0;
         } else a.pet.group.rotation.y = a.heading;
+        // En el trineo, gira con él (en la vuelta al mundo y la pirueta queda patas para arriba, bien sentadito).
+        if (a.state === 'ride' && a.d.seat?.quat) a.pet.group.quaternion.copy(a.d.seat.quat);
       }
       updateBall(dt);
       updateLeash();

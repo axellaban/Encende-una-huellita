@@ -85,7 +85,7 @@ ofrenda, encendé una vela, dejá flores y firmá su libro de visitas.
   cada día se arma entre todos un muñeco de nieve (cada visitante le suma hasta tres puñados) y hay una fogata con
   troncos para sentarse, mantas, tazas de chocolate humeante y carámbanos en el muro.
   Además, un **trineo volador** al que te subís (con tu mascota al lado, si la estás paseando) para volar para cualquier
-  lado y juntar estrellas en el cielo (y otro en el piso 99, para volar por un valle nevado infinito de montañas y
+  lado, subir bien alto, hacer la vuelta al mundo y piruetas, y juntar estrellas en el cielo (y otro en el piso 99, para volar por un valle nevado infinito de montañas y
   cascadas), un **lago de hielo para patinar** y un **pueblito** de casitas con ventanas encendidas alrededor del
   jardín y en las afueras, con humo en las chimeneas.
 - **Cielo mágico**: de noche, Vía Láctea, nebulosas, cometas con su cola y estrellas fugaces; arriba,
