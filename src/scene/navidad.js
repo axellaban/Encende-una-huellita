@@ -119,7 +119,10 @@ export function applyWinter(scene, world, nightPalette, tier) {
   world.ground.traverse((o) => {
     // El suelo llega hasta el horizonte (volando alto se veía el borde) y las colinas y el pueblito pintado que iban con
     // la cámara se esconden: ahora hay montañas, lomas y casas de verdad (mountains.js, village.js).
-    if (o.name === 'ground' && o.isMesh && !o.userData.wide) {
+    // Sólo el disco grande del suelo: el camino y la plazoleta también se llaman 'ground' (la plazoleta tiene el giro
+    // horneado en la geometría: cambiarle la geometría la paraba como una pared de 880 m que cruzaba el árbol).
+    const p = o.geometry?.parameters;
+    if (o.name === 'ground' && o.isMesh && !o.userData.wide && o.geometry?.type === 'CircleGeometry' && p?.radius >= 200) {
       o.userData.wide = true;
       const R = 880;
       o.geometry.dispose();
