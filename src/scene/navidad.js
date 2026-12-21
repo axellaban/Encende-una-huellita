@@ -10,7 +10,7 @@
 // cada pieza es un solo material, sin texturas.
 import * as THREE from 'three';
 import {
-  uTime, HALL_CENTER, ROOM_R, ROOM_WALL_H, ROOM_ARCS, CORRIDOR, corridorFrame, CORRIDOR_DEG, PLAZA, LAMP_SPOTS,
+  uTime, HALL_CENTER, HALL_RADIUS, ROOM_R, ROOM_WALL_H, ROOM_ARCS, CORRIDOR, corridorFrame, CORRIDOR_DEG, PLAZA, LAMP_SPOTS,
   PATH_HALF, PATH_START, BRIDGE, WIND_DIR, ELEVATOR_POSITIONS, LIFT_DEGS, LIFT_WIDTH, groundY, onPath, inFeature, inWater, insideHall, nearCreek, MEADOW, MEADOW_R, ICE_LAKE,
 } from './world.js';
 import { glowTexture } from './textures.js';
@@ -19,6 +19,7 @@ import { createSleighRide } from './sleighride.js';
 import { createVillage } from './village.js';
 import { valleyItemsNear, valleyClearance, valleyNearest } from './valley.js';
 import { createMountains, setTerrainOn, terrainHeight } from './mountains.js';
+import { createPenguins } from './penguins.js';
 
 const KEY = 'huellita.navidad';
 
@@ -1802,6 +1803,8 @@ export function createNavidad(scene, { kit, tier, colliders, ground, pixelRatio 
   const reindeer = [];
   let ride = null;
   let rideUp = null; // el trineo del piso 99
+  let penguins = null; // la colonia de pingüinos del piso 99
+  const upSnow = []; // los muñecos de nieve del piso 99 (choques que se prenden sólo ahí)
   if (kit?.reindeer_body && kit.reindeer_head) {
     const bodyMat = kitMaterial(tier, { roughness: 0.95, emissive: '#1c1008' });
     const headMat = kitMaterial(tier, { roughness: 0.85, emissive: '#1c1008' });
@@ -1902,6 +1905,36 @@ export function createNavidad(scene, { kit, tier, colliders, ground, pixelRatio 
       });
       rideUp.root = upRoot;
       rideUp.setActive(false);
+      // Muñecos de nieve en la terraza: una familia (grande, mediano y chiquito) a la derecha de la entrada, uno que
+      // mira a los pingüinos, uno junto al trineo y otros desparramados. Todos miran hacia la entrada del salón.
+      if (kit.snowman) {
+        const spots = [[11, 24, 1.25], [12.6, 25.4, 1], [13.7, 24.2, 0.68], [-6.5, 30, 1.05], [17.5, 13.5, 0.9],
+          [-27, 13, 1.1], [3, 41, 1.15], [24, 31, 0.85], [-19, 41, 0.75]];
+        const used = tier.grass < 10000 ? spots.slice(0, 6) : spots;
+        const men = new THREE.InstancedMesh(kit.snowman, kitMaterial(tier, { roughness: 0.9 }), used.length);
+        const M = new THREE.Matrix4();
+        const Q = new THREE.Quaternion();
+        used.forEach(([x, z, s], i) => {
+          Q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.atan2(-x, 2 - z) + Math.sin(i * 7.1) * 0.35);
+          M.compose(new THREE.Vector3(x, groundY(x, z, true), z), Q, new THREE.Vector3(s, s, s));
+          men.setMatrixAt(i, M);
+          const c = { x, z, r: 0, r0: 0.62 * s };
+          upSnow.push(c);
+          colliders.circles.push(c);
+        });
+        men.name = 'muñecos-piso-99';
+        men.userData.noSnow = true;
+        upRoot.add(men);
+      }
+      // La colonia de pingüinos: a la izquierda de la entrada, entre el salón y el borde de la terraza.
+      penguins = createPenguins(upRoot, {
+        tier, colliders, reduced,
+        area: { x: -15, z: 29, r: 12.5 },
+        ground: (x, z) => groundY(x, z, true),
+        avoid: (x, z) => Math.hypot(x - HALL_CENTER.x, z - HALL_CENTER.z) < HALL_RADIUS + 1.5
+          || Math.hypot(x - UX, z - UZ) < 6
+          || upSnow.some((c) => Math.hypot(x - c.x, z - c.z) < c.r0 + 0.6),
+      });
       const fwd = new THREE.Vector3(Math.sin(h), 0, Math.cos(h));
       const side = new THREE.Vector3(fwd.z, 0, -fwd.x);
       place(sx - side.x * 2.4 - fwd.x * 0.8, sz - side.z * 2.4 - fwd.z * 0.8, h + 2.4, true);
@@ -2289,7 +2322,12 @@ export function createNavidad(scene, { kit, tier, colliders, ground, pixelRatio 
       if (!rideUp) return;
       rideUp.root.visible = !!v;
       rideUp.setActive(!!v);
+      penguins?.setActive(!!v);
+      for (const c of upSnow) c.r = v ? c.r0 : 0;
     },
+    penguins,
+    // Lo que se puede tocar en el piso 99: el trineo y los pingüinos.
+    get upPickables() { return rideUp ? [...rideUp.pickables, ...(penguins ? penguins.pickables : [])] : []; },
     // Tocar un reno: sacude la cabeza (y suena el cascabel, desde main.js).
     poke(obj) {
       const d = obj?.userData?.reindeer;
@@ -2312,6 +2350,7 @@ export function createNavidad(scene, { kit, tier, colliders, ground, pixelRatio 
       village?.update(player ? player.x : camPos.x, player ? player.z : camPos.z, up);
       updateReindeer(dt, t, player);
       snowman.update(dt, t);
+      if (up && penguins?.active) penguins.update(dt, t, player);
       fire?.update(dt, t);
       lastCam.copy(camPos);
       if (camDir) lastDir.copy(camDir);

@@ -442,6 +442,34 @@ export function petVoice(kind = 'perro') {
   }
 }
 
+// Un pingüino que te saluda: dos o tres graznidos cortos y nasales (un pichón, más agudo y finito).
+export function penguinChirp(chick = false) {
+  if (!ctx || !soundsOn) return;
+  const t = ctx.currentTime;
+  const n = chick ? 3 : 2 + Math.round(Math.random());
+  const base = (chick ? 820 : 430) * (0.92 + Math.random() * 0.16);
+  for (let k = 0; k < n; k++) {
+    const dt = k * (chick ? 0.11 : 0.17);
+    const len = chick ? 0.08 : 0.14;
+    const o = ctx.createOscillator();
+    o.type = 'sawtooth';
+    o.frequency.setValueAtTime(base * (k === n - 1 ? 1.18 : 1), t + dt);
+    o.frequency.exponentialRampToValueAtTime(base * (k === n - 1 ? 1.5 : 0.82), t + dt + len);
+    // Nasal: un filtro angosto que resuena arriba de la fundamental.
+    const f = ctx.createBiquadFilter();
+    f.type = 'bandpass';
+    f.frequency.value = base * 2.6;
+    f.Q.value = 3.5;
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t + dt);
+    g.gain.exponentialRampToValueAtTime(chick ? 0.05 : 0.07, t + dt + 0.012);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dt + len);
+    o.connect(f).connect(g).connect(sfx);
+    o.start(t + dt);
+    o.stop(t + dt + len + 0.02);
+  }
+}
+
 // Vidrio (el frasco de gracias).
 export function clink() {
   if (!ctx || !soundsOn) return;

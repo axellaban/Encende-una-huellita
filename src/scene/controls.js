@@ -120,6 +120,9 @@ export function createControls(camera, dom, colliders, { reduced = false } = {})
   const stop = (x, z) => blocked(x, z);
   function tryMove(dx, dz) {
     const p = player.pos;
+    // Si ya quedaste adentro de algo (te bajaron encima de un reno, de un árbol...), se puede salir caminando:
+    // si no, cualquier paso seguía adentro y el personaje quedaba trabado.
+    if (stop(p.x, p.z)) { p.x += dx; p.z += dz; return true; }
     if (!stop(p.x + dx, p.z + dz)) { p.x += dx; p.z += dz; return true; }
     if (!stop(p.x + dx, p.z)) { p.x += dx; return true; }
     if (!stop(p.x, p.z + dz)) { p.z += dz; return true; }
@@ -396,6 +399,20 @@ export function createControls(camera, dom, colliders, { reduced = false } = {})
       camera.position.copy(p);
       lookAt.copy(target);
       camera.lookAt(lookAt);
+    },
+    // El lugar libre más cercano a `p` (en anillos de hasta `maxR` m); si no hay, `p` mismo.
+    freeSpot(p, maxR = 6) {
+      if (!stop(p.x, p.z)) return p.clone();
+      for (let r = 0.5; r <= maxR; r += 0.5) {
+        const n = Math.max(8, Math.round(r * 8));
+        for (let i = 0; i < n; i++) {
+          const a = (i / n) * Math.PI * 2;
+          const x = p.x + Math.sin(a) * r;
+          const z = p.z + Math.cos(a) * r;
+          if (!stop(x, z)) return new THREE.Vector3(x, p.y, z);
+        }
+      }
+      return p.clone();
     },
     placePlayer(p, facing = null) {
       player.pos.set(p.x, groundY(p.x, p.z, colliders.up), p.z);

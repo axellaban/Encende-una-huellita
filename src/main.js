@@ -101,7 +101,7 @@ import { GUIDE_STEPS, ART, renderGuide } from './guide.js';
   void PICADO_COLORS;
 }
 import { portraitCanvas } from './scene/textures.js';
-import { setMusic, setSounds, isMusicOn, isSoundsOn, sparkle, tick, pauseAll, ding, setRiver, setMood, step, boop, clink, liftDoors, liftHum, petVoice, jingle, setWinter, setFire, skate } from './audio.js';
+import { setMusic, setSounds, isMusicOn, isSoundsOn, sparkle, tick, pauseAll, ding, setRiver, setMood, step, boop, clink, liftDoors, liftHum, petVoice, jingle, setWinter, setFire, skate, penguinChirp } from './audio.js';
 import { TIERS, isMobile, pickTier, savedQuality, saveQuality, stepDownForSession, bootOk, bootAlive, createQualityMonitor, createAdaptiveResolution, reducedMotion } from './quality.js';
 import { FEATURED } from '../server/seed.js';
 
@@ -676,10 +676,12 @@ async function buildScene() {
     if (document.body.classList.contains('intro')) return skipIntro();
     if (sleighing) return;
     if (!sheetEl.hidden) { closeSheet(); return; }
-    const hit = cast(e, [...hall.pickables(), ...hall.blockers, ...(world.colliders.up ? (currentFloor() === FLOORS - 1 && xmas?.rideUp ? xmas.rideUp.pickables : []) : [...cozy.pickables, ...(xmas?.pickables ?? [])]), ...spirits.pickables, ...elevator.hits, ...(tome3d?.visible ? [tome3d.hit] : []), ...world.walkable]);
+    const hit = cast(e, [...hall.pickables(), ...hall.blockers, ...(world.colliders.up ? (currentFloor() === FLOORS - 1 && xmas?.rideUp ? xmas.upPickables : []) : [...cozy.pickables, ...(xmas?.pickables ?? [])]), ...spirits.pickables, ...elevator.hits, ...(tome3d?.visible ? [tome3d.hit] : []), ...world.walkable]);
     if (!hit) return;
     // Un reno: sacude la cabeza y suena su cascabel.
     if (hit.object.userData.kind === 'reindeer') { xmas.poke(hit.object); jingle(); haptic(8); return; }
+    // Un pingüino del piso 99: se da vuelta, aletea, salta y te habla.
+    if (hit.object.userData.kind === 'penguin') { const b = xmas.penguins?.poke(hit.instanceId); penguinChirp(b?.chick); haptic(8); return; }
     // El trineo de los renos: si estás al lado, te subís; si no, caminás hasta él.
     if (hit.object.userData.kind === 'sleigh' && activeRide()) {
       const ride = activeRide();
@@ -726,7 +728,7 @@ async function buildScene() {
     hideHint();
   });
   controls.onHover((e) => {
-    const hit = cast(e, [...hall.pickables(), ...hall.blockers, ...(world.colliders.up ? (currentFloor() === FLOORS - 1 && xmas?.rideUp ? xmas.rideUp.pickables : []) : [...cozy.pickables, ...(xmas?.pickables ?? [])]), ...spirits.pickables, ...elevator.hits, ...(tome3d?.visible ? [tome3d.hit] : [])]);
+    const hit = cast(e, [...hall.pickables(), ...hall.blockers, ...(world.colliders.up ? (currentFloor() === FLOORS - 1 && xmas?.rideUp ? xmas.upPickables : []) : [...cozy.pickables, ...(xmas?.pickables ?? [])]), ...spirits.pickables, ...elevator.hits, ...(tome3d?.visible ? [tome3d.hit] : [])]);
     const key = hit && hit.distance < 16 ? slotKeyFromHit(hit.object) : null;
     hall.setHover(key);
     canvas.style.cursor = hit && hit.distance < 16 && (key !== null || (hit.object.userData.kind && hit.object.userData.kind !== 'wall')) ? 'pointer' : '';
@@ -3264,6 +3266,10 @@ function computeAction() {
     const pet = walking && spirits?.companion ? walking.name : null;
     return { kind: 'sleigh', ic: '🛷', lbl: pet ? `Subir al trineo con ${pet}` : 'Subir al trineo', key: `sleigh:${pet || ''}`, run: boardSleigh };
   }
+  if (xmas?.penguins?.active && currentFloor() === FLOORS - 1) {
+    const pg = xmas.penguins.nearest(P.pos, 2.6);
+    if (pg) return { kind: 'penguin', ic: '🐧', lbl: pg.chick ? 'Saludar al pichón' : 'Saludar al pingüino', key: `penguin:${pg.chick ? 1 : 0}`, run: () => { xmas.penguins.poke(pg.i); penguinChirp(pg.chick); me.wave?.(); haptic(8); } };
+  }
   if (xmas?.snowman && currentFloor() === 0 && P.pos.distanceTo(xmas.snowman.pos) < 2.8) return { kind: 'snow', ic: '⛄', lbl: 'Sumar nieve', key: 'snow', run: addSnow };
   if (currentFloor() === 0 && P.pos.distanceTo(_v.set(JAR_POS.x, 0, JAR_POS.z)) < 3.2) return { kind: 'jar', ic: '🫙', lbl: 'Frasco', key: 'jar', run: () => { clink(); openJar(); } };
   const c = spirits?.companion;
@@ -4377,11 +4383,13 @@ function leaveSleigh() {
   const ride = sleighRide;
   ride.resetCamera(camera);
   const P = controls.player;
-  const out = ride.seatWorld(new THREE.Vector3(), 3.2);
+  // Al costado del trineo, en un lugar libre (con 4 renos o cerca de un árbol el costado podía caer adentro de algo)
+  // y mirando para afuera: si mirabas al trineo, lo primero que hacías al caminar era chocarlo.
+  const out = controls.freeSpot(ride.seatWorld(new THREE.Vector3(), 3.2));
   controls.held = false;
   me.sitting = false;
   me.group.quaternion.identity();
-  controls.placePlayer(out, ride.home);
+  controls.placePlayer(out, out.clone().multiplyScalar(2).sub(ride.home));
   spirits?.unseat(out.clone().add(new THREE.Vector3(Math.sin(P.heading + 1.6), 0, Math.cos(P.heading + 1.6))));
   controls.follow({ duration: 1.2 });
   sleighing = false;

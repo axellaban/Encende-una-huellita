@@ -275,6 +275,17 @@ Node 22. Sin dependencias de servidor (sólo `three` y `vite`).
     muestra y prende sus choques sólo en el último piso (lo llama `goFloor`). En `main.js`, `activeRide()` elige el trineo
     del piso donde estás y `sleighRide` es en el que vas. Sus estrellas van entre los pilares del valle y arriba de sus
     árboles; `extraFloor` (`valleyClearance`) y `avoid` (`valleyNearest`) de `valley.js` no lo dejan atravesar un pilar.
+    **Pingüinos y muñecos de nieve del piso 99** (`src/scene/penguins.js`, `createPenguins`, lo arma `navidad.js` en
+    `upRoot`): una colonia (9 adultos y 5 pichones; 6 y 3 en Ahorro/Media) a la izquierda de la entrada del salón, en
+    (-15, 29) r 12,5. Geometría propia (cuerpo con cabeza, pico, ojos y patas con color por vértice + dos aletas) en tres
+    `InstancedMesh`: tres dibujos para todos; los pichones son el mismo cuerpo chico teñido de gris (`instanceColor`).
+    Estados: `idle`, `walk` (bamboleo), `dive`/`slide`/`stand` (se tiran de panza y se deslizan), `curious` (si te
+    acercás, te miran y ladean la cabeza), `greet` (al tocarlos o con el botón "🐧 Saludar": aletean y saltan,
+    `penguinChirp` en `audio.js`). Los pichones siguen a su papá. Choques que se mueven con ellos (`r` 0 fuera del piso 99:
+    `setActive`). Como se mueven, la esfera para tocarlos se fija a mano (`boundingSphere`). Nueve muñecos de nieve
+    (`kit.snowman` instanciado; seis en Ahorro/Media), entre ellos una familia a la derecha de la entrada; choques en `upSnow`.
+    **Al bajarse del trineo** (`leaveSleigh`): `controls.freeSpot` busca un lugar libre al costado y te deja mirando para
+    afuera; y si alguna vez quedás adentro de un choque, `tryMove` te deja salir caminando (antes quedabas trabado).
     **El valle del cielo es infinito y sembrado** (`valley.js`): el mundo se divide en celdas de `CELL` (92 m) y
     `cellItem(ix, iz)` decide con un hash qué hay en cada una (siempre lo mismo): un **pico** nevado (cono con crestas,
     50-98 m, nunca a menos de 150 m del salón), una **meseta** (con lago que se congela en Navidad, pinos nevados, a veces

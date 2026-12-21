@@ -46,6 +46,9 @@ Del 1/12 al 6/1, en todos los niveles (celular incluido), se apaga en Opciones. 
       jardín y el pueblito (la niebla se abre). Botones "🔄 Vuelta al mundo" (un rizo entero) y "🌀 Pirueta" (un
       tirabuzón), teclas E y Q en la compu; tu mascota da la vuelta con vos. El recorrido las prueba.
 - [x] Turbo en el celular (21/12): botón 💨 que se mantiene apretado mientras manejás con el otro dedo.
+- [x] Pingüinos y muñecos de nieve en el piso 99 (21/12): una colonia con pichones que pasea, se desliza de panza y te
+      saluda; nueve muñecos (una familia). Arreglado: al bajarse del trineo el personaje podía quedar trabado, y la
+      plazoleta (con la nieve hasta el horizonte) se paraba como una pared gigante que cruzaba el árbol.
 - [x] Montañas alcanzables (21/12): antes la cordillera iba con la cámara y nunca se llegaba. Ahora hay macizos y lomas
       sembrados en el mundo (`mountains.js`): te acercás, crecen, el trineo sube por la ladera y pasa por arriba de la
       cumbre; caminando, te frena el pie de la montaña. Las casas y los árboles les dejan lugar.

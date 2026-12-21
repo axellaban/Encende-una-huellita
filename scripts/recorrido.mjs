@@ -389,6 +389,16 @@ async function full(b, tag, dev) {
       await p.evaluate(() => document.querySelector('#sh-home')?.click());
       const landed = await p.waitForFunction(() => !window.__huellita.sleighing, null, { timeout: 150000 * SLOW }).then(() => true, () => false);
       check(tag, 'Navidad: volver con el trineo y bajarse', landed, await p.evaluate(() => window.__huellita.xmas.ride.mode));
+      if (landed) {
+        // Al bajarse se tiene que poder caminar (antes podía quedar mirando al trineo o adentro de un reno, trabado).
+        await wait(p, 1800);
+        const pos0 = await p.evaluate(() => { const q = window.__huellita.controls.player.pos; return [q.x, q.z]; });
+        await p.keyboard.down('w');
+        await wait(p, 2200);
+        await p.keyboard.up('w');
+        const walked = await p.evaluate(([x, z]) => { const q = window.__huellita.controls.player.pos; return Math.hypot(q.x - x, q.z - z); }, pos0);
+        check(tag, 'Navidad: caminar después de bajarse del trineo', walked > 0.6, `${walked.toFixed(2)} m`);
+      }
     }
   }
 
@@ -467,6 +477,16 @@ async function full(b, tag, dev) {
       H.controls.placePlayer(new H.THREE.Vector3(s.x, 0, s.z), new H.THREE.Vector3(r.rig.position.x, 0, r.rig.position.z)); H.controls.snapFollow(); });
     const upAct = await p.waitForFunction(() => document.querySelector('#act-btn')?.dataset.kind === 'sleigh', null, { timeout: 15000 * SLOW }).then(() => true, () => false);
     check(tag, 'Navidad: el trineo del piso 99 se ofrece', upAct && await p.evaluate(() => window.__huellita.xmas.rideUp.root.visible));
+    // Los pingüinos del piso 99: pasean, y al acercarte el botón ofrece saludarlos (y el saludo los hace aletear).
+    const pg0 = await p.evaluate(() => { const H = window.__huellita; const ps = H.xmas.penguins; if (!ps) return null;
+      const b = ps.birds[0]; const pos = [b.x, b.z]; H.controls.placePlayer(new H.THREE.Vector3(b.x + 1.6, 0, b.z + 1.2), new H.THREE.Vector3(b.x, 0, b.z)); H.controls.snapFollow(); return pos; });
+    if (pg0) {
+      const pgAct = await p.waitForFunction(() => document.querySelector('#act-btn')?.dataset.kind === 'penguin', null, { timeout: 15000 * SLOW }).then(() => true, () => false);
+      if (pgAct) await p.evaluate(() => document.querySelector('#act-btn').click());
+      await wait(p, 600);
+      const pg = await p.evaluate(() => { const ps = window.__huellita.xmas.penguins; return { active: ps.active, n: ps.birds.length, greet: ps.states().includes('greet') }; });
+      check(tag, 'Navidad: pingüinos del piso 99 (saludar)', pgAct && pg.active && pg.n >= 9 && pg.greet, JSON.stringify(pg));
+    }
   }
   await p.evaluate(() => window.__huellita.goFloor(0));
   await wait(p, 2500);
