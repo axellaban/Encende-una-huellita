@@ -13,6 +13,9 @@ let riverK = 0;
 let fireGain = null; // el fuego de la fogata
 let fireK = 0;
 let crackleTimer;
+let windGain = null; // el viento del vuelo en trineo
+let windBp = null;
+let windK = 0;
 let musicOn = false;
 let soundsOn = true;
 
@@ -120,6 +123,20 @@ function init() {
   roar.loop = true;
   roar.playbackRate.value = 0.41;
   roar.connect(flp).connect(fireGain).connect(nature);
+
+  // El viento del vuelo en trineo: ruido por un pasabanda que sube de tono con la velocidad (va por los efectos).
+  windBp = ctx.createBiquadFilter();
+  windBp.type = 'bandpass';
+  windBp.frequency.value = 500;
+  windBp.Q.value = 0.7;
+  windGain = ctx.createGain();
+  windGain.gain.value = 0;
+  const wind = ctx.createBufferSource();
+  wind.buffer = buf;
+  wind.loop = true;
+  wind.playbackRate.value = 0.7;
+  wind.connect(windBp).connect(windGain).connect(sfx);
+  wind.start();
   roar.start();
   scheduleCrackle();
 
@@ -559,6 +576,65 @@ export function setFire(k) {
   fireK = k;
   if (!ctx || !fireGain) return;
   fireGain.gain.setTargetAtTime(0.3 * k, ctx.currentTime, 0.5);
+}
+
+// El filo del patín sobre el hielo: un "shhh" agudo que se apaga (más largo y fuerte cuanto más rápido).
+let skateBuf = null;
+export function skate(k = 1) {
+  if (!ctx || !soundsOn || nature.gain.value < 0.01) return;
+  if (!skateBuf) {
+    skateBuf = ctx.createBuffer(1, Math.floor(ctx.sampleRate * 0.6), ctx.sampleRate);
+    const d = skateBuf.getChannelData(0);
+    for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+  }
+  const t = ctx.currentTime;
+  const len = 0.22 + 0.25 * Math.min(1, k);
+  const src = ctx.createBufferSource();
+  src.buffer = skateBuf;
+  src.playbackRate.value = 0.8 + Math.random() * 0.3;
+  const hp = ctx.createBiquadFilter();
+  hp.type = 'bandpass';
+  hp.frequency.setValueAtTime(5200 + Math.random() * 900, t);
+  hp.frequency.exponentialRampToValueAtTime(3200, t + len);
+  hp.Q.value = 1.1;
+  const g = ctx.createGain();
+  g.gain.setValueAtTime(0.0001, t);
+  g.gain.exponentialRampToValueAtTime(0.05 * (0.5 + 0.5 * Math.min(1, k)), t + 0.03);
+  g.gain.exponentialRampToValueAtTime(0.0001, t + len);
+  src.connect(hp).connect(g).connect(sfx);
+  src.start(t);
+  src.stop(t + len + 0.05);
+}
+
+// Viento del trineo: 0 = quieto, 1 = a toda velocidad.
+export function setFlightWind(k) {
+  windK = k;
+  if (!ctx || !windGain) return;
+  windGain.gain.setTargetAtTime(soundsOn ? 0.16 * k : 0, ctx.currentTime, 0.35);
+  windBp.frequency.setTargetAtTime(380 + 900 * k, ctx.currentTime, 0.4);
+}
+
+// Una estrella del vuelo: campanitas que suben (cada estrella, un escalón más arriba en la escala pentatónica).
+const PENTA = [0, 2, 4, 7, 9];
+export function starChime(n = 0, big = false) {
+  if (!ctx || !soundsOn) return;
+  const base = PENTA[n % 5] + 12 * Math.floor(n / 5) + 12;
+  const notes = big ? [0, 4, 7, 12, 16, 19, 24] : [0, 7, 12];
+  notes.forEach((d, i) => {
+    const t = ctx.currentTime + i * (big ? 0.09 : 0.06);
+    for (const [k, v] of [[1, 0.06], [2.01, 0.018], [3.02, 0.008]]) {
+      const o = ctx.createOscillator();
+      o.type = 'sine';
+      o.frequency.value = semis(base + d) * k;
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.exponentialRampToValueAtTime(v, t + 0.008);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + (big ? 2.2 : 1.3));
+      o.connect(g).connect(sfx);
+      o.start(t);
+      o.stop(t + 2.3);
+    }
+  });
 }
 
 // 0 = lejos del río, 1 = en la orilla o sobre el puente.

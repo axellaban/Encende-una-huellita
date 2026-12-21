@@ -80,6 +80,11 @@ export function createControls(camera, dom, colliders, { reduced = false } = {})
   let stickZone = null;
   // Mientras una escena mueve al personaje (entrar y salir del ascensor), ni la palanca ni el suelo lo tocan.
   let held = false;
+  // Patinar (Navidad): `iceAt(x, z)` dice dónde hay hielo; ahí el personaje se desliza con inercia.
+  let iceAt = null;
+  let skating = false;
+  let spinT = 0;
+  const iceV = new THREE.Vector2();
   // Planeando (pisos del cielo): salto, y después cae despacio hacia adelante con los brazos abiertos.
   let air = null;
   const landFns = [];
@@ -315,6 +320,21 @@ export function createControls(camera, dom, colliders, { reduced = false } = {})
     set stickZone(fn) { stickZone = fn; },
     get sticking() { return !!stick?.moved; },
     get held() { return held; },
+    set iceAt(fn) { iceAt = fn; },
+    get skating() { return skating; },
+    // Una piruetita sobre el hielo (dos vueltas en un segundo).
+    spin() { if (!skating || spinT > 0) return false; spinT = 0.9; return true; },
+    get spinning() { return spinT > 0; },
+    // Palanca + teclado juntos (para manejar el trineo): x a la derecha, y hacia abajo (como la palanca), boost con Shift/Espacio.
+    input() {
+      let x = joy.x;
+      let y = joy.y;
+      if (keys.has('a') || keys.has('arrowleft')) x -= 1;
+      if (keys.has('d') || keys.has('arrowright')) x += 1;
+      if (keys.has('w') || keys.has('arrowup')) y -= 1;
+      if (keys.has('s') || keys.has('arrowdown')) y += 1;
+      return { x: Math.max(-1, Math.min(1, x)), y: Math.max(-1, Math.min(1, y)), boost: keys.has('shift') || keys.has(' ') };
+    },
     // Planear: un salto y después cae despacio hacia adelante. Devuelve false si no se puede.
     glide() {
       if (air || held || fly) return false;
@@ -464,27 +484,65 @@ export function createControls(camera, dom, colliders, { reduced = false } = {})
           dirZ = dz / d;
         }
       }
-      const acc = want > player.speed ? 9 : 12;
-      player.speed += THREE.MathUtils.clamp(want - player.speed, -acc * dt, acc * dt);
-      let turned = 0;
-      if (want > 0) {
-        const target = Math.atan2(dirX, dirZ);
-        const dh = Math.atan2(Math.sin(target - player.heading), Math.cos(target - player.heading));
-        turned = THREE.MathUtils.clamp(dh, -11 * dt, 11 * dt);
-        player.heading += turned;
+      const icy = !!(iceAt && iceAt(player.pos.x, player.pos.z));
+      if (icy !== skating) {
+        skating = icy;
+        // Al pisar el hielo se conserva el impulso con que venías.
+        if (icy) { iceV.x = Math.sin(player.heading) * player.speed; iceV.y = Math.cos(player.heading) * player.speed; }
       }
-      player.turn = THREE.MathUtils.lerp(player.turn, turned / Math.max(dt, 1e-3), Math.min(1, dt * 8));
-      let moving = false;
-      if (player.speed > 0.02) {
-        const st = player.speed * dt;
-        // Se mueve hacia donde quiere ir (no hacia donde mira) para que sea responsivo.
-        const hx = want > 0 ? dirX : Math.sin(player.heading);
-        const hz = want > 0 ? dirZ : Math.cos(player.heading);
-        moving = tryMove(hx * st, hz * st);
-        if (!moving && walkTarget) { walkTarget = null; marker.visible = false; }
-        if (!moving) player.speed *= 0.5;
+      if (icy) {
+        // Patinando: la palanca empuja (no mueve directo), el hielo apenas frena y se sigue deslizando.
+        if (want > 0) {
+          const push = 6 * Math.min(1, want / 3);
+          iceV.x += dirX * push * dt;
+          iceV.y += dirZ * push * dt;
+        }
+        iceV.multiplyScalar(Math.max(0, 1 - (want > 0 ? 0.45 : 0.28) * dt));
+        const sp = iceV.length();
+        if (sp > 7.5) iceV.multiplyScalar(7.5 / sp);
+        let turned = 0;
+        let face = want > 0 ? Math.atan2(dirX, dirZ) : sp > 0.4 ? Math.atan2(iceV.x, iceV.y) : player.heading;
+        if (spinT > 0) {
+          spinT -= dt;
+          turned = 14 * dt;
+          player.heading += turned;
+        } else {
+          const dh = Math.atan2(Math.sin(face - player.heading), Math.cos(face - player.heading));
+          turned = THREE.MathUtils.clamp(dh, -5 * dt, 5 * dt);
+          player.heading += turned;
+        }
+        player.turn = THREE.MathUtils.lerp(player.turn, turned / Math.max(dt, 1e-3), Math.min(1, dt * 8));
+        let moving = false;
+        if (sp > 0.02) {
+          moving = tryMove(iceV.x * dt, iceV.y * dt);
+          if (!moving) iceV.multiplyScalar(-0.35); // rebota contra el borde
+        }
+        player.speed = iceV.length();
+        player.moving = moving && player.speed > 0.15;
+        walkTarget = walkTarget && want > 0 ? walkTarget : null;
+      } else {
+        const acc = want > player.speed ? 9 : 12;
+        player.speed += THREE.MathUtils.clamp(want - player.speed, -acc * dt, acc * dt);
+        let turned = 0;
+        if (want > 0) {
+          const target = Math.atan2(dirX, dirZ);
+          const dh = Math.atan2(Math.sin(target - player.heading), Math.cos(target - player.heading));
+          turned = THREE.MathUtils.clamp(dh, -11 * dt, 11 * dt);
+          player.heading += turned;
+        }
+        player.turn = THREE.MathUtils.lerp(player.turn, turned / Math.max(dt, 1e-3), Math.min(1, dt * 8));
+        let moving = false;
+        if (player.speed > 0.02) {
+          const st = player.speed * dt;
+          // Se mueve hacia donde quiere ir (no hacia donde mira) para que sea responsivo.
+          const hx = want > 0 ? dirX : Math.sin(player.heading);
+          const hz = want > 0 ? dirZ : Math.cos(player.heading);
+          moving = tryMove(hx * st, hz * st);
+          if (!moving && walkTarget) { walkTarget = null; marker.visible = false; }
+          if (!moving) player.speed *= 0.5;
+        }
+        player.moving = moving && player.speed > 0.15;
       }
-      player.moving = moving && player.speed > 0.15;
       // Sube y baja por el arco del puente y el piso de madera del salón.
       const gy = groundY(player.pos.x, player.pos.z, colliders.up);
       player.pos.y += (gy - player.pos.y) * Math.min(1, dt * 12);

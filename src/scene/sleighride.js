@@ -1,0 +1,504 @@
+// El trineo de los renos (Navidad): estacionado en el jardín, listo para salir. Te subís (con tu mascota, si la
+// estás paseando: se sienta a tu lado), los renos arrancan al galope, el trineo despega y volás por encima del
+// jardín manejando con la palanca: a los costados dobla, arriba sube, abajo baja. Por el cielo hay estrellas
+// doradas para juntar pasando por adentro de cada aro; al terminar (o cuando quieras) vuelve solo y aterriza
+// donde estaba. Usa las piezas horneadas de Navidad con los mismos materiales que el resto (no compila nada nuevo
+// al despegar: los aros y la estela quedan "visibles" muy abajo del mundo mientras no se usan).
+import * as THREE from 'three';
+import { uTime, groundY, HALL_CENTER, PLAZA, MEADOW, CREEK_Z } from './world.js';
+import { jingle, starChime, setFlightWind } from '../audio.js';
+
+const S = 1.25; // tamaño del trineo (entran dos)
+const SEAT_Y = 0.69 * S; // arriba del almohadón
+const SEAT_Z = -0.44 * S;
+const BASE_SPEED = 13;
+const MIN_ALT = 8; // sobre el suelo
+const MAX_ALT = 70;
+const ROAM = 125; // más allá de esto, el trineo dobla solo hacia el jardín
+
+const smooth = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
+
+// Dónde están las estrellas: una vuelta por arriba de todo lo lindo del jardín.
+function starSpots() {
+  const H = HALL_CENTER;
+  return [
+    [PLAZA.x + 7, 17, PLAZA.z - 2],
+    [4, 13, 33],
+    [24, 10, CREEK_Z + 1],
+    [44, 17, 22],
+    [MEADOW.x, 12, MEADOW.z - 2],
+    [38, 22, -8],
+    [18, 20, H.z - 2],
+    [H.x, 24, H.z],
+    [-18, 19, H.z - 8],
+    [-44, 27, -12],
+    [-56, 36, -40],
+    [-40, 15, 18],
+  ].map(([x, y, z]) => new THREE.Vector3(x, y, z));
+}
+
+function starShape(r0, r1) {
+  const s = new THREE.Shape();
+  for (let i = 0; i <= 10; i++) {
+    const a = (i / 10) * Math.PI * 2 + Math.PI / 2;
+    const r = i % 2 ? r1 : r0;
+    const x = Math.cos(a) * r;
+    const y = Math.sin(a) * r;
+    if (i === 0) s.moveTo(x, y); else s.lineTo(x, y);
+  }
+  return s;
+}
+
+export function createSleighRide({ root, scene, kit, tier, glowTex, mats, pivot, hips, x, z, heading, colliders, reduced }) {
+  const rig = new THREE.Group();
+  rig.name = 'trineo-de-los-renos';
+  rig.rotation.order = 'YXZ';
+  rig.userData.noSnow = true;
+  const home = new THREE.Vector3(x, groundY(x, z, false), z);
+  rig.position.copy(home);
+  rig.rotation.y = heading;
+  const pickables = [];
+
+  const sleigh = new THREE.Group();
+  sleigh.scale.setScalar(S);
+  const box = new THREE.Mesh(kit.sleigh, mats.sleigh);
+  sleigh.add(box);
+  if (kit.sleigh_runner) sleigh.add(new THREE.Mesh(kit.sleigh_runner, mats.runner));
+  rig.add(sleigh);
+  box.userData.kind = 'sleigh';
+  pickables.push(box);
+
+  // Un farolito colgado adelante, a cada lado.
+  const lamps = [];
+  for (const sx of [-1, 1]) {
+    const l = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, color: new THREE.Color(2.4, 1.6, 0.7), blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, opacity: 0.85 }));
+    l.position.set(sx * 0.62 * S, 0.95 * S, 0.98 * S);
+    l.scale.setScalar(0.7);
+    rig.add(l);
+    lamps.push(l);
+  }
+
+  // La tropilla: dos renos (cuatro en Alta/Ultra) enganchados adelante, con patas que galopan.
+  const pairs = tier.grass >= 18000 ? 2 : 1;
+  const team = [];
+  const reins = [];
+  for (let p = 0; p < pairs; p++) {
+    for (const side of [-1, 1]) {
+      const r = new THREE.Group();
+      r.position.set(side * 0.55, 0, 3.0 + p * 2.05);
+      const trunk = new THREE.Mesh(kit.reindeer_trunk, mats.body);
+      r.add(trunk);
+      const legs = [['b', -1, 0], ['f', -1, 0.12], ['b', 1, 0.06], ['f', 1, 0.18]].map(([k, s, off]) => {
+        const hip = new THREE.Group();
+        const h = hips[k];
+        hip.position.set(s * h[0], h[1], h[2]);
+        hip.add(new THREE.Mesh(k === 'f' ? kit.reindeer_leg_f : kit.reindeer_leg_b, mats.body));
+        r.add(hip);
+        return { hip, off, front: k === 'f' };
+      });
+      const neck = new THREE.Group();
+      neck.position.copy(pivot);
+      const head = new THREE.Mesh(kit.reindeer_head, mats.head);
+      head.position.copy(pivot).negate();
+      neck.add(head);
+      r.add(neck);
+      rig.add(r);
+      trunk.userData.kind = 'sleigh';
+      head.userData.kind = 'sleigh';
+      pickables.push(trunk, head);
+      team.push({ r, legs, neck, ph: Math.random() * 6, look: Math.random() * 10 });
+      reins.push(side * 0.3 * S, 0.72 * S, 1.05 * S, r.position.x, 1.22, r.position.z + 0.42);
+    }
+  }
+  // Riendas doradas y una vara entre los dos primeros renos.
+  const reinMat = new THREE.LineBasicMaterial({ color: new THREE.Color(1.7, 1.2, 0.5) });
+  rig.add(new THREE.LineSegments(new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(reins, 3)), reinMat));
+  root.add(rig);
+
+  // Choques mientras está estacionado (se apagan al despegar).
+  const circles = [];
+  const localCircles = [[0, 0.55 * S, 0.9], [0, -0.5 * S, 0.9], ...team.map((d) => [d.r.position.x, d.r.position.z, 0.55])];
+  for (const [lx, lz, r] of localCircles) {
+    const c = { x: 0, z: 0, r, r0: r, ground: true, lx, lz };
+    circles.push(c);
+    colliders.circles.push(c);
+  }
+  function placeColliders(on) {
+    const cy = Math.cos(rig.rotation.y);
+    const sy = Math.sin(rig.rotation.y);
+    for (const c of circles) {
+      c.x = rig.position.x + c.lz * sy + c.lx * cy;
+      c.z = rig.position.z + c.lz * cy - c.lx * sy;
+      c.r = on ? c.r0 : 0;
+    }
+  }
+  placeColliders(true);
+
+  // ---------- estela dorada (el mismo shader que el trineo del cielo) ----------
+  const N = reduced ? 0 : tier.grass >= 18000 ? 420 : 240;
+  let trail = null;
+  let tPos = null;
+  let tBorn = null;
+  let tNext = 0;
+  if (N) {
+    const geo = new THREE.BufferGeometry();
+    tPos = new THREE.BufferAttribute(new Float32Array(N * 3), 3).setUsage(THREE.DynamicDrawUsage);
+    tBorn = new THREE.BufferAttribute(new Float32Array(N).fill(-1e5), 1).setUsage(THREE.DynamicDrawUsage);
+    geo.setAttribute('position', tPos);
+    geo.setAttribute('aBorn', tBorn);
+    geo.setAttribute('aSeed', new THREE.BufferAttribute(new Float32Array(N).map(() => Math.random()), 1));
+    geo.setDrawRange(0, 0);
+    const mat = new THREE.ShaderMaterial({
+      uniforms: { uTime, uPx: { value: Math.min(2, window.devicePixelRatio || 1) } },
+      transparent: true,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      vertexShader: `uniform float uTime; uniform float uPx; attribute float aBorn; attribute float aSeed; varying float vA;
+        void main(){
+          float age = max(uTime - aBorn, 0.0);
+          vec3 p = position;
+          p.y -= age * age * 0.45 + age * 0.4;
+          p.x += sin(age * 1.7 + aSeed * 30.0) * age * 0.5;
+          vec4 mv = viewMatrix * vec4(p, 1.0);
+          gl_Position = projectionMatrix * mv;
+          vA = (1.0 - smoothstep(0.0, 3.2, age)) * (0.6 + 0.4 * sin(uTime * 18.0 + aSeed * 50.0));
+          gl_PointSize = clamp((0.4 + aSeed * 0.5) * uPx * 900.0 / max(-mv.z, 1.0), 1.0, 9.0 * uPx);
+        }`,
+      fragmentShader: `varying float vA;
+        void main(){
+          float r = length(gl_PointCoord - 0.5);
+          float a = (1.0 - smoothstep(0.0, 0.5, r)) * vA;
+          if (a < 0.01) discard;
+          gl_FragColor = vec4(vec3(2.4, 1.75, 0.75) * a, a);
+        }`,
+    });
+    trail = new THREE.Points(geo, mat);
+    trail.frustumCulled = false;
+    trail.renderOrder = 7;
+    trail.userData.noSnow = true;
+    scene.add(trail);
+  }
+  const tmp = new THREE.Vector3();
+  function spark(p) {
+    if (!trail) return;
+    const i = (tNext = (tNext + 1) % N);
+    tPos.setXYZ(i, p.x, p.y, p.z);
+    tBorn.array[i] = uTime.value;
+  }
+
+  // ---------- estrellas para juntar ----------
+  const spots = starSpots();
+  const stars = new THREE.Group();
+  stars.name = 'estrellas-del-vuelo';
+  stars.userData.noSnow = true;
+  const ringMat = new THREE.MeshBasicMaterial({ color: '#ffffff', blending: THREE.AdditiveBlending, transparent: true, depthWrite: false, fog: false });
+  const ringGeo = new THREE.TorusGeometry(2.3, 0.11, 6, 48);
+  const starGeo = new THREE.ShapeGeometry(starShape(0.85, 0.36));
+  const rings = new THREE.InstancedMesh(ringGeo, ringMat, spots.length);
+  const starMat = ringMat.clone();
+  starMat.side = THREE.DoubleSide;
+  const starM = new THREE.InstancedMesh(starGeo, starMat, spots.length);
+  const glows = [];
+  const RING_C = new THREE.Color(1.5, 1.05, 0.42);
+  const STAR_C = new THREE.Color(1.7, 1.3, 0.6);
+  const NEXT_C = new THREE.Color(2.0, 1.45, 0.6);
+  const state = spots.map((p, i) => {
+    const prev = spots[(i + spots.length - 1) % spots.length];
+    const next = spots[(i + 1) % spots.length];
+    const dir = next.clone().sub(prev).setY(0).normalize();
+    const g = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, color: new THREE.Color(2.2, 1.6, 0.7), blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, opacity: 0.5, fog: false }));
+    g.position.copy(p);
+    g.scale.setScalar(4.5);
+    stars.add(g);
+    glows.push(g);
+    return { p, yaw: Math.atan2(dir.x, dir.z), got: false, pop: 0 };
+  });
+  for (let i = 0; i < spots.length; i++) { rings.setColorAt(i, RING_C); starM.setColorAt(i, STAR_C); }
+  rings.frustumCulled = false;
+  starM.frustumCulled = false;
+  stars.add(rings, starM);
+  stars.position.y = -5000; // fuera de la vista hasta que despegues (pero ya compilado)
+  scene.add(stars);
+  const o3 = new THREE.Object3D();
+  const cTmp = new THREE.Color();
+  function drawStars(t) {
+    for (let i = 0; i < state.length; i++) {
+      const s = state[i];
+      const k = s.got ? s.pop : 0;
+      const sc = s.got ? 1 + k * 0.9 : 1 + Math.sin(t * 2.2 + i) * 0.04;
+      o3.position.copy(s.p);
+      o3.rotation.set(0, s.yaw, 0);
+      o3.scale.setScalar(s.got && k >= 1 ? 0.0001 : sc);
+      o3.updateMatrix();
+      rings.setMatrixAt(i, o3.matrix);
+      o3.rotation.set(0, s.yaw + t * 1.6 + i, 0);
+      o3.scale.setScalar(s.got ? Math.max(0.0001, 1 - k) : 1 + Math.sin(t * 3 + i) * 0.08);
+      o3.updateMatrix();
+      starM.setMatrixAt(i, o3.matrix);
+      const fade = s.got ? Math.max(0, 1 - k) : 1;
+      rings.setColorAt(i, cTmp.copy(i === nearestIdx ? NEXT_C : RING_C).multiplyScalar(fade));
+      starM.setColorAt(i, cTmp.copy(STAR_C).multiplyScalar(fade));
+      glows[i].material.opacity = (i === nearestIdx ? 0.42 : 0.26) * fade;
+    }
+    rings.instanceMatrix.needsUpdate = true;
+    starM.instanceMatrix.needsUpdate = true;
+    rings.instanceColor.needsUpdate = true;
+    starM.instanceColor.needsUpdate = true;
+  }
+  let nearestIdx = -1;
+
+  // ---------- vuelo ----------
+  const f = {
+    mode: 'parked', t: 0, speed: 0, vy: 0, yawVel: 0, bank: 0, pitch: 0, gallop: 0, bell: 0, emit: 0,
+    got: 0, curve: null, len: 1, u: 0, onDone: null, onStar: null, autoHome: false,
+  };
+  const fwd = new THREE.Vector3();
+  const camPos = new THREE.Vector3();
+  const camLook = new THREE.Vector3();
+  const petSeat = { pos: new THREE.Vector3(), heading: 0 };
+  const seatQuat = new THREE.Quaternion();
+
+  function floorAt(px, pz) {
+    let m = groundY(px, pz, false) + MIN_ALT;
+    if (Math.hypot(px - PLAZA.x, pz - PLAZA.z) < 7) m = Math.max(m, 15.5); // el árbol gigante
+    if (Math.hypot(px - HALL_CENTER.x, pz - HALL_CENTER.z) < 17) m = Math.max(m, 13.5); // la pérgola y el poste
+    return m;
+  }
+
+  function animateTeam(dt, t, run) {
+    f.gallop += dt * (2 + run * 6.5);
+    for (const d of team) {
+      if (run > 0.05) {
+        const w = f.gallop + d.ph;
+        d.r.position.y = Math.max(0, Math.sin(w)) * 0.08 * run;
+        d.r.rotation.x = Math.sin(w) * 0.06 * run;
+        for (const l of d.legs) l.hip.rotation.x = ((l.front ? -0.55 : 0.6) + Math.sin(w + l.off * 6.28) * 0.45) * run;
+        d.neck.rotation.x = (-0.25 + Math.sin(w + 1) * 0.06) * run;
+        d.neck.rotation.y = 0;
+      } else {
+        // Estacionados: respiran, miran a un lado y a otro, a veces bajan la cabeza.
+        d.r.position.y = 0;
+        d.r.rotation.x = 0;
+        for (const l of d.legs) l.hip.rotation.x *= Math.max(0, 1 - dt * 4);
+        d.look -= dt;
+        if (d.look < 0) d.look = 3 + Math.random() * 6;
+        d.neck.rotation.y = Math.sin(t * 0.3 + d.ph) * 0.35;
+        d.neck.rotation.x = Math.sin(t * 0.21 + d.ph * 2) > 0.7 ? 0.5 : Math.sin(t * 1.1 + d.ph) * 0.03;
+      }
+    }
+  }
+
+  function startHome() {
+    // Curva de vuelta: sigue un poco hacia adelante, da la vuelta por detrás del lugar y entra derechito.
+    const hf = new THREE.Vector3(Math.sin(heading), 0, Math.cos(heading));
+    const p0 = rig.position.clone();
+    fwd.set(Math.sin(rig.rotation.y), 0, Math.cos(rig.rotation.y));
+    const pts = [p0, p0.clone().addScaledVector(fwd, 22)];
+    const a = home.clone().addScaledVector(hf, -55).setY(home.y + 18);
+    const b = home.clone().addScaledVector(hf, -16).setY(home.y + 4);
+    if (p0.distanceTo(a) > 30) pts.push(a);
+    pts.push(b, home.clone().addScaledVector(hf, -3).setY(home.y + 0.4), home.clone());
+    f.curve = new THREE.CatmullRomCurve3(pts, false, 'centripetal');
+    f.len = f.curve.getLength();
+    f.u = 0;
+    f.mode = 'home';
+  }
+
+  return {
+    rig,
+    pickables,
+    get mode() { return f.mode; },
+    get flying() { return f.mode !== 'parked'; },
+    get stars() { return { got: state.filter((s) => s.got).length, total: state.length }; },
+    get speed() { return f.speed; },
+    get altitude() { return rig.position.y - groundY(rig.position.x, rig.position.z, false); },
+    seat: petSeat,
+    seatQuat,
+    // Dónde pararse para subir (al costado del trineo).
+    boardDistance(p) {
+      tmp.set(0.95 * S, 0, SEAT_Z);
+      rig.localToWorld(tmp);
+      return Math.hypot(p.x - tmp.x, p.z - tmp.z);
+    },
+    // Hacia dónde mirar el próximo aro (en el plano), para la flechita de la pantalla.
+    nextStar(out) {
+      if (nearestIdx < 0) return null;
+      return out.copy(state[nearestIdx].p);
+    },
+    // Dónde queda tu asiento en el mundo (el personaje va con las caderas sobre el almohadón).
+    seatWorld(out, side = 1) {
+      out.set(side * 0.27 * S, SEAT_Y - 0.34, SEAT_Z);
+      return rig.localToWorld(out);
+    },
+    get yaw() { return rig.rotation.y; },
+    get home() { return home; },
+    takeOff({ onStar, onDone }) {
+      if (f.mode !== 'parked') return false;
+      f.mode = 'takeoff';
+      f.t = 0;
+      f.speed = 0;
+      f.vy = 0;
+      f.yawVel = 0;
+      f.onStar = onStar;
+      f.onDone = onDone;
+      for (const s of state) { s.got = false; s.pop = 0; }
+      stars.position.y = 0;
+      placeColliders(false);
+      jingle(9, 0.8);
+      return true;
+    },
+    goHome() { if (f.mode === 'fly' || f.mode === 'takeoff') startHome(); },
+    // La cámara de atrás (persecución), suavizada.
+    camera(cam, dt, snap = false) {
+      fwd.set(Math.sin(rig.rotation.y), 0, Math.cos(rig.rotation.y));
+      const back = f.mode === 'takeoff' ? 7.5 : 9 + Math.min(3, f.speed * 0.08);
+      const want = tmp.copy(rig.position).addScaledVector(fwd, -back);
+      want.y += 3.4 + Math.max(0, -f.vy) * 0.15;
+      const look = new THREE.Vector3().copy(rig.position).addScaledVector(fwd, 5);
+      look.y += 1.3 + f.vy * 0.12;
+      if (snap) { camPos.copy(cam.position); camLook.copy(look); }
+      const k = snap ? 0 : Math.min(1, dt * 3.2);
+      camPos.lerp(want, k);
+      camLook.lerp(look, Math.min(1, dt * 6));
+      // Que nunca quede abajo del suelo (al aterrizar).
+      camPos.y = Math.max(camPos.y, groundY(camPos.x, camPos.z, false) + 1.2);
+      cam.position.copy(camPos);
+      cam.lookAt(camLook);
+    },
+    update(dt, t, input = { x: 0, y: 0, boost: 0 }) {
+      if (f.mode === 'parked') {
+        animateTeam(dt, t, 0);
+        for (const l of lamps) l.material.opacity = 0.75 + 0.12 * Math.sin(t * 7 + l.id);
+        return;
+      }
+      f.t += dt;
+      fwd.set(Math.sin(rig.rotation.y), 0, Math.cos(rig.rotation.y));
+      if (f.mode === 'takeoff') {
+        // Arrancan al galope y en unos segundos ya están en el aire.
+        f.speed = Math.min(BASE_SPEED, f.speed + dt * 5.5);
+        const lift = smooth(0.4, 4.2, f.t);
+        const y = home.y + lift * 15;
+        f.vy = (y - rig.position.y) / Math.max(dt, 1e-3);
+        rig.position.y = y;
+        rig.position.addScaledVector(fwd, f.speed * dt);
+        if (f.t > 2.4) {
+          const steer = THREE.MathUtils.clamp(input.x, -1, 1);
+          f.yawVel += (-steer * 0.8 - f.yawVel) * Math.min(1, dt * 2.5);
+          rig.rotation.y += f.yawVel * dt;
+        }
+        if (f.t > 4.6) f.mode = 'fly';
+      } else if (f.mode === 'fly') {
+        let steer = THREE.MathUtils.clamp(input.x, -1, 1);
+        // Muy lejos: dobla solo hacia el jardín.
+        const rd = Math.hypot(rig.position.x, rig.position.z - 5);
+        if (rd > ROAM) {
+          const want = Math.atan2(-rig.position.x, 5 - rig.position.z);
+          steer = THREE.MathUtils.clamp(-wrap(want - rig.rotation.y) * 1.5, -1, 1);
+        }
+        f.yawVel += (-steer * 0.85 - f.yawVel) * Math.min(1, dt * 2.8);
+        rig.rotation.y += f.yawVel * dt;
+        const climb = THREE.MathUtils.clamp(-input.y, -1, 1);
+        f.vy += (climb * 8 - f.vy) * Math.min(1, dt * 2.2);
+        rig.position.y += f.vy * dt;
+        const fl = floorAt(rig.position.x, rig.position.z);
+        if (rig.position.y < fl) { rig.position.y += (fl - rig.position.y) * Math.min(1, dt * 2.5); f.vy = Math.max(f.vy, 0); }
+        if (rig.position.y > MAX_ALT) { rig.position.y = MAX_ALT; f.vy = Math.min(f.vy, 0); }
+        const want = BASE_SPEED + Math.max(0, -f.vy) * 0.6 + (input.boost ? 9 : 0);
+        f.speed += (want - f.speed) * Math.min(1, dt * 1.5);
+        rig.position.addScaledVector(fwd, f.speed * dt);
+      } else if (f.mode === 'home') {
+        // Vuelve sola por la curva: frena al final y apoya los patines.
+        const u = f.u;
+        f.speed = THREE.MathUtils.lerp(BASE_SPEED, 1.2, smooth(0.7, 1, u));
+        f.u = Math.min(1, u + (f.speed * dt) / f.len);
+        f.curve.getPointAt(f.u, rig.position);
+        const tg = f.curve.getTangentAt(Math.min(0.999, f.u), tmp);
+        const yaw = Math.atan2(tg.x, tg.z);
+        const dy = wrap(yaw - rig.rotation.y);
+        f.yawVel = dy / Math.max(dt, 1e-3) * 0.3;
+        rig.rotation.y += dy * Math.min(1, dt * 5);
+        f.vy = tg.y * f.speed;
+        if (f.u >= 1) {
+          rig.rotation.y += wrap(heading - rig.rotation.y);
+          rig.position.copy(home);
+          f.mode = 'parked';
+          f.speed = 0;
+          f.vy = 0;
+          f.yawVel = 0;
+          f.bank = 0;
+          f.pitch = 0;
+          rig.rotation.x = 0;
+          rig.rotation.z = 0;
+          stars.position.y = -5000;
+          placeColliders(true);
+          setFlightWind(0);
+          if (trail) setTimeout(() => trail.geometry.setDrawRange(0, 0), 3500);
+          jingle(6, 0.6);
+          const done = f.onDone;
+          f.onDone = null;
+          done?.();
+          return;
+        }
+      }
+      // Inclinarse en las curvas y cabecear al subir y bajar.
+      f.bank += (THREE.MathUtils.clamp(-f.yawVel * 0.55, -0.5, 0.5) - f.bank) * Math.min(1, dt * 3);
+      f.pitch += (THREE.MathUtils.clamp(-f.vy * 0.035, -0.3, 0.3) - f.pitch) * Math.min(1, dt * 3);
+      const ground = f.mode === 'takeoff' && f.t < 1 || (f.mode === 'home' && f.u > 0.97);
+      rig.rotation.z = ground ? f.bank * 0.2 : f.bank + Math.sin(t * 1.3) * 0.02;
+      rig.rotation.x = ground ? 0 : f.pitch + Math.sin(t * 0.9) * 0.015;
+      rig.updateMatrixWorld();
+      animateTeam(dt, t, Math.min(1, f.speed / 6));
+      for (const l of lamps) l.material.opacity = 0.75 + 0.2 * Math.sin(t * 11 + l.id);
+      // Asiento de tu mascota (al otro lado) y la orientación del asiento.
+      petSeat.pos.set(-0.27 * S, SEAT_Y, SEAT_Z);
+      rig.localToWorld(petSeat.pos);
+      petSeat.heading = rig.rotation.y;
+      rig.getWorldQuaternion(seatQuat);
+      // Estela: detrás de los patines y bajo las patas del primer par, sólo en el aire.
+      const airborne = rig.position.y - home.y > 0.6 || f.mode === 'fly';
+      if (trail && airborne) {
+        f.emit += dt * N / 2.9;
+        while (f.emit >= 1) {
+          f.emit -= 1;
+          const k = Math.random();
+          tmp.set((Math.random() - 0.5) * 1.2 * S, 0.05 + Math.random() * 0.3, k < 0.65 ? -1.2 * S + Math.random() * 0.6 : 2.6 + Math.random() * 2.2 * pairs);
+          rig.localToWorld(tmp);
+          spark(tmp);
+        }
+        tPos.needsUpdate = true;
+        tBorn.needsUpdate = true;
+        trail.geometry.setDrawRange(0, N);
+      }
+      // Cascabeles al ritmo del galope y el viento según la velocidad.
+      f.bell -= dt;
+      if (f.bell <= 0) {
+        f.bell = 0.55 + Math.random() * 0.35;
+        jingle(3 + (Math.random() * 3 | 0), 0.35 + Math.min(0.3, f.speed / 40));
+      }
+      setFlightWind(Math.min(1, f.speed / 22) * (airborne ? 1 : 0.3));
+      // Estrellas: pasar por adentro de un aro (cerca del centro) la junta.
+      let best = Infinity;
+      nearestIdx = -1;
+      for (let i = 0; i < state.length; i++) {
+        const s = state[i];
+        if (s.got) { if (s.pop < 1) s.pop = Math.min(1, s.pop + dt * 1.6); continue; }
+        const d = Math.hypot(s.p.x - rig.position.x, s.p.y - rig.position.y - 0.8, s.p.z - rig.position.z);
+        if (d < 3.1 && f.mode === 'fly') {
+          s.got = true;
+          f.got++;
+          const all = state.every((q) => q.got);
+          starChime(f.got - 1, all);
+          for (let k = 0; k < 60; k++) {
+            tmp.set((Math.random() - 0.5) * 4.6, (Math.random() - 0.5) * 4.6, (Math.random() - 0.5) * 1.2).applyAxisAngle(THREE.Object3D.DEFAULT_UP, s.yaw).add(s.p);
+            spark(tmp);
+          }
+          f.onStar?.(state.filter((q) => q.got).length, state.length, all);
+          continue;
+        }
+        if (d < best) { best = d; nearestIdx = i; }
+      }
+      drawStars(t);
+    },
+  };
+}

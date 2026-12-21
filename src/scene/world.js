@@ -476,7 +476,13 @@ export const PLAZA = { x: 0, z: 21.5, r: 5.8, bedR: 2.05 };
 // árboles no se meten adentro).
 export const POND = { x: -14.2, z: 28, r: 2.7 };
 export const BEDS = [[-8.2, 27.2, 1.7], [8.2, 31.4, 1.6], [8.4, 12.8, 1.8], [-14.5, 21.6, 1.7], [11.5, 33.5, 1.5]];
+// Navidad: la laguna congelada para patinar (setIceLake antes de armar el jardín deja ese claro libre).
+export const ICE_LAKE = { x: -35, z: 17, r: 8 }; // lejos del ahuehuete (-24, 8)
+let iceLakeOn = false;
+export function setIceLake(on) { iceLakeOn = !!on; }
+export const onIce = (x, z, pad = 0) => iceLakeOn && Math.hypot(x - ICE_LAKE.x, z - ICE_LAKE.z) < ICE_LAKE.r + pad;
 export const inFeature = (x, z, pad = 0) => Math.hypot(x - POND.x, z - POND.z) < POND.r + 0.5 + pad
+  || (iceLakeOn && Math.hypot(x - ICE_LAKE.x, z - ICE_LAKE.z) < ICE_LAKE.r + 1.2 + pad)
   || Math.hypot(x - PLAZA.x, z - PLAZA.z) < PLAZA.r + 0.35 + pad
   || BEDS.some(([bx, bz, br]) => Math.hypot(x - bx, z - bz) < br + 0.25 + pad);
 // Adentro del salón, de un pasillo o de la cabina del ascensor (lo que tiene piso de madera).
@@ -614,19 +620,47 @@ export function buildWorld(scene, tier, kit = null) {
             c += vec3(0.25, 0.35, 0.5) * pow(max(0.0, h), 3.0) * 0.25 * day;
           }
           if (uWinter > 0.0 && night > 0.0) {
-            // Navidad: los rosas se enfrían hacia el azul y sobre el salón ondula una aurora boreal verde y turquesa.
+            // Navidad: los rosas se enfrían hacia el azul y una aurora boreal enorme ondula sobre el jardín: dos capas
+            // de cortinas con rayos verticales que corren, borde de abajo verde intenso, turquesa en el medio y lila
+            // arriba; respira despacio (a veces se enciende fuerte) y una tercera capa tenue cruza por arriba de todo.
             float lum = dot(c, vec3(0.3, 0.55, 0.15));
             c = mix(c, lum * vec3(0.72, 0.9, 1.32), 0.8 * uWinter * night * smoothstep(0.04, 0.3, h));
             float az = atan(d.z, d.x + 1e-5);
-            float wv = sin(az * 2.0 + uTime * 0.04 + sin(az * 5.0 + uTime * 0.09) * 0.7);
-            float yb = 0.2 + wv * 0.06;
-            float ab = (h - yb) * 9.0;
-            float baseA = exp(-ab * ab);
-            float upA = smoothstep(yb - 0.01, yb + 0.04, h) * (1.0 - smoothstep(yb + 0.04, yb + 0.36, h));
-            float cur = 0.45 + 0.55 * sin(az * 31.0 + uTime * 0.2 + sin(az * 9.0 + uTime * 0.06) * 2.4);
-            vec3 acol = mix(vec3(0.2, 1.0, 0.55), vec3(0.35, 0.55, 1.0), smoothstep(0.0, 1.0, (h - yb) * 3.0));
-            float north = smoothstep(-0.15, 0.7, -d.z);
-            c += acol * (baseA * 0.5 + upA * 0.32) * cur * north * night * uWinter * 0.55;
+            float north = smoothstep(-0.55, 0.65, -d.z);
+            float breathe = 0.75 + 0.25 * sin(uTime * 0.13) + 0.35 * smoothstep(0.7, 1.0, sin(uTime * 0.041 + 1.3));
+            vec3 aur = vec3(0.0);
+            for (int k = 0; k < 2; k++) {
+              float fk = float(k);
+              float ph = az * (1.6 + fk * 0.9) + uTime * (0.035 + fk * 0.02) + fk * 2.1;
+              float yb = 0.17 + fk * 0.1 + 0.07 * sin(ph + sin(az * 4.0 + uTime * 0.07 + fk) * 0.8) + 0.03 * sin(az * 9.0 - uTime * 0.05);
+              float dh = h - yb;
+              float lower = smoothstep(-0.012, 0.01, dh);
+              float rise = exp(-max(dh, 0.0) * (5.5 - fk * 1.5));
+              float glow = exp(-dh * dh * 600.0);
+              // Rayos: franjas verticales finitas que se mueven a lo largo de la cortina.
+              float rx = az * (46.0 + fk * 20.0) + sin(az * 7.0 + uTime * 0.09) * 3.0;
+              float rays = n3(vec3(rx, dh * 3.0 - uTime * 0.35, fk * 7.0));
+              rays = 0.35 + 0.65 * rays * rays + 0.3 * n3(vec3(rx * 3.1, uTime * 0.6, fk));
+              float fold = 0.55 + 0.45 * sin(az * 13.0 + uTime * 0.18 + fk * 3.0 + sin(az * 3.0 + uTime * 0.05) * 2.0);
+              vec3 lowc = vec3(0.25, 1.0, 0.5);
+              vec3 midc = vec3(0.15, 0.75, 0.85);
+              vec3 topc = vec3(0.7, 0.35, 1.0);
+              vec3 col = mix(lowc, midc, smoothstep(0.0, 0.07, dh));
+              col = mix(col, topc, smoothstep(0.08, 0.3, dh));
+              aur += col * (lower * rise * rays * fold * 0.75 + glow * 0.5) * (1.0 - fk * 0.35);
+            }
+            c += aur * north * night * uWinter * breathe * 0.7;
+            // Una cinta tenue que cruza el cénit (se luce volando en el trineo, mirando para arriba).
+            float zb = (d.z * 0.8 + d.x * 0.35 + 0.12 * sin(d.x * 5.0 + uTime * 0.05)) * 6.0;
+            float zen = exp(-zb * zb) * smoothstep(0.45, 0.8, h);
+            float zr = n3(vec3(d.x * 40.0, d.z * 40.0 - uTime * 0.25, 3.0));
+            c += vec3(0.2, 0.85, 0.6) * zen * (0.3 + 0.7 * zr) * 0.22 * night * uWinter * breathe;
+            // Halo de hielo alrededor de la luna (22°) con un borde apenas irisado.
+            vec3 md = normalize(vec3(-150.0, 150.0, -300.0));
+            float ma = acos(clamp(dot(d, md), -1.0, 1.0));
+            float mr = (ma - 0.36) * 30.0;
+            c += mix(vec3(0.75, 0.55, 0.45), vec3(0.45, 0.6, 0.95), smoothstep(0.34, 0.39, ma)) * exp(-mr * mr) * 0.16 * night * uWinter;
+            c += vec3(0.5, 0.6, 0.85) * exp(-ma * ma * 18.0) * 0.18 * night * uWinter;
           }
           gl_FragColor = vec4(c, 1.0);
         }`,

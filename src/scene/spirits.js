@@ -921,6 +921,14 @@ export function createSpirits(scene, { blocked, tier }) {
         return a.t > a.dur;
       },
     },
+    // Sentado al lado tuyo en el trineo: la posición la pone el trineo (`a.d.seat`), mira el paisaje y menea la cola.
+    ride: {
+      enter(a, seat) { a.d.seat = seat; a.goal = null; a.speed = 0; a.turn = 0; a.want = { sit: true }; a.excite = 0.7; a.look = null; },
+      tick(a) {
+        a.want = { sit: true, tilt: Math.sin(a.t * 0.7) > 0.85 };
+        return false;
+      },
+    },
     rest: {
       enter(a) { a.goal = null; a.want = { lie: true }; a.excite = 0.15; a.dur = 6 + R() * 7; a.look = null; },
       tick(a) {
@@ -1497,6 +1505,22 @@ export function createSpirits(scene, { blocked, tier }) {
       a.dur = 2.6;
       fx.emit(tmp.copy(a.pos).setY(0.6 * a.s), a.rim, 10, { spread: 0.3, up: 0.6, speed: 0.3 });
     },
+    // Subir a tu mascota al trineo (se sienta a tu lado) y bajarla al lado tuyo.
+    seat(seat) {
+      if (!companion) return false;
+      if (ball.held === companion) dropBall(companion, 0);
+      companion.role = 'companion';
+      fx.emit(tmp.copy(companion.pos).setY(companion.pos.y + 0.4), companion.rim, 14, { up: 1 });
+      go(companion, 'ride', seat);
+      return true;
+    },
+    unseat(pos) {
+      if (!companion || companion.state !== 'ride') return;
+      companion.pos.set(pos.x, groundY(pos.x, pos.z, up), pos.z);
+      companion.d.seat = null;
+      companion.pet.anim.trigger('jump', { h: 0.3, d: 0.5 });
+      go(companion, 'follow');
+    },
     call() {
       if (!companion) return;
       companion.role = 'companion';
@@ -1571,7 +1595,12 @@ export function createSpirits(scene, { blocked, tier }) {
         }
         if (a.fade < 1) { a.fade = Math.min(1, a.fade + dt * 1.8); a.pet.setOpacity(a.fade); }
         think(a, dt);
-        move(a, dt);
+        if (a.state === 'ride' && a.d.seat) {
+          a.pos.copy(a.d.seat.pos);
+          a.heading = a.d.seat.heading;
+          a.speed = 0;
+          a.turn = 0;
+        } else move(a, dt);
         // Lejos de la cámara (y sin ser tu mascota), la animación se calcula unas 8 veces por segundo.
         a.d.animAcc = (a.d.animAcc || 0) + dt;
         const far = a.role === 'pack' && a.pos.distanceToSquared(camPos) > FAR2;

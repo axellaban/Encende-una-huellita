@@ -1079,3 +1079,27 @@ body.riding dialog#floors .eyebrow { margin-bottom: 2px; }
 }
 .obit > .obit-blur { pointer-events: none; }
 @media (hover: none), (pointer: coarse) { .obit > .obit-blur { display: none; } }
+
+/* ---------- viaje en trineo (Navidad) ---------- */
+body.sleighing .top, body.sleighing .act-btn, body.sleighing .emote-btn, body.sleighing .walk-hud, body.sleighing .hint,
+body.sleighing .emote-tray, body.sleighing .bottom, body.sleighing .return-hall, body.sleighing #hub-btn, body.sleighing .joy-ghost { opacity: 0 !important; pointer-events: none !important; transition: opacity .4s; }
+.sleigh-hud[hidden] { display: none !important; }
+.sleigh-hud { position: fixed; inset: 0; z-index: 6; pointer-events: none; }
+.sh-stars { position: absolute; top: calc(var(--safe-t) + 14px); left: 50%; transform: translateX(-50%); display: inline-flex; align-items: baseline; gap: 4px;
+  padding: 8px 18px; border-radius: 999px; background: linear-gradient(180deg, rgba(48, 20, 52, .86), rgba(28, 10, 34, .9)); border: 1.5px solid rgba(255, 214, 140, .55);
+  color: #fff1d6; font-weight: 800; font-size: 17px; box-shadow: 0 6px 22px rgba(0,0,0,.4), 0 0 18px rgba(255, 190, 90, .25) inset; }
+.sh-stars b { color: #ffd76e; font-size: 21px; font-weight: 900; text-shadow: 0 0 10px rgba(255, 200, 90, .7); }
+.sh-stars span { opacity: .8; }
+.sh-stars.pop { animation: shPop .6s var(--ease); }
+@keyframes shPop { 0% { transform: translateX(-50%) scale(1); } 35% { transform: translateX(-50%) scale(1.28); box-shadow: 0 0 40px rgba(255, 210, 110, .8); } 100% { transform: translateX(-50%) scale(1); } }
+.sh-arrow { position: absolute; top: calc(var(--safe-t) + 66px); left: 50%; width: 64px; margin-left: -32px; display: flex; flex-direction: column; align-items: center; gap: 2px; }
+.sh-arrow[hidden] { display: none !important; }
+.sh-arrow i { width: 34px; height: 34px; transform: rotate(var(--a, 0rad)); transition: transform .12s linear;
+  background: radial-gradient(circle at 50% 60%, rgba(255, 220, 140, .35), transparent 70%); position: relative; }
+.sh-arrow i::before { content: ''; position: absolute; left: 50%; top: 2px; margin-left: -10px; border: 10px solid transparent; border-bottom: 22px solid #ffd06a;
+  border-top: 0; filter: drop-shadow(0 0 6px rgba(255, 196, 90, .9)); }
+.sh-arrow span { color: #ffe7b8; font-weight: 800; font-size: 12px; text-shadow: 0 1px 4px rgba(0,0,0,.7); }
+.sh-home { pointer-events: auto; position: absolute; right: 16px; bottom: calc(var(--safe-b) + 18px); padding: 12px 20px; border-radius: 999px;
+  background: rgba(34, 14, 44, .9); border: 1.5px solid rgba(255, 214, 150, .5); color: #fff3dc; font-weight: 800; font-size: 15px; box-shadow: 0 6px 20px rgba(0,0,0,.4); }
+.sh-home:active { transform: scale(.94); }
+.sh-home:disabled { opacity: .65; }

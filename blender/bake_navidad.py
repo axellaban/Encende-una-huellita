@@ -1032,6 +1032,142 @@ def build_icicles():
     return m
 
 
+# ---------- guirnaldas de pino del salón ----------
+SWAG_W = 1.9   # se hornea a su tamaño real y se guarda con el ancho en 1: la app la estira al largo de cada tramo
+SWAG_SAG = 0.28  # la misma panza que la cuerda de lamparitas (`stringBetween` en navidad.js): las luces quedan entre las agujas
+
+
+def swag_curve(t):
+    return np.stack([(t - 0.5) * SWAG_W, -SWAG_SAG * 4 * t * (1 - t), np.zeros_like(t)], -1)
+
+
+def pine_cone(c, L, R):
+    """Piña chiquita colgando (eje hacia abajo), con escamas en anillos."""
+    prof = []
+    for k in range(7):
+        y = -k / 6 * L
+        r = R * math.sin(math.pi * (k + 0.6) / 7.2) * (1.0 if k % 2 else 0.82)
+        prof.append((max(r, 0.002), y))
+    prof.append((0.0, -L - 0.004))
+    prof.insert(0, (0.0, 0.004))
+    m = lathe(prof, hexc('#6b4226'), sides=7)
+    tip = m.v[:, 1] < -L * 0.55
+    m.c[tip] = hexc('#8a5a34')
+    m.v += np.asarray(c, np.float32)
+    return m
+
+
+def needle_tuft(base, d, L, seed, k=9, col_in=None, col_tip=None):
+    """Ramito de pino tipo cepillo: un tallito y agujas finitas (pirámides de 3 caras) que salen en espiral."""
+    rng = np.random.default_rng(seed)
+    d = np.asarray(d, np.float32)
+    d = d / np.linalg.norm(d)
+    up = np.array([0, 1, 0], np.float32) if abs(d[1]) < 0.9 else np.array([1, 0, 0], np.float32)
+    a = np.cross(d, up)
+    a /= np.linalg.norm(a)
+    b = np.cross(d, a)
+    col_in = NEEDLE_IN if col_in is None else col_in
+    col_tip = NEEDLE_TIP if col_tip is None else col_tip
+    V, F, Cc = [], [], []
+    for i in range(k):
+        t = (i + 0.5) / k
+        p = np.asarray(base, np.float32) + d * (t * L)
+        ph = i * 2.39996 + rng.uniform(0, 0.4)
+        out = math.cos(ph) * a + math.sin(ph) * b
+        nl = L * (0.42 - 0.22 * t) * rng.uniform(0.85, 1.15)
+        tip = p + (out * 0.78 + d * 0.62) * nl
+        w = 0.017
+        o2 = np.cross(out, d)
+        b0 = p + o2 * w
+        b1 = p - o2 * w
+        b2 = p - out * w * 0.6 + d * w
+        n0 = len(V)
+        V += [b0, b1, b2, tip]
+        F += [[n0, n0 + 1, n0 + 3], [n0 + 1, n0 + 2, n0 + 3], [n0 + 2, n0, n0 + 3]]
+        shade = rng.uniform(0.8, 1.15)
+        Cc += [col_in * shade] * 3 + [col_tip * shade]
+    # Puntita del ramito.
+    p = np.asarray(base, np.float32) + d * L
+    n0 = len(V)
+    V += [p + a * 0.012, p - a * 0.012, p + b * 0.012, p + d * L * 0.25]
+    F += [[n0, n0 + 2, n0 + 3], [n0 + 2, n0 + 1, n0 + 3], [n0 + 1, n0, n0 + 3]]
+    Cc += [col_in] * 3 + [col_tip * 1.1]
+    m = M().add(np.array(V, np.float32), np.array(F), np.array(Cc, np.float32))
+    return m
+
+
+def build_pine_swag():
+    """Festón de pino colgando entre dos puntos (1,9 m, panza de 28 cm): ramitos de agujas finitas, piñas, bayas,
+    dos bolitas y nieve en el lomo. Mira hacia +z (hacia el centro del salón). Se guarda con el ancho normalizado a 1."""
+    m = M()
+    n = 84
+    for i in range(n):
+        t = (i + RNG.uniform(0.2, 0.8)) / n
+        p = swag_curve(np.array([t]))[0]
+        thick = 0.06 + 0.05 * math.sin(math.pi * t)
+        tang = np.array([SWAG_W, -SWAG_SAG * 4 * (1 - 2 * t), 0], np.float32)
+        tang /= np.linalg.norm(tang)
+        # Los ramitos salen hacia afuera del cordón, sobre todo hacia adelante, abajo y a lo largo.
+        ph = RNG.uniform(-math.pi * 0.95, math.pi * 0.6)
+        nrm = np.array([0, math.sin(ph), math.cos(ph)], np.float32)
+        d = nrm * 0.75 + tang * RNG.choice([-1, 1]) * 0.6 + RNG.normal(0, 0.15, 3)
+        L = RNG.uniform(0.16, 0.24) + thick * 0.6
+        m.extend(needle_tuft(p + nrm * 0.03, d, L, int(RNG.integers(1 << 30)), k=9))
+    m = paint_snow(m, 0.6, seed=21, lo=0.5, hi=0.9)
+    # El cuerpo: un cordón mullido de agujas oscuras (lo que se ve entre los ramitos), sin nieve.
+    k = 16
+    core = swag_curve(np.linspace(0, 1, k))
+    body = tube(core, 0.06 + 0.04 * np.sin(np.linspace(0, math.pi, k)), NEEDLE_IN * 1.1, sides=7, caps=False)
+    body.v = body.v + body.normals() * (noise3(body.v, 14.0, 4) * 0.025)[:, None]
+    m.extend(body)
+    m = paint_snow(m, 0.6, seed=21, lo=0.5, hi=0.9)
+    for t in (0.31, 0.69):
+        p = swag_curve(np.array([t]))[0]
+        m.extend(pine_cone(p + [0, -0.07, 0.07], 0.085, 0.032))
+    for t in (0.2, 0.5, 0.8):
+        c0 = swag_curve(np.array([t]))[0] + [0, -0.03, 0.1]
+        for k in range(3):
+            m.extend(ellipsoid(c0 + RNG.normal(0, 0.018, 3), [0.018] * 3, hexc('#c8102e'), nu=5, nv=4))
+    for t, col in ((0.41, hexc('#d9a62a')), (0.59, hexc('#a3122a'))):
+        p = swag_curve(np.array([t]))[0] + [0, -0.15, 0.08]
+        m.extend(tube(np.array([p + [0, 0.09, 0], p + [0, 0.03, 0]]), 0.003, hexc('#c9a94a'), sides=4, caps=False))
+        m.extend(ellipsoid(p, [0.036] * 3, col, nu=8, nv=6))
+    return m
+
+
+def build_bow():
+    """Moño de terciopelo rojo con dos colitas sobre un ramito de pino y dos piñas (para los encuentros de los
+    festones). Centro en el origen, mira hacia +z; las colitas caen hasta y≈-0,42."""
+    m = M()
+    for k in range(11):
+        a = -math.pi / 2 + (k - 5) * 0.3
+        d = np.array([math.cos(a), math.sin(a) * 0.8, 0.15], np.float32)
+        m.extend(needle_tuft([0, 0, -0.04], d, RNG.uniform(0.2, 0.27), int(RNG.integers(1 << 30)), k=8))
+    m = paint_snow(m, 0.5, seed=31, lo=0.55, hi=0.92)
+    for sx in (-1, 1):
+        m.extend(pine_cone([sx * 0.07, -0.1, 0.01], 0.09, 0.034))
+    red = hexc('#b3122a')
+    dark = hexc('#7d0c1d')
+    for sx in (-1, 1):
+        # Lazo: un óvalo hueco hecho tubo plano que sale del nudo.
+        a = np.linspace(0, 2 * math.pi, 16)
+        loop = np.stack([sx * (0.1 + np.cos(a + math.pi) * 0.1), np.sin(a) * 0.055 + 0.01, 0.06 + 0.015 * np.cos(a)], 1)
+        loop[:, 0] += sx * 0.0
+        r = 0.022 + 0.008 * (1 - np.cos(a)) / 2
+        lp = tube(loop, r, red, sides=6, caps=False)
+        shade = 0.85 + 0.15 * (lp.v[:, 1] > 0.02)
+        lp.c = (lp.c * shade[:, None]).astype(np.float32)
+        m.extend(lp)
+        tail = smooth(np.array([[sx * 0.01, -0.02, 0.07], [sx * 0.06, -0.16, 0.075], [sx * 0.05, -0.3, 0.07], [sx * 0.09, -0.42, 0.065]], np.float32), 4)
+        rad = np.linspace(0.024, 0.02, len(tail))
+        tl = tube(tail, rad, red, sides=5)
+        end = tl.v[:, 1] < -0.39
+        tl.c[end] = dark
+        m.extend(tl)
+    m.extend(ellipsoid([0, 0.01, 0.085], [0.035, 0.032, 0.028], red * 0.9, nu=8, nv=6))
+    return m
+
+
 PIECES = {
     'tree': build_tree,
     'tree_garland': build_tree_garland,
@@ -1055,8 +1191,12 @@ PIECES = {
     'mug': build_mug,
     'blanket': build_blanket,
     'icicles': build_icicles,
+    'pine_swag': build_pine_swag,
+    'bow': build_bow,
 }
-AO_DIST = {'fire_ring': 0.4, 'log_seat': 0.3, 'stump': 0.3, 'mug': 0.04, 'blanket': 0.15, 'icicles': 0.08, 'reindeer_trunk': 0.5, 'reindeer_leg_f': 0.25, 'reindeer_leg_b': 0.25, 'tree': 1.4, 'tree_garland': 0.6, 'reindeer_body': 0.5, 'reindeer_rest': 0.5, 'snowman': 0.5, 'sleigh': 0.5}
+AO_DIST = {'pine_swag': 0.12, 'bow': 0.1, 'fire_ring': 0.4, 'log_seat': 0.3, 'stump': 0.3, 'mug': 0.04, 'blanket': 0.15, 'icicles': 0.08, 'reindeer_trunk': 0.5, 'reindeer_leg_f': 0.25, 'reindeer_leg_b': 0.25, 'tree': 1.4, 'tree_garland': 0.6, 'reindeer_body': 0.5, 'reindeer_rest': 0.5, 'snowman': 0.5, 'sleigh': 0.5}
+
+NORM_X = {'pine_swag': 1 / SWAG_W}
 
 
 # ---------- oclusión en Blender ----------
@@ -1089,6 +1229,8 @@ def bake_ao(name, m, distance):
 
 def finish(name, m):
     ao = bake_ao(name, m, AO_DIST.get(name, 0.35))
+    if name in NORM_X:  # se guarda con el ancho en 1 (después de hornear, para que la oclusión salga a escala real)
+        m.v = (m.v * [NORM_X[name], 1, 1]).astype(np.float32)
     nrm = m.normals()
     col = m.c * (0.32 + 0.68 * ao[:, None])
     return m.v, nrm, np.clip(col, 0, 1), m.f, ao
