@@ -274,6 +274,8 @@ export function createSleighRide({ root, scene, kit, tier, glowTex, mats, pivot,
   let baseFov = null;
   const seatQuat = new THREE.Quaternion();
 
+  // Alto de las montañas y lomas más 6 m (sólo en el jardín, con Navidad), o -Infinity.
+  const terrainAhead = (px, pz) => (!upper && colliders?.terrainAt ? colliders.terrainAt(px, pz) + 6 : -Infinity);
   function floorAt(px, pz) {
     let m = gY(px, pz) + (upper ? 5.5 : MIN_ALT);
     if (!upper && colliders) {
@@ -294,6 +296,7 @@ export function createSleighRide({ root, scene, kit, tier, glowTex, mats, pivot,
     if (!upper && Math.hypot(px - PLAZA.x, pz - PLAZA.z) < 7) m = Math.max(m, 15.5); // el árbol gigante
     if (Math.hypot(px - HALL_CENTER.x, pz - HALL_CENTER.z) < 17) m = Math.max(m, 13.5); // la pérgola y el poste
     if (!upper && colliders?.roofAt) m = Math.max(m, colliders.roofAt(px, pz) + 3.5); // las casas del pueblito
+    if (!upper && colliders?.terrainAt) m = Math.max(m, colliders.terrainAt(px, pz) + 6); // montañas y lomas (Navidad)
     return m;
   }
 
@@ -430,7 +433,7 @@ export function createSleighRide({ root, scene, kit, tier, glowTex, mats, pivot,
         right.crossVectors(UP, f.loopF).normalize();
         const c = tmp.copy(f.loopP).addScaledVector(UP, R).addScaledVector(f.loopF, 3);
         const want = new THREE.Vector3().copy(c).addScaledVector(right, -R * 2.3).addScaledVector(f.loopF, -R * 1.5);
-        want.y = Math.max(want.y, gY(want.x, want.z) + 2);
+        want.y = Math.max(want.y, gY(want.x, want.z) + 2, terrainAhead(want.x, want.z) - 4);
         const look = new THREE.Vector3().copy(c).lerp(rig.position, 0.55);
         camPos.lerp(want, Math.min(1, dt * 2.4));
         camLook.lerp(look, Math.min(1, dt * 5));
@@ -451,7 +454,7 @@ export function createSleighRide({ root, scene, kit, tier, glowTex, mats, pivot,
       camPos.lerp(want, k);
       camLook.lerp(look, Math.min(1, dt * 6));
       // Que nunca quede abajo del suelo (al aterrizar).
-      camPos.y = Math.max(camPos.y, gY(camPos.x, camPos.z) + 1.2);
+      camPos.y = Math.max(camPos.y, gY(camPos.x, camPos.z) + 1.2, terrainAhead(camPos.x, camPos.z) - 4);
       cam.position.copy(camPos);
       cam.lookAt(camLook);
       // Sensación de velocidad: la cámara se inclina un poco con las curvas y el campo de visión se abre al acelerar.
@@ -511,9 +514,12 @@ export function createSleighRide({ root, scene, kit, tier, glowTex, mats, pivot,
         // Mira adelante: si viene un árbol, una casa o un pilar, sube antes de llegar.
         const px = rig.position.x;
         const pz = rig.position.z;
-        const fl = Math.max(floorAt(px, pz), floorAt(px + fwd.x * 7, pz + fwd.z * 7) - 0.6, floorAt(px + fwd.x * 15, pz + fwd.z * 15) - 1.8);
+        // Las montañas se ven venir de más lejos (a 25 y 45 m): sube con tiempo, como un avión.
+        const fl = Math.max(floorAt(px, pz), floorAt(px + fwd.x * 7, pz + fwd.z * 7) - 0.6, floorAt(px + fwd.x * 15, pz + fwd.z * 15) - 1.8,
+          terrainAhead(px + fwd.x * 25, pz + fwd.z * 25) - 3, terrainAhead(px + fwd.x * 45, pz + fwd.z * 45) - 9);
         if (rig.position.y < fl) { rig.position.y += (fl - rig.position.y) * Math.min(1, dt * 3.5); f.vy = Math.max(f.vy, 0); }
-        const top = maxAlt();
+        // Sobre una montaña alta, el techo sube con ella.
+        const top = Math.max(maxAlt(), fl + 45);
         if (rig.position.y > top) { rig.position.y += (top - rig.position.y) * Math.min(1, dt * 2); f.vy = Math.min(f.vy, 0); }
         const want = BASE_SPEED + Math.max(0, -f.vy) * 0.6 + (input.boost ? 12 : 0);
         f.speed += (want - f.speed) * Math.min(1, dt * 1.5);
@@ -556,7 +562,9 @@ export function createSleighRide({ root, scene, kit, tier, glowTex, mats, pivot,
         const tg = f.curve.getTangentAt(Math.min(0.999, f.u), tmp);
         // De vuelta, que pase por arriba de lo que haya en el camino (casas, árboles, pilares), mirando un poco adelante.
         {
-          const ahead = f.u < 0.9 ? Math.max(floorAt(rig.position.x, rig.position.z), floorAt(rig.position.x + tg.x * 10, rig.position.z + tg.z * 10)) : -Infinity;
+          const la = Math.max(10, f.speed * 1.6);
+          const ahead = f.u < 0.9 ? Math.max(floorAt(rig.position.x, rig.position.z), floorAt(rig.position.x + tg.x * 10, rig.position.z + tg.z * 10),
+            terrainAhead(rig.position.x + tg.x * la, rig.position.z + tg.z * la) - 4) : -Infinity;
           const need = Math.max(0, ahead - rig.position.y);
           f.lift = (f.lift || 0) + (need - (f.lift || 0)) * Math.min(1, dt * (need > (f.lift || 0) ? 5 : 1.2));
           rig.position.y += f.lift;

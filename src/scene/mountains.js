@@ -1,0 +1,435 @@
+// Las montañas del jardín (modo Navidad): de verdad, quietas en el mundo, sembradas por una semilla. Antes la cordillera
+// iba con la cámara y, por más que volaras con el trineo, nunca llegabas. Ahora cada celda de CELL metros decide con un
+// hash si tiene un macizo (una cumbre con uno o dos hombros) y cada celda chica de HCELL, si tiene una loma con bosque.
+// Siempre sale lo mismo en el mismo lugar: te podés acercar, pasarles por arriba, rodearlas y volver a encontrarlas.
+// Un ruido de baja frecuencia las agrupa en cordones (con valles anchos entre medio), así parece una cordillera y no
+// conos sueltos. Cerca del jardín no hay nada (CLEAR y HCLEAR): el pueblito y el mundo abierto quedan como estaban.
+//
+// Se ven hasta TERRAIN_VIEW con su propia bruma: abajo, la misma niebla que el suelo (la base sale de la neblina del
+// valle) y arriba mucho menos (las cumbres asoman a la luz de la luna). Al borde de lo que existe ya son color niebla,
+// así no se nota cuando una aparece. Lejos van con menos caras (LOD). Más allá queda la cordillera del horizonte
+// (navidad.js), que sí va con la cámara pero está tan lejos que no se nota.
+//
+// Choques: `terrainHeight(x, z)` (alto del terreno en ese punto, o -Infinity) para el trineo, la cámara y el caminar
+// (`colliders.terrainAt`), y `terrainNear(x, z, pad)` para que el pueblito y los árboles no queden adentro de una montaña.
+import * as THREE from 'three';
+import { HALL_CENTER, uTime } from './world.js';
+import { mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+
+const CELL = 170; // celdas de los macizos
+const HCELL = 64; // celdas de las lomas
+const CLEAR = 250; // nada de montañas a menos de esto del jardín (ni siquiera sus faldas)
+const HCLEAR = 150; // ni lomas
+export const TERRAIN_VIEW = 760;
+const PEAK_REACH = 1.4; // cuánto más allá del radio puede llegar una falda (crestas, espolones)
+const HILL_REACH = 1.17;
+const LOD_NEAR = 380;
+
+let on = false;
+const cache = new Map();
+const hcache = new Map();
+// Prende o apaga las montañas (sólo existen en Navidad): sin esto, nadie choca con nada.
+export function setTerrainOn(v) {
+  on = !!v;
+  cache.clear();
+  hcache.clear();
+}
+export const terrainOn = () => on;
+
+function hash(ix, iz, k) {
+  let h = Math.imul(ix | 0, 374761393) ^ Math.imul(iz | 0, 668265263) ^ Math.imul(k | 0, 2246822519);
+  h = Math.imul(h ^ (h >>> 13), 1274126177);
+  h ^= h >>> 16;
+  h = Math.imul(h, 2654435761);
+  h ^= h >>> 15;
+  return (h >>> 0) / 4294967296;
+}
+// Ruido suave (de valor) en la grilla de celdas: agrupa las montañas en cordones.
+function vnoise(x, z) {
+  const ix = Math.floor(x);
+  const iz = Math.floor(z);
+  const fx = x - ix;
+  const fz = z - iz;
+  const sx = fx * fx * (3 - 2 * fx);
+  const sz = fz * fz * (3 - 2 * fz);
+  const a = hash(ix, iz, 91);
+  const b = hash(ix + 1, iz, 91);
+  const c = hash(ix, iz + 1, 91);
+  const d = hash(ix + 1, iz + 1, 91);
+  return a + (b - a) * sx + (c - a) * sz + (a - b - c + d) * sx * sz;
+}
+const rangeAt = (x, z) => 0.6 * vnoise(x / 520 + 7.1, z / 520 - 3.3) + 0.4 * vnoise(x / 230 - 1.7, z / 230 + 5.9);
+// El camino de llegada (del otro lado del río) queda despejado: la intro mira por ahí.
+const onArrival = (x, z) => Math.abs(x) < 60 && z > 20 && z < 340;
+
+function addPeak(list, x, z, H, r, e, rot, seed, tpl) {
+  const reach = r * e * PEAK_REACH;
+  if (Math.hypot(x - HALL_CENTER.x, z - HALL_CENTER.z) - reach < CLEAR) return;
+  if (onArrival(x, z) && Math.abs(x) - reach < 60) return;
+  list.push({ kind: 0, x, z, H, r, e, rot, seed, tpl, reach, cs: Math.cos(rot), sn: Math.sin(rot) });
+}
+// Lo que hay en la celda de macizos (i, j): una lista (vacía casi siempre cerca del jardín).
+function cellPeaks(i, j) {
+  const key = i * 100003 + j;
+  let list = cache.get(key);
+  if (list) return list;
+  list = [];
+  if (on) {
+    const cx = (i + 0.5) * CELL;
+    const cz = (j + 0.5) * CELL;
+    const rg = rangeAt(cx, cz);
+    const p = 0.1 + 0.8 * Math.min(1, Math.max(0, (rg - 0.36) / 0.32));
+    if (hash(i, j, 1) < p) {
+      const x = cx + (hash(i, j, 3) - 0.5) * CELL * 0.6;
+      const z = cz + (hash(i, j, 4) - 0.5) * CELL * 0.6;
+      const H = (70 + hash(i, j, 5) * 110) * (0.7 + 0.55 * rg);
+      const r = H * 0.72 + 30;
+      const e = 1 + hash(i, j, 6) * 0.5;
+      const rot = hash(i, j, 7) * Math.PI * 2;
+      const tpl = Math.floor(hash(i, j, 8) * 4);
+      addPeak(list, x, z, H, r, e, rot, hash(i, j, 9), tpl);
+      // Hombros: una o dos cumbres más bajas pegadas a la principal (forman el macizo).
+      const nS = hash(i, j, 10) < 0.35 ? 2 : 1;
+      for (let k = 0; k < nS; k++) {
+        const a = rot + (k ? Math.PI * (0.7 + hash(i, j, 12) * 0.6) : 0) + (hash(i, j, 11 + k) - 0.5) * 0.9;
+        const dd = r * (0.55 + hash(i, j, 13 + k) * 0.3);
+        const h2 = H * (0.42 + hash(i, j, 15 + k) * 0.3);
+        addPeak(list, x + Math.cos(a) * dd, z + Math.sin(a) * dd, h2, h2 * 0.72 + 26, 1 + hash(i, j, 17 + k) * 0.4,
+          hash(i, j, 19 + k) * Math.PI * 2, hash(i, j, 21 + k), (tpl + 1 + k) % 4);
+      }
+    }
+  }
+  if (cache.size > 6000) cache.clear();
+  cache.set(key, list);
+  return list;
+}
+// Lomas con bosque (más chicas y más seguidas).
+function cellHill(i, j) {
+  const key = i * 100003 + j;
+  if (hcache.has(key)) return hcache.get(key);
+  let it = null;
+  if (on) {
+    const cx = (i + 0.5) * HCELL;
+    const cz = (j + 0.5) * HCELL;
+    const rg = rangeAt(cx, cz);
+    if (hash(i, j, 31) < 0.16 + 0.3 * rg) {
+      const x = cx + (hash(i, j, 33) - 0.5) * HCELL * 0.5;
+      const z = cz + (hash(i, j, 34) - 0.5) * HCELL * 0.5;
+      const H = 9 + hash(i, j, 35) * 17 * (0.6 + rg);
+      const r = 22 + H * 0.9 + hash(i, j, 36) * 10;
+      const e = 1 + hash(i, j, 37) * 0.6;
+      const reach = r * e * HILL_REACH;
+      if (Math.hypot(x - HALL_CENTER.x, z - HALL_CENTER.z) - reach > HCLEAR && !(onArrival(x, z) && Math.abs(x) - reach < 60)) {
+        const rot = hash(i, j, 38) * Math.PI * 2;
+        it = { kind: 1, x, z, H, r, e, rot, seed: hash(i, j, 39), tpl: Math.floor(hash(i, j, 40) * 2), reach, cs: Math.cos(rot), sn: Math.sin(rot) };
+      }
+    }
+  }
+  if (hcache.size > 12000) hcache.clear();
+  hcache.set(key, it);
+  return it;
+}
+
+// (los hombros pueden caer hasta ~220 m afuera de su celda)
+const MAX_PEAK_REACH = (180 * 1.25 * 0.72 + 30) * 1.5 * PEAK_REACH + 220;
+const MAX_HILL_REACH = (22 + 26 * 0.9 + 10) * 1.6 * HILL_REACH;
+// Todo lo que puede tocar un círculo de radio R alrededor de (x, z).
+export function terrainItemsNear(x, z, R, out = []) {
+  if (!on) return out;
+  const reachP = R + MAX_PEAK_REACH;
+  for (let i = Math.floor((x - reachP) / CELL); i <= Math.floor((x + reachP) / CELL); i++) {
+    for (let j = Math.floor((z - reachP) / CELL); j <= Math.floor((z + reachP) / CELL); j++) {
+      for (const it of cellPeaks(i, j)) if (Math.hypot(it.x - x, it.z - z) < R + it.reach) out.push(it);
+    }
+  }
+  const reachH = R + MAX_HILL_REACH;
+  for (let i = Math.floor((x - reachH) / HCELL); i <= Math.floor((x + reachH) / HCELL); i++) {
+    for (let j = Math.floor((z - reachH) / HCELL); j <= Math.floor((z + reachH) / HCELL); j++) {
+      const it = cellHill(i, j);
+      if (it && Math.hypot(it.x - x, it.z - z) < R + it.reach) out.push(it);
+    }
+  }
+  return out;
+}
+
+// El punto en las coordenadas de la plantilla (sin el giro ni el estirón): ángulo y distancia (1 = radio de la base).
+const LOC = { a: 0, u: 0 };
+function local(it, x, z) {
+  const dx = x - it.x;
+  const dz = z - it.z;
+  const X = (dx * it.cs - dz * it.sn) / (it.r * it.e);
+  const Z = (dx * it.sn + dz * it.cs) / it.r;
+  LOC.u = Math.hypot(X, Z);
+  LOC.a = Math.atan2(Z, X);
+  return LOC;
+}
+const shapeOf = (it) => (it.kind === 0 ? PEAK_SHAPES[it.tpl] : HILL_SHAPES[it.tpl]);
+// Alto del terreno sobre una cosa: la misma forma que la malla (busca a qué altura el anillo pasa por ese punto).
+function surface(it, x, z) {
+  const { a, u } = local(it, x, z);
+  const sh = shapeOf(it);
+  if (u >= sh.r(a, 0)) return -Infinity;
+  let lo = 0;
+  let hi = 1;
+  for (let k = 0; k < 9; k++) {
+    const mid = (lo + hi) * 0.5;
+    if (sh.r(a, mid) > u) lo = mid;
+    else hi = mid;
+  }
+  // Un poquito de margen por los relieves de la malla (y las caras planas entre anillos).
+  return -2 + (it.H + 2) * Math.min(1, lo + 0.015);
+}
+
+const near = [];
+// Alto del terreno en (x, z) (-Infinity donde no hay nada). Cerca del jardín no cuesta nada.
+export function terrainHeight(x, z) {
+  if (!on || Math.hypot(x - HALL_CENTER.x, z - HALL_CENTER.z) < HCLEAR) return -Infinity;
+  near.length = 0;
+  terrainItemsNear(x, z, 0, near);
+  let m = -Infinity;
+  for (const it of near) m = Math.max(m, surface(it, x, z));
+  return m;
+}
+// ¿Hay una montaña o una loma a menos de `pad` metros de (x, z)? (para no poner casas ni árboles ahí)
+export function terrainNear(x, z, pad = 0) {
+  if (!on || Math.hypot(x - HALL_CENTER.x, z - HALL_CENTER.z) < HCLEAR - pad) return false;
+  near.length = 0;
+  terrainItemsNear(x, z, pad, near);
+  for (const it of near) {
+    const { a, u } = local(it, x, z);
+    if (u < shapeOf(it).r(a, 0) + pad / it.r) return true;
+  }
+  return false;
+}
+
+// ---------------------------------------------------------------- plantillas
+// Una montaña: anillos de la base (t = 0) a la cumbre (t = 1). `shape(a, t)` da el radio de cada anillo; la misma forma
+// sirve para la versión con muchas caras (cerca) y la de pocas (lejos).
+function peakShape(rnd) {
+  const s0 = rnd() * 50;
+  const s1 = rnd() * 50;
+  const s2 = rnd() * 50;
+  const s3 = rnd() * 50;
+  const ridge = 3 + Math.floor(rnd() * 3);
+  const lean = 0.06 + rnd() * 0.09;
+  const la = rnd() * Math.PI * 2;
+  return {
+    r(a, t) {
+      const warp = 0.35 * Math.sin(a * 2 + s1 + t * 2.5);
+      const ridges = 0.15 * Math.sin(a * ridge + s0 + warp) + 0.07 * Math.sin(a * (ridge * 2 + 1) + s2 + t * 5) + 0.035 * Math.sin(a * 13 + s3 + t * 9);
+      const spur = 0.1 * Math.abs(Math.cos((a * ridge + s0 + warp) * 0.5)) ** 8;
+      return (1 - t) ** 0.85 * (1 + (ridges + spur) * (1 - t * 0.35));
+    },
+    // La cumbre corrida un poco hacia un costado (ninguna montaña es un cono derecho).
+    c(t) { return [Math.cos(la) * lean * t * t, Math.sin(la) * lean * t * t]; },
+    y(a, t) { return t + (t > 0 && t < 1 ? 0.012 * Math.sin(a * 9 + s2 + t * 17) : 0); },
+  };
+}
+function hillShape(rnd) {
+  const s0 = rnd() * 50;
+  const s1 = rnd() * 50;
+  return {
+    r(a, t) { return (Math.acos(Math.min(1, Math.max(-1, 2 * t - 1))) / Math.PI) * (1 + 0.1 * Math.sin(a * 3 + s0) + 0.05 * Math.sin(a * 7 + s1)); },
+    c() { return [0, 0]; },
+    y(a, t) { return t; },
+  };
+}
+// Las formas son siempre las mismas (semilla fija): la malla y los choques usan la misma.
+const shapeRnd = (() => { let q = 51713; return () => { q = (q * 16807) % 2147483647; return q / 2147483647; }; })();
+const PEAK_SHAPES = Array.from({ length: 4 }, () => peakShape(shapeRnd));
+const HILL_SHAPES = Array.from({ length: 2 }, () => hillShape(shapeRnd));
+
+function build(shape, RS, HS) {
+  const pos = [];
+  const at = (i, j) => {
+    const t = j / HS;
+    const a = (i / RS) * Math.PI * 2;
+    const rad = shape.r(a, t);
+    const [ox, oz] = shape.c(t);
+    return [Math.cos(a) * rad + ox, shape.y(a, t), Math.sin(a) * rad + oz];
+  };
+  for (let j = 0; j < HS; j++) {
+    for (let i = 0; i < RS; i++) {
+      const a = at(i, j);
+      const b = at(i + 1, j);
+      const c = at(i + 1, j + 1);
+      const d = at(i, j + 1);
+      pos.push(...a, ...d, ...b);
+      if (j < HS - 1) pos.push(...b, ...d, ...c); // el último anillo es un punto: sin triángulos vacíos
+    }
+  }
+  // Unida (con índice): las normales salen suaves. Sin índice cada triángulo tenía su normal y se veían facetas.
+  let g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g = mergeVertices(g, 1e-4);
+  g.computeVertexNormals();
+  g.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 1e5);
+  return g;
+}
+
+// ---------------------------------------------------------------- material
+const VERT = /* glsl */ `
+  attribute vec4 aInfo; // x: alto, y: semilla, z: tipo (0 montaña, 1 loma)
+  varying vec3 vN; varying vec3 vW; varying vec4 vInfo;
+  void main(){
+    vInfo = aInfo;
+    mat4 im = instanceMatrix;
+    vec3 s2 = max(vec3(dot(im[0].xyz, im[0].xyz), dot(im[1].xyz, im[1].xyz), dot(im[2].xyz, im[2].xyz)), vec3(1e-6));
+    vN = mat3(modelMatrix) * (mat3(im) * (normal / s2));
+    vec4 w = modelMatrix * im * vec4(position, 1.0);
+    vW = w.xyz;
+    gl_Position = projectionMatrix * viewMatrix * w;
+  }`;
+const FRAG = /* glsl */ `
+  uniform vec3 uFog; uniform float uDen; uniform vec3 uMoon; uniform float uTime; uniform float uView;
+  varying vec3 vN; varying vec3 vW; varying vec4 vInfo;
+  float h3(vec3 p){ return fract(sin(dot(p, vec3(127.1, 311.7, 74.7))) * 43758.5453); }
+  float n3(vec3 p){ vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+    return mix(mix(mix(h3(i), h3(i + vec3(1,0,0)), f.x), mix(h3(i + vec3(0,1,0)), h3(i + vec3(1,1,0)), f.x), f.y),
+               mix(mix(h3(i + vec3(0,0,1)), h3(i + vec3(1,0,1)), f.x), mix(h3(i + vec3(0,1,1)), h3(i + vec3(1,1,1)), f.x), f.y), f.z); }
+  void main(){
+    float H = max(vInfo.x, 1.0);
+    float seed = vInfo.y * 31.0;
+    float hill = vInfo.z;
+    float d = length(vW - cameraPosition);
+    // Relieve fino (cerca): la normal se tuerce con ruido, así la ladera no queda lisa como plástico.
+    vec3 q = vW * 0.11 + seed;
+    vec3 bump = vec3(n3(q) - 0.5, 0.0, n3(q + 17.3) - 0.5) + 0.5 * vec3(n3(q * 3.1) - 0.5, 0.0, n3(q * 3.1 + 9.1) - 0.5);
+    vec3 n = normalize(vN + vec3(0.0, 1e-4, 0.0));
+    n = normalize(n + bump * 0.55 * (1.0 - smoothstep(150.0, 420.0, d)) * (1.0 - 0.6 * hill));
+    float g = n3(vW * 0.045 + seed);
+    float g2 = n3(vW * 0.33 + seed);
+    float g3 = n3(vW * 1.7);
+    // Roca: estratos que se ondulan y grano.
+    vec3 rock = mix(vec3(0.085, 0.08, 0.13), vec3(0.17, 0.155, 0.23), g) * (0.82 + 0.3 * g2);
+    rock *= 0.88 + 0.12 * sin(vW.y * 0.42 + g * 6.0);
+    // Bosque de pinos en las faldas que no son muy empinadas (en las lomas, casi todo), con nieve en las copas.
+    float tl = mix(34.0 + g * 22.0, H * 0.82, hill);
+    float forest = (1.0 - smoothstep(tl - 6.0, tl + 4.0, vW.y)) * smoothstep(0.38, 0.62, n.y + (g2 - 0.5) * 0.3);
+    float pn = n3(vW * vec3(0.75, 0.22, 0.75) + seed);
+    vec3 pine = vec3(0.035, 0.07, 0.075) * (0.6 + 0.8 * pn);
+    pine = mix(pine, vec3(0.42, 0.48, 0.66), smoothstep(0.5, 0.8, g3) * 0.55 * smoothstep(0.5, 0.8, n.y));
+    // Nieve: sobre la línea de nieve en lo que no es muy empinado; en la cumbre, toda.
+    float line = mix(H * 0.34 + (g - 0.5) * H * 0.28, -10.0, hill);
+    float steep = smoothstep(0.22, 0.55, n.y + (g2 - 0.5) * 0.45 + (n3(vW * vec3(0.4, 0.06, 0.4) + seed) - 0.5) * 0.5);
+    float snow = smoothstep(line - 5.0, line + 5.0, vW.y) * mix(steep, 1.0, smoothstep(H * 0.84, H * 0.96, vW.y) * (1.0 - hill));
+    // Canaletas de nieve que bajan por las laderas.
+    float gully = smoothstep(0.64, 0.72, n3(vec3(atan(vW.z - 0.37, vW.x + 0.11) * 40.0, vW.y * 0.04, seed)));
+    snow = max(snow, gully * smoothstep(line * 0.5, line, vW.y) * 0.85 * (1.0 - hill));
+    snow = clamp(snow, 0.0, 1.0);
+    vec3 sn = vec3(0.5, 0.56, 0.76) * (0.92 + 0.08 * g2);
+    vec3 c = mix(rock, pine, forest);
+    c = mix(c, sn, snow * (1.0 - forest * 0.75));
+    // Luz de la luna y el cielo.
+    float moon = max(dot(n, uMoon), 0.0);
+    c *= 0.24 + 0.78 * moon + 0.08 * max(n.y, 0.0);
+    // La aurora tiñe de verde las laderas que miran al norte.
+    float north = clamp(-n.z, 0.0, 1.0);
+    c += vec3(0.04, 0.17, 0.12) * north * (0.55 + 0.45 * sin(uTime * 0.2 + vW.x * 0.004)) * (0.25 + snow) * 0.8;
+    // Destellos de la nieve bajo la luna (sólo cerca, si no titila todo).
+    c += vec3(0.5, 0.6, 0.9) * step(0.9965, h3(floor(vW * 1.4))) * snow * moon * (1.0 - smoothstep(120.0, 300.0, d));
+    // Bruma: abajo la misma niebla que el suelo; arriba mucho menos (las cumbres asoman sobre la neblina del valle).
+    float fogF = 1.0 - exp(-uDen * uDen * d * d);
+    float alt = clamp(vW.y / 130.0, 0.0, 1.0);
+    fogF *= mix(1.0, 0.32, alt * alt * (3.0 - 2.0 * alt));
+    fogF = max(fogF, smoothstep(140.0, uView, d) * 0.62);
+    // Al borde de lo que existe, ya son niebla (no se nota cuando aparecen).
+    fogF = max(fogF, smoothstep(uView - 170.0, uView - 15.0, d));
+    c = mix(c, uFog, clamp(fogF, 0.0, 1.0));
+    gl_FragColor = vec4(c, 1.0);
+    #include <tonemapping_fragment>
+    #include <colorspace_fragment>
+  }`;
+
+function pool(geo, mat, cap) {
+  geo.setAttribute('aInfo', new THREE.InstancedBufferAttribute(new Float32Array(cap * 4), 4).setUsage(THREE.DynamicDrawUsage));
+  const m = new THREE.InstancedMesh(geo, mat, cap);
+  m.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  m.count = 0;
+  m.frustumCulled = false;
+  m.userData.cap = cap;
+  m.userData.noSnow = true;
+  m.name = 'montañas';
+  return m;
+}
+
+export function createMountains(root, { tier, fog, moon }) {
+  const low = !tier || tier.grass < 10000;
+  const U = {
+    uFog: { value: fog ? fog.color : new THREE.Color('#1a2140') },
+    uDen: { value: fog ? fog.density : 0.009 },
+    uMoon: { value: moon.clone().normalize() },
+    uView: { value: low ? TERRAIN_VIEW - 120 : TERRAIN_VIEW },
+    uTime,
+  };
+  const mat = new THREE.ShaderMaterial({ vertexShader: VERT, fragmentShader: FRAG, uniforms: U, fog: false });
+  mat.userData.noSnow = true;
+  const peakNear = PEAK_SHAPES.map((s) => pool(build(s, low ? 40 : 56, low ? 16 : 22), mat, low ? 6 : 10));
+  const peakFar = PEAK_SHAPES.map((s) => pool(build(s, low ? 18 : 24, low ? 7 : 9), mat, low ? 26 : 36));
+  const hillNear = HILL_SHAPES.map((s) => pool(build(s, low ? 22 : 30, low ? 6 : 8), mat, low ? 16 : 24));
+  const hillFar = HILL_SHAPES.map((s) => pool(build(s, 12, 4), mat, low ? 60 : 90));
+  const all = [...peakNear, ...peakFar, ...hillNear, ...hillFar];
+  const group = new THREE.Group();
+  group.name = 'montañas';
+  group.userData.noSnow = true;
+  group.add(...all);
+  root.add(group);
+
+  const M = new THREE.Matrix4();
+  const Q = new THREE.Quaternion();
+  const S = new THREE.Vector3();
+  const P = new THREE.Vector3();
+  const Y = new THREE.Vector3(0, 1, 0);
+  const built = new THREE.Vector3(1e9, 0, 1e9);
+  const list = [];
+  let shown = 0;
+  function put(m, it) {
+    if (m.count >= m.userData.cap) return;
+    const i = m.count++;
+    // La rotación de la malla y la de los choques son la misma: x local estirado `e`.
+    Q.setFromAxisAngle(Y, it.rot);
+    M.compose(P.set(it.x, -2, it.z), Q, S.set(it.r * it.e, it.H + 2, it.r));
+    m.setMatrixAt(i, M);
+    m.geometry.attributes.aInfo.array.set([it.H, it.seed, it.kind, 0], i * 4);
+  }
+  function rebuild(cx, cz) {
+    built.set(cx, 0, cz);
+    for (const m of all) m.count = 0;
+    list.length = 0;
+    terrainItemsNear(cx, cz, U.uView.value.valueOf(), list);
+    // Las más cercanas primero (si no alcanza el lugar, se quedan afuera las de más lejos).
+    list.sort((a, b) => Math.hypot(a.x - cx, a.z - cz) - a.reach - (Math.hypot(b.x - cx, b.z - cz) - b.reach));
+    for (const it of list) {
+      const dEdge = Math.hypot(it.x - cx, it.z - cz) - it.reach;
+      const isNear = dEdge < LOD_NEAR;
+      if (it.kind === 0) {
+        const k = it.tpl;
+        const m = isNear && peakNear[k].count < peakNear[k].userData.cap ? peakNear[k] : peakFar[k];
+        put(m, it);
+      } else {
+        const m = isNear && hillNear[it.tpl].count < hillNear[it.tpl].userData.cap ? hillNear[it.tpl] : hillFar[it.tpl];
+        put(m, it);
+      }
+    }
+    shown = list.length;
+    for (const m of all) {
+      m.instanceMatrix.needsUpdate = true;
+      m.geometry.attributes.aInfo.needsUpdate = true;
+    }
+  }
+  return {
+    group,
+    get count() { return shown; },
+    // Para probar: qué hay cerca de un punto y qué alto es el terreno ahí.
+    near(x, z, R) { return terrainItemsNear(x, z, R, []); },
+    heightAt: terrainHeight,
+    // Con la cámara (o lo que se mueva) y la niebla de este cuadro.
+    update(cam, fogNow) {
+      if (fogNow) {
+        U.uDen.value = fogNow.density;
+        if (U.uFog.value !== fogNow.color) U.uFog.value = fogNow.color;
+      }
+      if (Math.hypot(cam.x - built.x, cam.z - built.z) > 24) rebuild(cam.x, cam.z);
+    },
+  };
+}

@@ -375,6 +375,16 @@ async function full(b, tag, dev) {
       await p.evaluate(() => document.querySelector('#sh-turbo')?.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, pointerId: 7 })));
       check(tag, 'Navidad: turbo del trineo', fast, `${await p.evaluate(() => window.__huellita.xmas.ride.speed.toFixed(1))} m/s`);
     }
+    {
+      // Montañas de verdad (ancladas al mundo, no siguen a la cámara): hay, y donde hay una el terreno sube.
+      const mt = await p.evaluate(() => {
+        const m = window.__huellita.xmas?.mountains;
+        if (!m) return null;
+        const it = m.near(0, 0, 600).find((x) => x.kind === 0);
+        return { n: m.count, top: it ? Math.round(m.heightAt(it.x, it.z)) : -1, H: it ? Math.round(it.H) : 0, home: m.heightAt(0, 30) < 0 };
+      });
+      check(tag, 'Navidad: montañas alcanzables', !!mt && mt.n > 20 && mt.top > mt.H * 0.6 && mt.home, JSON.stringify(mt));
+    }
     if (board) {
       await p.evaluate(() => document.querySelector('#sh-home')?.click());
       const landed = await p.waitForFunction(() => !window.__huellita.sleighing, null, { timeout: 150000 * SLOW }).then(() => true, () => false);

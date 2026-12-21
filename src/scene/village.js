@@ -12,6 +12,7 @@
 // relieve (normal perturbada por derivadas). Así no hay texturas que bajar ni memoria de más en el celular.
 import * as THREE from 'three';
 import { GARDEN_RADIUS, inWater, openBridgeInfo, uTime, WIND_DIR, setOpenReserve } from './world.js';
+import { terrainNear } from './mountains.js';
 
 const TYPES = ['house_a', 'house_b', 'house_c', 'house_d'];
 // Choques de cada casa (medio ancho x, medio fondo z y corrimiento en z del centro: la galería de troncos sale adelante).
@@ -86,7 +87,8 @@ function cellHouses(cx, cz) {
   const h = hash(cx, cz, 3);
   const ox = (cx + 0.3 + r01(h, 3) * 0.4) * CELL;
   const oz = (cz + 0.3 + r01(h, 7) * 0.4) * CELL;
-  if (h % 5 <= 1 && Math.hypot(ox, oz) > 104 && !onArrival(ox, oz)) {
+  // Ni adentro de una montaña o una loma (mountains.js).
+  if (h % 5 <= 1 && Math.hypot(ox, oz) > 104 && !onArrival(ox, oz) && !terrainNear(ox, oz, 16)) {
     const n = 1 + ((h >>> 9) % 3);
     const off = r01(h, 13) * Math.PI * 2;
     for (let k = 0; k < n; k++) {
@@ -276,6 +278,7 @@ export function createVillage(parent, { kit, tier, colliders, kitMaterial, pixel
   setOpenReserve((x, z) => {
     if (Math.hypot(x, z) < GARDEN_RADIUS + 6) return false;
     for (const hs of housesAround(x, z)) if (Math.hypot(x - hs.x, z - hs.z) < 8.5) return true;
+    if (terrainNear(x, z, 1)) return true; // ni en las faldas de una montaña
     return false;
   });
 

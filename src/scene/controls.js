@@ -27,6 +27,8 @@ export function createBlocker(colliders) {
         if (Math.hypot(x - c.x, z - c.z) < c.r + body) return true;
       }
     }
+    // Las montañas y lomas de Navidad: se camina hasta el pie (subirlas, no).
+    if (!colliders.up && colliders.terrainAt && colliders.terrainAt(x, z) > 0.35) return true;
     if (!colliders.up && colliders.village) {
       for (const c of colliders.village) {
         if (Math.hypot(x - c.x, z - c.z) < c.r + body) return true;
@@ -634,6 +636,11 @@ export function createControls(camera, dom, colliders, { reduced = false } = {})
         return;
       }
       camera.position.copy(wantPos);
+      // Al pie de una loma o una montaña (Navidad), la cámara no se mete adentro: sube por la ladera.
+      if (!colliders.up && colliders.terrainAt) {
+        const th = colliders.terrainAt(camera.position.x, camera.position.z);
+        if (th > camera.position.y - 1.2) camera.position.y = th + 1.2;
+      }
       lookAt.copy(wantLook);
       camera.lookAt(lookAt);
     },

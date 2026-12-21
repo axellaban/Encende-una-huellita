@@ -293,9 +293,21 @@ Node 22. Sin dependencias de servidor (sólo `three` y `vite`).
     las cascadas no pasan de ~0,9 de brillo** con el sol de frente: más que eso y el bloom las vuelve un manchón blanco.
     Los pilares son cilindros con pliegues y cornisas deformados **antes** de sacar el índice (si no, se rajan) y el color
     de cada cara sale de franjas por altura (`tint`), no al azar.
-    **La cordillera del jardín** (`createFarRange` en `navidad.js`): ~54 montañas (34 en Ahorro/Media) a 255-330 m que van
-    con la cámara, nevadas arriba, iluminadas por la luna, con reflejo verde de la aurora hacia el norte y su propia bruma
-    (sin niebla de three). Desde el suelo asoman detrás de las colinas; volando en el trineo se ven enteras.
+    **Montañas de verdad en el jardín** (`src/scene/mountains.js`, 21/12, sólo Navidad): **ancladas al mundo** (antes todo lo
+    lejano iba con la cámara y nunca se llegaba). Sembradas por celdas como el valle: macizos en celdas de 170 m (pico + 1-2
+    hombros, 50-180 m de alto) y lomas en celdas de 64 m, agrupados con un ruido de baja frecuencia (`rangeAt`), así hay
+    cordilleras y llanos. Nada a menos de 250 m del salón (lomas: 150 m) ni sobre el camino de llegada. Se dibujan con pools
+    de `InstancedMesh` por plantilla (4 picos, 2 lomas; con índice para que las normales salgan suaves) y dos niveles de
+    detalle; se rearman cada 24 m (~0,25 ms). Shader propio: bosque de pinos en las faldas, roca con estratos, línea de
+    nieve, canaletas, relieve fino en la normal, luna, aurora y una bruma que abajo es la niebla del suelo y arriba mucho
+    menos; a `TERRAIN_VIEW` (760 m) ya son niebla. **Choques con la misma forma que la malla**: `terrainHeight(x, z)`
+    (bisección del anillo) queda en `colliders.terrainAt`: el trineo sube antes de llegar (mira 25 y 45 m adelante) y su
+    techo se corre arriba de la cumbre; la cámara no entra en la ladera y al caminar te frena el pie de la montaña
+    (`createBlocker`). `terrainNear` saca de ahí casas (`village.js`) y árboles del mundo abierto (`setOpenReserve`).
+    En Navidad el suelo es un disco de 880 m (repetición de 8 m) y se esconden las colinas y el pueblito pintado del
+    horizonte (iban con la cámara).
+    **La cordillera del fondo** (`createFarRange` en `navidad.js`): ~54 montañas (34 en Ahorro/Media) a 805-865 m que van
+    con la cámara, más allá de las de verdad: sólo dan el horizonte, casi tapadas por la bruma.
     **Cámara del vuelo**: se inclina en las curvas (`f.bank`) y abre el campo visual con la velocidad (hasta +13°);
     `ride.resetCamera(camera)` lo deja como estaba al bajar.
     **Cielo de invierno de día** (los pisos del cielo con `uWinter`): dos parhelios a los costados del sol, el círculo

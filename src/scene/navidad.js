@@ -18,6 +18,7 @@ import { jingle } from '../audio.js';
 import { createSleighRide } from './sleighride.js';
 import { createVillage } from './village.js';
 import { valleyItemsNear, valleyClearance, valleyNearest } from './valley.js';
+import { createMountains, setTerrainOn, terrainHeight } from './mountains.js';
 
 const KEY = 'huellita.navidad';
 
@@ -116,6 +117,17 @@ export function applyWinter(scene, world, nightPalette, tier) {
   };
   world.fog.density *= 1.12;
   world.ground.traverse((o) => {
+    // El suelo llega hasta el horizonte (volando alto se veía el borde) y las colinas y el pueblito pintado que iban con
+    // la cámara se esconden: ahora hay montañas, lomas y casas de verdad (mountains.js, village.js).
+    if (o.name === 'ground' && o.isMesh && !o.userData.wide) {
+      o.userData.wide = true;
+      const R = 880;
+      o.geometry.dispose();
+      o.geometry = new THREE.CircleGeometry(R, 96);
+      // Misma baldosa de 8 m (el suelo se corre de a 8 m: así no se nota el salto).
+      if (o.material.map) o.material.map.repeat.set((R * 2) / 8, (R * 2) / 8);
+    }
+    if (o.name === 'colinas' && o.parent) o.parent.visible = false;
     // Colinas lejanas nevadas.
     if (o.name === 'colinas') {
       const c = o.geometry.attributes.color;
@@ -1054,9 +1066,9 @@ function iceTexture(size) {
 }
 
 // ---------- la cordillera nevada del horizonte ----------
-// Montañas enormes y lejanas (a 250-330 m) con las cumbres nevadas, iluminadas por la luna y con un reflejo verde de
-// la aurora del lado norte. Van con la cámara (como el cielo): desde el suelo asoman detrás de las colinas y, volando
-// en el trineo, se ven enteras. Sin niebla de three (las taparía): su propia bruma las funde con la noche abajo.
+// El último telón: montañas enormes y muy lejanas (a 805-865 m) con las cumbres nevadas, iluminadas por la luna y con un
+// reflejo verde de la aurora del lado norte. Van con la cámara (como el cielo), pero tan lejos y con tanta bruma que no
+// se nota: las montañas de verdad, que sí se alcanzan, están adelante (mountains.js). Sin niebla de three.
 function createFarRange(root, tier, fogColor) {
   const low = tier.grass < 10000;
   const N = low ? 34 : 54;
@@ -1067,12 +1079,12 @@ function createFarRange(root, tier, fogColor) {
   const HS = low ? 6 : 8;
   for (let i = 0; i < N; i++) {
     const a = (i / N) * Math.PI * 2 + (rnd() - 0.5) * 0.08;
-    const R = 255 + rnd() * 75;
+    const R = 805 + rnd() * 60;
     const cx = Math.sin(a) * R;
     const cz = Math.cos(a) * R;
     // Más altas hacia el norte (detrás del salón, donde está la aurora).
     const north = Math.max(0, -Math.cos(a));
-    const H = 30 + rnd() * 42 + north * 38;
+    const H = (30 + rnd() * 42 + north * 38) * 2.5;
     const B = H * (0.95 + rnd() * 0.5);
     const seed = rnd() * 100;
     const ridge = 3 + Math.floor(rnd() * 3);
@@ -1121,8 +1133,8 @@ function createFarRange(root, tier, fogColor) {
         // Destellos de nieve bajo la luna.
         c += vec3(0.5, 0.6, 0.9) * step(0.997, h3(floor(vP * 1.5))) * snow * moon;
         // Bruma de la noche: lejos se aclaran apenas y la base se pierde en la niebla.
-        float low = 1.0 - smoothstep(2.0, 34.0, vP.y);
-        c = mix(c, uFog, 0.4 + 0.55 * low);
+        float low = 1.0 - smoothstep(2.0, 90.0, vP.y);
+        c = mix(c, uFog, 0.58 + 0.4 * low);
         gl_FragColor = vec4(c, 1.0);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
@@ -1601,6 +1613,9 @@ export function createNavidad(scene, { kit, tier, colliders, ground, pixelRatio 
   const root = new THREE.Group();
   root.name = 'navidad';
   root.userData.noSnow = true;
+  // Las montañas y lomas de verdad (antes que el pueblito: sus casas les dejan lugar).
+  setTerrainOn(true);
+  colliders.terrainAt = terrainHeight;
   ground.add(root); // con el suelo del jardín: en los pisos del cielo se esconde
   const inHall = new THREE.Group(); // lo que va pegado al salón (sigue visible arriba)
   inHall.userData.noSnow = true;
@@ -2000,6 +2015,7 @@ export function createNavidad(scene, { kit, tier, colliders, ground, pixelRatio 
   // ---------- la laguna congelada para patinar ----------
   const lake = createIceLake(root, colliders, tier, kit, glowTex, reduced);
   const range = createFarRange(root, tier, scene.fog ? scene.fog.color : new THREE.Color(WINTER.fog));
+  const mountains = createMountains(root, { tier, fog: scene.fog, moon: MOON });
 
   // ---------- el muñeco de nieve de todos ----------
   const snowman = createSnowman(root, colliders, tier, glowTex);
@@ -2255,6 +2271,7 @@ export function createNavidad(scene, { kit, tier, colliders, ground, pixelRatio 
   return {
     root,
     village,
+    mountains,
     pickables,
     reindeer,
     snowman,
@@ -2288,6 +2305,7 @@ export function createNavidad(scene, { kit, tier, colliders, ground, pixelRatio 
     flySleigh() { sky?.launch(lastCam, lastDir); return !!sky; },
     update(dt, t, camPos, player, indoor = false, up = false, camDir = null) {
       for (const f of animated) f(t);
+      if (!up) mountains.update(camPos, scene.fog);
       village?.update(player ? player.x : camPos.x, player ? player.z : camPos.z, up);
       updateReindeer(dt, t, player);
       snowman.update(dt, t);
