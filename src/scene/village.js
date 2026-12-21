@@ -443,6 +443,7 @@ export function createVillage(parent, { kit, tier, colliders, kitMaterial, pixel
 
   return {
     group,
+    mats: { house: body, glow }, // para las cabañitas del valle del piso 99
     get count() { return shown.length; },
     houses: shown,
     // Llamar con la posición del personaje: rearma lo que se ve cada 10 m caminados.

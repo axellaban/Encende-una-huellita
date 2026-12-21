@@ -17,6 +17,7 @@ import { glowTexture } from './textures.js';
 import { jingle } from '../audio.js';
 import { createSleighRide } from './sleighride.js';
 import { createVillage } from './village.js';
+import { valleyItemsNear, valleyClearance, valleyNearest } from './valley.js';
 
 const KEY = 'huellita.navidad';
 
@@ -1052,6 +1053,95 @@ function iceTexture(size) {
   return t;
 }
 
+// ---------- la cordillera nevada del horizonte ----------
+// Montañas enormes y lejanas (a 250-330 m) con las cumbres nevadas, iluminadas por la luna y con un reflejo verde de
+// la aurora del lado norte. Van con la cámara (como el cielo): desde el suelo asoman detrás de las colinas y, volando
+// en el trineo, se ven enteras. Sin niebla de three (las taparía): su propia bruma las funde con la noche abajo.
+function createFarRange(root, tier, fogColor) {
+  const low = tier.grass < 10000;
+  const N = low ? 34 : 54;
+  const rnd = (() => { let q = 9871; return () => { q = (q * 16807) % 2147483647; return q / 2147483647; }; })();
+  const pos = [];
+  const aux = [];
+  const RS = low ? 10 : 14;
+  const HS = low ? 6 : 8;
+  for (let i = 0; i < N; i++) {
+    const a = (i / N) * Math.PI * 2 + (rnd() - 0.5) * 0.08;
+    const R = 255 + rnd() * 75;
+    const cx = Math.sin(a) * R;
+    const cz = Math.cos(a) * R;
+    // Más altas hacia el norte (detrás del salón, donde está la aurora).
+    const north = Math.max(0, -Math.cos(a));
+    const H = 30 + rnd() * 42 + north * 38;
+    const B = H * (0.95 + rnd() * 0.5);
+    const seed = rnd() * 100;
+    const ridge = 3 + Math.floor(rnd() * 3);
+    const at = (ii, jj) => {
+      const t = jj / HS;
+      const an = (ii / RS) * Math.PI * 2;
+      const rad = B * (1 - t) ** 0.9 * (1 + (0.18 * Math.sin(an * ridge + seed) + 0.08 * Math.sin(an * 7 + seed * 2 + t * 4)) * (1 - t * 0.4));
+      return [cx + Math.cos(an) * rad, -6 + t * (H + 6), cz + Math.sin(an) * rad];
+    };
+    for (let jj = 0; jj < HS; jj++) {
+      for (let ii = 0; ii < RS; ii++) {
+        const A = at(ii, jj); const Bq = at(ii + 1, jj); const C = at(ii + 1, jj + 1); const D = at(ii, jj + 1);
+        for (const v of [A, D, Bq, Bq, D, C]) { pos.push(...v); aux.push(H, seed); }
+      }
+    }
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  geo.setAttribute('aux', new THREE.Float32BufferAttribute(aux, 2));
+  geo.computeVertexNormals();
+  const mat = new THREE.ShaderMaterial({
+    fog: false,
+    uniforms: { uFog: { value: fogColor }, uMoon: { value: MOON.clone().normalize() }, uTime },
+    vertexShader: `attribute vec2 aux; varying vec3 vN; varying vec3 vP; varying vec2 vA;
+      void main(){ vN = normal; vP = position; vA = aux; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+    fragmentShader: `uniform vec3 uFog; uniform vec3 uMoon; uniform float uTime; varying vec3 vN; varying vec3 vP; varying vec2 vA;
+      float h3(vec3 p){ return fract(sin(dot(p, vec3(127.1, 311.7, 74.7))) * 43758.5453); }
+      float n3(vec3 p){ vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+        return mix(mix(mix(h3(i), h3(i + vec3(1,0,0)), f.x), mix(h3(i + vec3(0,1,0)), h3(i + vec3(1,1,0)), f.x), f.y),
+                   mix(mix(h3(i + vec3(0,0,1)), h3(i + vec3(1,0,1)), f.x), mix(h3(i + vec3(0,1,1)), h3(i + vec3(1,1,1)), f.x), f.y), f.z); }
+      void main(){
+        vec3 n = normalize(vN);
+        float H = vA.x;
+        float g = n3(vP * 0.08 + vA.y);
+        float line = H * 0.42 + (g - 0.5) * 16.0;
+        float steep = smoothstep(0.15, 0.5, n.y + (n3(vP * vec3(0.3, 0.05, 0.3) + vA.y) - 0.5) * 0.6);
+        float snow = smoothstep(line - 4.0, line + 4.0, vP.y) * mix(steep, 1.0, smoothstep(H * 0.85, H * 0.95, vP.y));
+        vec3 rock = mix(vec3(0.09, 0.08, 0.15), vec3(0.16, 0.14, 0.24), g);
+        vec3 sn = vec3(0.5, 0.57, 0.78);
+        vec3 c = mix(rock, sn, snow);
+        float moon = max(dot(n, uMoon), 0.0);
+        c *= 0.22 + 0.72 * moon;
+        // La aurora tiñe de verde las laderas que miran al norte.
+        float north = clamp(-n.z, 0.0, 1.0) * smoothstep(0.0, 1.0, -normalize(vP).z);
+        c += vec3(0.05, 0.2, 0.14) * north * (0.6 + 0.4 * sin(uTime * 0.2 + vP.x * 0.01)) * (0.4 + snow);
+        // Destellos de nieve bajo la luna.
+        c += vec3(0.5, 0.6, 0.9) * step(0.997, h3(floor(vP * 1.5))) * snow * moon;
+        // Bruma de la noche: lejos se aclaran apenas y la base se pierde en la niebla.
+        float low = 1.0 - smoothstep(2.0, 34.0, vP.y);
+        c = mix(c, uFog, 0.4 + 0.55 * low);
+        gl_FragColor = vec4(c, 1.0);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+      }`,
+  });
+  const mesh = new THREE.Mesh(geo, mat);
+  mesh.name = 'cordillera';
+  mesh.frustumCulled = false;
+  mesh.renderOrder = -2;
+  mesh.userData.noSnow = true;
+  mesh.onBeforeRender = (r, sc, cam) => {
+    mesh.position.set(cam.position.x, 0, cam.position.z);
+    mesh.updateMatrixWorld();
+    mesh.modelViewMatrix.multiplyMatrices(cam.matrixWorldInverse, mesh.matrixWorld);
+  };
+  root.add(mesh);
+  return mesh;
+}
+
 function createIceLake(root, colliders, tier, kit, glowTex, reduced) {
   const L = ICE_LAKE;
   const gy = groundY(L.x, L.z, false);
@@ -1297,6 +1387,8 @@ function createIceLake(root, colliders, tier, kit, glowTex, reduced) {
 }
 
 function createFireplace(root, colliders, tier, kit, glowTex, reduced) {
+  let mugMat = null; // el mismo material para las tazas del tocón y la que tenés en la mano (no compila otro)
+  const handSteam = [];
   if (!kit?.fire_ring) return null;
   const [cx, cz] = findClear(colliders, -10.5, 10.5, 2.6);
   fireUniforms.uFire.value.set(cx, 0.55, cz);
@@ -1350,7 +1442,7 @@ function createFireplace(root, colliders, tier, kit, glowTex, reduced) {
     root.add(st);
     colliders.circles.push({ x: sx, z: sz, r: 0.34, ground: true });
     if (kit.mug) {
-      const mugMat = fireLit(kitMaterial(tier, tier.ultra ? { roughness: 0.35 } : {}));
+      mugMat = mugMat || fireLit(kitMaterial(tier, tier.ultra ? { roughness: 0.35 } : {}));
       for (const [ox, oz, ry] of [[0.09, 0.05, 0.6], [-0.1, -0.04, 2.6]]) {
         const m = new THREE.Mesh(kit.mug, mugMat);
         const c = Math.cos(a), s = Math.sin(a);
@@ -1451,6 +1543,33 @@ function createFireplace(root, colliders, tier, kit, glowTex, reduced) {
   return {
     center,
     seats,
+    // Una taza de chocolate para tener en la mano (con su vapor). El grupo tiene el centro de la taza en el origen.
+    makeMug() {
+      if (!kit.mug) return null;
+      mugMat = mugMat || fireLit(kitMaterial(tier, tier.ultra ? { roughness: 0.35 } : {}));
+      const g = new THREE.Group();
+      g.name = 'taza-en-la-mano';
+      const m = new THREE.Mesh(kit.mug, mugMat);
+      m.scale.setScalar(1.15);
+      m.position.y = -0.064;
+      m.rotation.y = Math.PI * 0.85; // el asa hacia la palma
+      g.add(m);
+      if (!reduced) {
+        for (let i = 0; i < 2; i++) {
+          const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, color: new THREE.Color(0.55, 0.5, 0.48), blending: THREE.AdditiveBlending, transparent: true, depthWrite: false, opacity: 0 }));
+          sp.userData = { ph: i * 0.5, noSnow: true };
+          g.add(sp);
+          handSteam.push(sp);
+        }
+      }
+      g.userData.dispose = () => {
+        for (const sp of g.children.filter((c) => c.isSprite)) {
+          sp.material.dispose();
+          handSteam.splice(handSteam.indexOf(sp), 1);
+        }
+      };
+      return g;
+    },
     nearestSeat(p, max = 1.3) {
       let best = null;
       let bd = max;
@@ -1467,6 +1586,13 @@ function createFireplace(root, colliders, tier, kit, glowTex, reduced) {
       glowMat.opacity = 0.5 * f;
       halo.material.opacity = 0.32 * f;
       halo.scale.setScalar(2.1 + f * 0.4);
+      // El vapor de la taza en la mano: dos bocanadas que suben, se agrandan y se apagan.
+      for (const sp of handSteam) {
+        const u = (t * 0.45 + sp.userData.ph) % 1;
+        sp.position.set(Math.sin(t * 1.3 + sp.userData.ph * 6) * 0.02, 0.09 + u * 0.22, 0);
+        sp.scale.setScalar(0.06 + u * 0.12);
+        sp.material.opacity = 0.35 * Math.sin(u * Math.PI);
+      }
     },
   };
 }
@@ -1657,6 +1783,7 @@ export function createNavidad(scene, { kit, tier, colliders, ground, pixelRatio 
   // ---------- renos y trineo ----------
   const reindeer = [];
   let ride = null;
+  let rideUp = null; // el trineo del piso 99
   if (kit?.reindeer_body && kit.reindeer_head) {
     const bodyMat = kitMaterial(tier, { roughness: 0.95, emissive: '#1c1008' });
     const headMat = kitMaterial(tier, { roughness: 0.85, emissive: '#1c1008' });
@@ -1700,6 +1827,63 @@ export function createNavidad(scene, { kit, tier, colliders, ground, pixelRatio 
         },
       });
       pickables.push(...ride.pickables);
+      // El del piso 99: estacionado en la terraza de nubes, al costado de la entrada del salón. Arriba el mundo no
+      // termina: se vuela entre los pilares del valle del cielo (repetidos hasta el infinito), por encima de sus
+      // árboles nevados y al lado de las cascadas. Las estrellas van entre los pilares cercanos.
+      const clear = (px, pz) => valleyClearance(px, pz);
+      const UX = 13;
+      const UZ = 9;
+      const upSpots = [new THREE.Vector3(UX + 38, 15, UZ + 2)];
+      // Lo que hay cerca del salón en el valle (sale de la semilla: siempre lo mismo), ordenado alrededor.
+      const near = valleyItemsNear(HALL_CENTER.x, HALL_CENTER.z, 215)
+        .map((p) => ({ ...p, a: Math.atan2(p.z - HALL_CENTER.z, p.x - HALL_CENTER.x) }))
+        .sort((p, q) => p.a - q.a);
+      const a0 = Math.atan2(UZ - HALL_CENTER.z, UX + 38 - HALL_CENTER.x);
+      const k0 = Math.max(0, near.findIndex((p) => p.a > a0));
+      for (let i = 0; i < near.length && upSpots.length < 12; i++) {
+        const p = near[(k0 + i) % near.length];
+        const q = near[(k0 + i + 1) % near.length];
+        // Arriba de los árboles de un pilar o de los pinos de una meseta (las montañas se rodean)…
+        if (i % 2 === 0 && p.kind !== 'peak') upSpots.push(new THREE.Vector3(p.x, clear(p.x, p.z) + 6, p.z));
+        // …y en el hueco entre esa cosa y la siguiente, más abajo (hay que meterse entre las dos).
+        if (upSpots.length >= 12) break;
+        const ux = q.x - p.x;
+        const uz = q.z - p.z;
+        const L = Math.hypot(ux, uz) || 1;
+        // El punto medio del hueco libre entre las dos paredes.
+        const k = (p.r + (L - p.r - q.r) / 2) / L;
+        const mx = p.x + ux * k;
+        const mz = p.z + uz * k;
+        const c = clear(mx, mz);
+        upSpots.push(new THREE.Vector3(mx, c > -Infinity ? c + 4 : 10 + Math.min(p.topY, q.topY, 30) * 0.4, mz));
+      }
+      const upRoot = new THREE.Group();
+      upRoot.name = 'navidad-piso-99';
+      upRoot.userData.noSnow = true;
+      upRoot.visible = false;
+      scene.add(upRoot);
+      rideUp = createSleighRide({
+        root: upRoot, scene, kit, tier, glowTex, colliders, reduced, pivot, x: UX, z: UZ, heading: Math.PI / 2 + 0.25,
+        hips: kit.reindeer_trunk.userData.extra?.hips || { f: [0.15, 0.96, 0.38], b: [0.135, 1.0, -0.44] },
+        mats: ride.mats,
+        upper: true,
+        roam: Infinity,
+        spots: upSpots,
+        extraFloor: clear,
+        // Si te metés de costado en un pilar (por debajo de su cima), te empuja hacia afuera.
+        avoid(pos) {
+          const n = valleyNearest(pos.x, pos.z, pos.y);
+          if (!n || n.d > 2.5) return;
+          const dx = pos.x - n.x;
+          const dz = pos.z - n.z;
+          const l = Math.hypot(dx, dz) || 1;
+          const push = (2.5 - n.d) * 0.35;
+          pos.x += (dx / l) * push;
+          pos.z += (dz / l) * push;
+        },
+      });
+      rideUp.root = upRoot;
+      rideUp.setActive(false);
       const fwd = new THREE.Vector3(Math.sin(h), 0, Math.cos(h));
       const side = new THREE.Vector3(fwd.z, 0, -fwd.x);
       place(sx - side.x * 2.4 - fwd.x * 0.8, sz - side.z * 2.4 - fwd.z * 0.8, h + 2.4, true);
@@ -1815,6 +1999,7 @@ export function createNavidad(scene, { kit, tier, colliders, ground, pixelRatio 
 
   // ---------- la laguna congelada para patinar ----------
   const lake = createIceLake(root, colliders, tier, kit, glowTex, reduced);
+  const range = createFarRange(root, tier, scene.fog ? scene.fog.color : new THREE.Color(WINTER.fog));
 
   // ---------- el muñeco de nieve de todos ----------
   const snowman = createSnowman(root, colliders, tier, glowTex);
@@ -2075,7 +2260,16 @@ export function createNavidad(scene, { kit, tier, colliders, ground, pixelRatio 
     snowman,
     fire,
     ride,
+    rideUp,
+    // Para las cabañitas del valle del piso 99 (las mismas casas del pueblito).
+    cabinKit: village && kit.house_b ? ['house_b', 'house_a'].filter((t) => kit[t] && kit[t + '_glow']).map((t) => ({ geo: kit[t], glow: kit[t + '_glow'], mat: village.mats.house, glowMat: village.mats.glow })) : null,
     lake,
+    // En el piso 99 aparece el otro trineo (y choca); en el resto de los pisos se esconde.
+    setTopFloor(v) {
+      if (!rideUp) return;
+      rideUp.root.visible = !!v;
+      rideUp.setActive(!!v);
+    },
     // Tocar un reno: sacude la cabeza (y suena el cascabel, desde main.js).
     poke(obj) {
       const d = obj?.userData?.reindeer;

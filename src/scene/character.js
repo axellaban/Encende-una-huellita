@@ -368,6 +368,8 @@ export function createCharacter({ hue = 30, hat = null, light = false } = {}) {
   let gk = 0; // cuánto está planeando (0..1, suave)
   let sk = 0; // cuánto está sentado descansando (0..1, suave)
   let sitting = false;
+  let mug = null; // lo que tiene en la mano (holdMug)
+  let sipT = 0;
   // Cachetes rosados.
   const cheekMat = new THREE.MeshBasicMaterial({ color: '#ff7aa8', transparent: true, opacity: 0.32, depthWrite: false });
   for (const sd of [-1, 1]) {
@@ -429,6 +431,18 @@ export function createCharacter({ hue = 30, hat = null, light = false } = {}) {
     smile(sec = 2) { happy = Math.max(happy, sec); },
     // Agacharse a acariciar al espíritu.
     pet() { act = { kind: 'pet', t: 0, dur: 1.8 }; },
+    // Algo en la mano derecha mientras está sentado (la taza de chocolate junto al fuego). null la suelta.
+    holdMug(obj) {
+      if (mug) { mug.parent?.remove(mug); mug.userData.dispose?.(); }
+      mug = obj || null;
+      if (mug) {
+        arms[0].add(mug);
+        mug.position.set(0.0, -0.4, 0.075);
+        mug.rotation.order = 'ZYX';
+        sipT = 2.2;
+      }
+    },
+    get mug() { return mug; },
     set sitting(v) { sitting = !!v; if (sitting) happy = Math.max(happy, 2.5); },
     get sitting() { return sitting; },
     get busy() { return !!act; },
@@ -521,7 +535,7 @@ export function createCharacter({ hue = 30, hat = null, light = false } = {}) {
           arms[0].rotation.z = -0.4 + Math.sin(act.t * 12) * 0.35;
         }
         if (p >= 1) { act = null; arms[0].rotation.z = -0.12; arms[1].rotation.z = 0.12; hips.position.y = 0.46; head.rotation.x = 0; }
-      } else arms[0].rotation.z = -0.12;
+      } else { arms[0].rotation.z = -0.12; arms[1].rotation.z = 0.12; }
       // Planeando: brazos bien abiertos (el sarape hace de alas), el cuerpo hacia adelante, las piernas
       // atrás y se inclina en las curvas.
       if (gk > 0.01) {
@@ -550,6 +564,20 @@ export function createCharacter({ hue = 30, hat = null, light = false } = {}) {
         arms[0].rotation.z = THREE.MathUtils.lerp(arms[0].rotation.z, -0.18, sk);
         arms[1].rotation.z = THREE.MathUtils.lerp(arms[1].rotation.z, 0.18, sk);
         happy = Math.max(happy, 0.35 * sk);
+        // Con la taza: la sostiene adelante con las dos manos cerca y cada tanto toma un sorbito (la cabeza se inclina).
+        if (mug) {
+          sipT -= dt;
+          if (sipT < -1.6) sipT = 4.5 + Math.random() * 3;
+          const sip = sipT < 0 ? Math.sin((-sipT / 1.6) * Math.PI) : 0;
+          arms[0].rotation.x = THREE.MathUtils.lerp(arms[0].rotation.x, -1.05 - 0.95 * sip, sk);
+          arms[0].rotation.z = THREE.MathUtils.lerp(arms[0].rotation.z, 0.32 + 0.12 * sip, sk);
+          arms[1].rotation.x = THREE.MathUtils.lerp(arms[1].rotation.x, -0.95 - 0.2 * sip, sk);
+          arms[1].rotation.z = THREE.MathUtils.lerp(arms[1].rotation.z, -0.36, sk);
+          head.rotation.x = THREE.MathUtils.lerp(head.rotation.x, -0.22 * sip + 0.05, sk);
+          // La taza queda derecha aunque el brazo gire; al tomar, se inclina hacia la boca.
+          mug.rotation.set(-arms[0].rotation.x - torso.rotation.x - 0.55 * sip, 0, -arms[0].rotation.z);
+          happy = Math.max(happy, 0.6 * sk + 0.8 * sip);
+        }
       } else {
         hips.position.z = 0;
       }

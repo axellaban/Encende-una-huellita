@@ -633,6 +633,7 @@ async function buildScene() {
   spirits = createSpirits(scene, { blocked: controls.blocked, tier });
   await breathe();
   heaven = createHeaven(scene, world, { renderer, bloom: bloomPass, tier });
+  if (NAVIDAD) heaven.setWinter(true);
   if (ultra) {
     // Relieve y brillo en las superficies horneadas, y el cielo como ambiente (antes de precompilar los shaders).
     ultra.mod.applySurfaces(scene, ultra, renderer);
@@ -642,6 +643,7 @@ async function buildScene() {
     // Nieve sobre todo lo que mira hacia arriba (después de applySurfaces, que cambia materiales) y las piezas de Blender.
     snowCover(snowRoots);
     xmas = createNavidad(scene, { kit: await xmasKit, tier, colliders: world.colliders, ground: world.ground, pixelRatio: renderer.getPixelRatio(), reduced });
+    if (xmas.cabinKit) heaven?.setCabins(xmas.cabinKit);
     offerFx.setSnowKick(true);
     setWinter(true);
     // Los otros visitantes también dejan pisadas en la nieve (en el jardín).
@@ -674,14 +676,15 @@ async function buildScene() {
     if (document.body.classList.contains('intro')) return skipIntro();
     if (sleighing) return;
     if (!sheetEl.hidden) { closeSheet(); return; }
-    const hit = cast(e, [...hall.pickables(), ...hall.blockers, ...(world.colliders.up ? [] : [...cozy.pickables, ...(xmas?.pickables ?? [])]), ...spirits.pickables, ...elevator.hits, ...(tome3d?.visible ? [tome3d.hit] : []), ...world.walkable]);
+    const hit = cast(e, [...hall.pickables(), ...hall.blockers, ...(world.colliders.up ? (currentFloor() === FLOORS - 1 && xmas?.rideUp ? xmas.rideUp.pickables : []) : [...cozy.pickables, ...(xmas?.pickables ?? [])]), ...spirits.pickables, ...elevator.hits, ...(tome3d?.visible ? [tome3d.hit] : []), ...world.walkable]);
     if (!hit) return;
     // Un reno: sacude la cabeza y suena su cascabel.
     if (hit.object.userData.kind === 'reindeer') { xmas.poke(hit.object); jingle(); haptic(8); return; }
     // El trineo de los renos: si estás al lado, te subís; si no, caminás hasta él.
-    if (hit.object.userData.kind === 'sleigh' && xmas?.ride) {
-      if (xmas.ride.boardDistance(controls.player.pos) < 3.6) return boardSleigh();
-      controls.walkTo(xmas.ride.seatWorld(new THREE.Vector3(), 3.2).setY(0));
+    if (hit.object.userData.kind === 'sleigh' && activeRide()) {
+      const ride = activeRide();
+      if (ride.boardDistance(controls.player.pos) < 3.6) return boardSleigh();
+      controls.walkTo(ride.seatWorld(new THREE.Vector3(), 3.2).setY(ride.home.y));
       return;
     }
     // El muñeco de nieve de todos: si estás cerca, le sumás un puñado; si no, caminás hasta él.
@@ -723,13 +726,13 @@ async function buildScene() {
     hideHint();
   });
   controls.onHover((e) => {
-    const hit = cast(e, [...hall.pickables(), ...hall.blockers, ...(world.colliders.up ? [] : [...cozy.pickables, ...(xmas?.pickables ?? [])]), ...spirits.pickables, ...elevator.hits, ...(tome3d?.visible ? [tome3d.hit] : [])]);
+    const hit = cast(e, [...hall.pickables(), ...hall.blockers, ...(world.colliders.up ? (currentFloor() === FLOORS - 1 && xmas?.rideUp ? xmas.rideUp.pickables : []) : [...cozy.pickables, ...(xmas?.pickables ?? [])]), ...spirits.pickables, ...elevator.hits, ...(tome3d?.visible ? [tome3d.hit] : [])]);
     const key = hit && hit.distance < 16 ? slotKeyFromHit(hit.object) : null;
     hall.setHover(key);
     canvas.style.cursor = hit && hit.distance < 16 && (key !== null || (hit.object.userData.kind && hit.object.userData.kind !== 'wall')) ? 'pointer' : '';
   });
   controls.onMove(hideHint);
-  if (new URLSearchParams(location.search).has('debug')) window.__huellita = { controls, camera, scene, renderer, get aoPass() { return aoPass; }, THREE, get xmas() { return xmas; }, boardSleigh: () => boardSleigh(), get sleighing() { return sleighing; }, spirits, elevator, me, hall, qualityMonitor, adaptive, get quality() { return activeTierName; }, startWalk: (id) => startWalk(memorials.find((m) => m.id === id)),
+  if (new URLSearchParams(location.search).has('debug')) window.__huellita = { controls, camera, scene, renderer, get aoPass() { return aoPass; }, THREE, get xmas() { return xmas; }, boardSleigh: () => boardSleigh(), get sleighing() { return sleighing; }, spirits, elevator, get me() { return me; }, hall, qualityMonitor, adaptive, get quality() { return activeTierName; }, startWalk: (id) => startWalk(memorials.find((m) => m.id === id)),
     goFloor: (f) => goFloor(f, true, true),
     ogCard: async (id) => { const m = memorials.find((x) => x.id === id); return (await drawOgCard(m, photoSrc(m))).toDataURL('image/jpeg', 0.88); } };
 
@@ -765,23 +768,25 @@ async function buildScene() {
     tome3d?.update(t);
     controls.update(dt);
     const P = controls.player;
-    if (xmas?.ride && !world.colliders.up) {
-      xmas.ride.update(dt, t, sleighing ? controls.input() : undefined);
+    const ride = sleighing ? sleighRide : activeRide();
+    if (ride) {
+      ride.update(dt, t, sleighing ? controls.input() : undefined);
       if (sleighing) {
-        xmas.ride.seatWorld(P.pos);
-        P.heading = xmas.ride.yaw;
+        ride.seatWorld(P.pos);
+        P.heading = ride.yaw;
         P.speed = 0;
         P.moving = false;
-        xmas.ride.camera(camera, dt);
-        if (xmas.ride.flying) sleighHud(dt);
+        ride.camera(camera, dt);
+        if (ride.flying) sleighHud(dt);
       }
     }
     if (!world.colliders.up) world.updateOpen?.(P.pos.x, P.pos.z);
     me.group.position.copy(P.pos);
     me.group.rotation.y = P.heading;
-    if (sleighing && xmas?.ride) me.group.quaternion.copy(xmas.ride.seatQuat);
+    if (sleighing && sleighRide) me.group.quaternion.copy(sleighRide.seatQuat);
     me.leashing = !!(walking && spirits.companion && spirits.companion.state === 'follow');
     const skating = controls.skating;
+    if (me.mug && !me.sitting) me.holdMug(null);
     me.update(dt, { speed: skating ? P.speed * 0.42 : P.speed, turn: P.turn, gliding: controls.gliding || (skating && (P.speed > 2.4 || controls.spinning)) });
     if (skating && xmas?.lake) skateTick(dt, P);
     else skateMarkD = 0;
@@ -1268,6 +1273,7 @@ function goFloor(f, quiet = false, instant = false) {
   hall.setFloor(f, memorials);
   tome3d?.setFloor(f);
   heaven?.setFloor(f, instant);
+  xmas?.setTopFloor(f === FLOORS - 1);
   spirits?.setFloor(f, memorials, walking?.id);
   renderFloors();
   elevator?.setFloor(f);
@@ -3191,6 +3197,7 @@ function sitOnSofa(sofa) {
   if (!controls || !me || !sofa) return;
   if (me.sitting) {
     me.sitting = false;
+    me.holdMug?.(null);
     haptic(6);
     return;
   }
@@ -3208,7 +3215,10 @@ function sitOnSofa(sofa) {
     spirits.companion.state = 'rest';
     spirits.companion.timer = 8;
   }
-  toast(sofa.fire ? '🔥 Calentándote las manos junto al fuego…' : '🛋️ Descansando un ratito en el salón…', null, true);
+  // Junto al fuego te dan una taza de chocolate caliente (la soltás al pararte).
+  const mug = sofa.fire ? xmas?.fire?.makeMug?.() : null;
+  if (mug) me.holdMug(mug);
+  toast(mug ? '☕ Un chocolate calentito junto al fuego…' : sofa.fire ? '🔥 Calentándote las manos junto al fuego…' : '🛋️ Descansando un ratito en el salón…', null, true);
 }
 function computeAction() {
   if (!controls || !hall || !introDone) return null;
@@ -3247,7 +3257,7 @@ function computeAction() {
   }
   if (tome3d?.visible && Math.hypot(tome3d.pos.x - P.pos.x, tome3d.pos.z - P.pos.z) < 3.4) return { kind: 'book', ic: '📖', lbl: 'Leer el libro', key: 'book', run: openTome };
   if (elevator && elevator.nearestDist(P.pos) < 3.4) return { kind: 'lift', ic: '🛗', lbl: 'Ascensor', key: 'lift', run: () => callElevator() };
-  if (xmas?.ride && !sleighing && currentFloor() === 0 && xmas.ride.boardDistance(P.pos) < 2.6) {
+  if (activeRide() && !sleighing && activeRide().boardDistance(P.pos) < 2.6) {
     const pet = walking && spirits?.companion ? walking.name : null;
     return { kind: 'sleigh', ic: '🛷', lbl: pet ? `Subir al trineo con ${pet}` : 'Subir al trineo', key: `sleigh:${pet || ''}`, run: boardSleigh };
   }
@@ -4260,12 +4270,22 @@ function skateSpin() {
 
 // ---------- el trineo de los renos (Navidad) ----------
 let sleighing = false;
+let sleighRide = null; // el trineo en el que vas (el del jardín o el del piso 99)
 let sleighHudT = 0;
 const _star = new THREE.Vector3();
+// El trineo del piso donde estás: el del jardín en la planta baja, el del cielo en el piso 99.
+function activeRide() {
+  if (!xmas) return null;
+  const f = currentFloor();
+  if (f === 0 && !world.colliders.up) return xmas.ride;
+  if (f === FLOORS - 1 && world.colliders.up) return xmas.rideUp;
+  return null;
+}
 function boardSleigh() {
-  const ride = xmas?.ride;
+  const ride = activeRide();
   if (!ride || sleighing || ride.flying || !controls || !me) return;
   sleighing = true;
+  sleighRide = ride;
   if (me.sitting) me.sitting = false;
   controls.stop();
   controls.held = true;
@@ -4300,6 +4320,12 @@ function boardSleigh() {
     onDone: leaveSleigh,
   });
   const desk = matchMedia('(pointer: fine)').matches;
+  if (ride.upper) {
+    toast(desk
+      ? `🛷 ¡Arriba${pet ? `, ${pet}` : ''}! El cielo no termina nunca: volá entre los pilares nevados y las cascadas. Flechas o W A S D, Shift para ir más rápido ✨`
+      : `🛷 ¡Arriba${pet ? `, ${pet}` : ''}! El cielo no termina nunca: volá entre los pilares nevados y las cascadas. Deslizá el dedo para manejar ✨`);
+    return;
+  }
   toast(desk
     ? `🛷 ¡Arriba${pet ? `, ${pet}` : ''}! Flechas o W A S D para manejar, Shift para ir más rápido. Pasá por los aros de las estrellas ✨`
     : `🛷 ¡Arriba${pet ? `, ${pet}` : ''}! Deslizá el dedo: a los costados doblás, arriba subís, abajo bajás. Pasá por los aros de las estrellas ✨`);
@@ -4320,7 +4346,7 @@ function sleighHud(dt) {
   if (sleighHudT > 0) return;
   sleighHudT = 0.08;
   const arrow = $('#sh-arrow');
-  const ride = xmas.ride;
+  const ride = sleighRide;
   if (ride.mode === 'home' || !ride.nextStar(_star)) { arrow.hidden = true; return; }
   const dist = Math.round(_star.distanceTo(controls.player.pos));
   _v.copy(_star).project(camera);
@@ -4335,7 +4361,8 @@ function sleighHud(dt) {
   $('#sh-dist').textContent = `${dist} m`;
 }
 function leaveSleigh() {
-  const ride = xmas?.ride;
+  const ride = sleighRide;
+  ride.resetCamera(camera);
   const P = controls.player;
   const out = ride.seatWorld(new THREE.Vector3(), 3.2);
   controls.held = false;
@@ -4345,6 +4372,7 @@ function leaveSleigh() {
   spirits?.unseat(out.clone().add(new THREE.Vector3(Math.sin(P.heading + 1.6), 0, Math.cos(P.heading + 1.6))));
   controls.follow({ duration: 1.2 });
   sleighing = false;
+  sleighRide = null;
   document.body.classList.remove('sleighing');
   $('#sleigh-hud').hidden = true;
   const { got, total } = ride.stars;
@@ -4354,8 +4382,8 @@ function leaveSleigh() {
       : '🛷 ¡Qué lindo paseo! Los renos te esperan para otra vuelta 🦌');
 }
 $('#sh-home').onclick = () => {
-  if (!xmas?.ride?.flying) return;
-  xmas.ride.goHome();
+  if (!sleighRide?.flying) return;
+  sleighRide.goHome();
   $('#sh-home').disabled = true;
   $('#sh-home').textContent = '🦌 Volviendo…';
   haptic(8);

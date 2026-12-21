@@ -316,6 +316,19 @@ async function full(b, tag, dev) {
     check(tag, 'Navidad: sumar nieve al muñeco de todos', snowBtn && await toastIs(p, /puñado|nieve/), await toastText(p));
   }
 
+  // Navidad: sentarse junto a la fogata, con una taza de chocolate en la mano que se suelta al levantarse.
+  if (await p.evaluate(() => !!window.__huellita.xmas?.fire)) {
+    await p.evaluate(() => { const H = window.__huellita; const s = H.xmas.fire.seats[0]; H.controls.placePlayer(new H.THREE.Vector3(s.seat.x + 0.4, 0, s.seat.z + 0.4), H.xmas.fire.center); H.controls.snapFollow(); });
+    const fireBtn = await p.waitForFunction(() => /fuego/.test(document.querySelector('#act-btn')?.textContent || ''), null, { timeout: 15000 * SLOW }).then(() => true, () => false);
+    if (fireBtn) await p.evaluate(() => document.querySelector('#act-btn').click());
+    await wait(p, 800);
+    const held = await p.evaluate(() => { const me = window.__huellita.me; return me.sitting && !!me.mug; });
+    await p.evaluate(() => document.querySelector('#act-btn').click());
+    await wait(p, 600);
+    const dropped = await p.evaluate(() => { const me = window.__huellita.me; return !me.sitting && !me.mug; });
+    check(tag, 'Navidad: chocolate junto al fuego (sentarse y levantarse)', fireBtn && held && dropped);
+  }
+
   // Navidad: el pueblito (casas alrededor del jardín), patinar en el lago de hielo y el trineo volador.
   if (await p.evaluate(() => !!window.__huellita.xmas?.village)) {
     await p.evaluate(() => { const H = window.__huellita; H.controls.placePlayer(new H.THREE.Vector3(-12, 0, -66), new H.THREE.Vector3(-30, 0, -75)); H.controls.snapFollow(); });
@@ -414,6 +427,13 @@ async function full(b, tag, dev) {
   await wait(p, 1500);
   check(tag, 'piso 99: leer el libro de la sexta etapa', bookAct && (await isOpen(p, '#tome')) && page1.startsWith('1 de') && (await text(p, '#tome-count')).startsWith('2 de'), `${page1} → ${await text(p, '#tome-count')}`);
   await closeTop(p);
+  // Navidad: el trineo del piso 99 (valle infinito). Se ofrece al lado y el valle está nevado.
+  if (await p.evaluate(() => !!window.__huellita.xmas?.rideUp)) {
+    await p.evaluate(() => { const H = window.__huellita; const r = H.xmas.rideUp; const s = r.seatWorld(new H.THREE.Vector3(), 2.0);
+      H.controls.placePlayer(new H.THREE.Vector3(s.x, 0, s.z), new H.THREE.Vector3(r.rig.position.x, 0, r.rig.position.z)); H.controls.snapFollow(); });
+    const upAct = await p.waitForFunction(() => document.querySelector('#act-btn')?.dataset.kind === 'sleigh', null, { timeout: 15000 * SLOW }).then(() => true, () => false);
+    check(tag, 'Navidad: el trineo del piso 99 se ofrece', upAct && await p.evaluate(() => window.__huellita.xmas.rideUp.root.visible));
+  }
   await p.evaluate(() => window.__huellita.goFloor(0));
   await wait(p, 2500);
   await hub(p, tag, '[data-list="all"]', 'Huellitas');

@@ -33,9 +33,17 @@ Del 1/12 al 6/1, en todos los niveles (celular incluido), se apaga en Opciones. 
       jardín y caseríos en las afueras al infinito; humo de chimeneas; textura de revoque, madera, piedra y nieve en el shader.
 - [ ] Probar el pueblito en un iPhone real: suma ~0,7 MB al paquete (queda en ~2 MB) y ~8–10k triángulos por casa
       (en Ahorro se ven hasta ~11 casas). Si va justo, bajar `CAP`/`VIEW` en `village.js` para Ahorro.
-- [ ] Piso 99: otro trineo y un valle nevado infinito (pilares, cascadas) para volar.
-- [ ] Ideas: chocolate caliente que se pueda "tomar" junto al fuego, entrar a la panadería, que las mascotas
-      resbalen en el hielo.
+- [x] **Piso 99** (21/12): otro trineo en la terraza de nubes y un valle nevado infinito (pilares que se repiten alrededor
+      de la cámara, cascadas con hielo, copas escarchadas) con 12 estrellas entre los pilares; cielo de invierno con
+      parhelios, pilar de luz y arco circuncenital. El trineo del jardín ya no tiene límite: se vuela para cualquier lado.
+- [x] **Paisaje de vuelo** (21/12): el valle del piso 99 pasó a ser un mundo sembrado por celdas (picos nevados, mesetas con
+      lagos que se congelan, pinos y cabañitas con luz, pilares en flor, cascadas con carámbanos, puentes colgantes) que
+      sube de las nubes a medida que volás; cordillera nevada a la luz de la luna alrededor del jardín; la cámara del
+      trineo se inclina en las curvas y abre el campo visual con la velocidad.
+- [ ] Probar en un teléfono real el vuelo largo (en el jardín se rearman los trozos del mundo abierto y el pueblito
+      mientras volás: si da tirones, rearmar con más distancia entre rearmados mientras `sleighing`).
+- [x] Chocolate caliente junto al fuego (21/12): al sentarte te dan una taza humeante y tu personaje toma sorbitos.
+- [ ] Ideas: entrar a la panadería, que las mascotas resbalen en el hielo.
 
 ## 🆕 27/11/2026: el libro de "La sexta etapa" en el piso 99
 

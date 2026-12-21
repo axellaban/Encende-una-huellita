@@ -12,9 +12,9 @@ const S = 1.25; // tamaño del trineo (entran dos)
 const SEAT_Y = 0.69 * S; // arriba del almohadón
 const SEAT_Z = -0.44 * S;
 const BASE_SPEED = 13;
-const MIN_ALT = 8; // sobre el suelo
+const MIN_ALT = 4.2; // sobre el suelo abierto (sobre árboles, faroles y casas sube solo)
 const MAX_ALT = 70;
-const ROAM = 125; // más allá de esto, el trineo dobla solo hacia el jardín
+const ROAM = Infinity; // se puede volar para cualquier lado (el mundo de abajo también es infinito)
 
 const smooth = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
@@ -50,12 +50,16 @@ function starShape(r0, r1) {
   return s;
 }
 
-export function createSleighRide({ root, scene, kit, tier, glowTex, mats, pivot, hips, x, z, heading, colliders, reduced }) {
+// `upper`: el trineo del piso 99 (sobre el mar de nubes). Ahí el mundo no termina (`roam` infinito), las estrellas
+// van entre los pilares del valle (`spots`), `extraFloor(x, z)` dice qué tan alto pasar sobre un pilar y `avoid(pos)`
+// empuja hacia afuera si te metés de costado en uno.
+export function createSleighRide({ root, scene, kit, tier, glowTex, mats, pivot, hips, x, z, heading, colliders, reduced, upper = false, spots: spotList = null, extraFloor = null, avoid = null, roam = ROAM }) {
+  const gY = (px, pz) => groundY(px, pz, upper);
   const rig = new THREE.Group();
-  rig.name = 'trineo-de-los-renos';
+  rig.name = upper ? 'trineo-del-cielo' : 'trineo-de-los-renos';
   rig.rotation.order = 'YXZ';
   rig.userData.noSnow = true;
-  const home = new THREE.Vector3(x, groundY(x, z, false), z);
+  const home = new THREE.Vector3(x, gY(x, z), z);
   rig.position.copy(home);
   rig.rotation.y = heading;
   const pickables = [];
@@ -120,11 +124,13 @@ export function createSleighRide({ root, scene, kit, tier, glowTex, mats, pivot,
   const circles = [];
   const localCircles = [[0, 0.55 * S, 0.9], [0, -0.5 * S, 0.9], ...team.map((d) => [d.r.position.x, d.r.position.z, 0.55])];
   for (const [lx, lz, r] of localCircles) {
-    const c = { x: 0, z: 0, r, r0: r, ground: true, lx, lz };
+    const c = { x: 0, z: 0, r, r0: r, ground: !upper, lx, lz };
     circles.push(c);
     colliders.circles.push(c);
   }
+  let active = true; // el del piso 99 sólo choca cuando estás en ese piso
   function placeColliders(on) {
+    on = on && active;
     const cy = Math.cos(rig.rotation.y);
     const sy = Math.sin(rig.rotation.y);
     for (const c of circles) {
@@ -188,7 +194,7 @@ export function createSleighRide({ root, scene, kit, tier, glowTex, mats, pivot,
   }
 
   // ---------- estrellas para juntar ----------
-  const spots = starSpots();
+  const spots = spotList || starSpots();
   const stars = new THREE.Group();
   stars.name = 'estrellas-del-vuelo';
   stars.userData.noSnow = true;
@@ -257,13 +263,29 @@ export function createSleighRide({ root, scene, kit, tier, glowTex, mats, pivot,
   const camPos = new THREE.Vector3();
   const camLook = new THREE.Vector3();
   const petSeat = { pos: new THREE.Vector3(), heading: 0 };
+  let baseFov = null;
   const seatQuat = new THREE.Quaternion();
 
   function floorAt(px, pz) {
-    let m = groundY(px, pz, false) + MIN_ALT;
-    if (Math.hypot(px - PLAZA.x, pz - PLAZA.z) < 7) m = Math.max(m, 15.5); // el árbol gigante
+    let m = gY(px, pz) + (upper ? 5.5 : MIN_ALT);
+    if (!upper && colliders) {
+      // Rasante sobre la nieve, pero por arriba de árboles, faroles y bancos (del jardín y del mundo abierto).
+      const g0 = m - MIN_ALT;
+      for (const list of [colliders.circles, colliders.openCircles]) {
+        if (!list) continue;
+        for (const c of list) {
+          if (c.r <= 0.12 || c.lx !== undefined) continue;
+          const dx = px - c.x;
+          const dz = pz - c.z;
+          if (dx * dx + dz * dz < (c.r + 2.6) * (c.r + 2.6)) { m = Math.max(m, g0 + 8); break; }
+        }
+      }
+      if (Math.hypot(px + 24, pz - 8) < 10) m = Math.max(m, 15); // el ahuehuete
+    }
+    if (extraFloor) m = Math.max(m, extraFloor(px, pz));
+    if (!upper && Math.hypot(px - PLAZA.x, pz - PLAZA.z) < 7) m = Math.max(m, 15.5); // el árbol gigante
     if (Math.hypot(px - HALL_CENTER.x, pz - HALL_CENTER.z) < 17) m = Math.max(m, 13.5); // la pérgola y el poste
-    if (colliders?.roofAt) m = Math.max(m, colliders.roofAt(px, pz) + 3.5); // las casas del pueblito
+    if (!upper && colliders?.roofAt) m = Math.max(m, colliders.roofAt(px, pz) + 3.5); // las casas del pueblito
     return m;
   }
 
@@ -302,18 +324,25 @@ export function createSleighRide({ root, scene, kit, tier, glowTex, mats, pivot,
     pts.push(b, home.clone().addScaledVector(hf, -3).setY(home.y + 0.4), home.clone());
     f.curve = new THREE.CatmullRomCurve3(pts, false, 'centripetal');
     f.len = f.curve.getLength();
+    // Desde muy lejos (en el piso 99 se puede ir hasta donde quieras) vuelve más rápido: unos 25 s como mucho.
+    f.homeSpeed = Math.max(BASE_SPEED, Math.min(70, f.len / 25));
     f.u = 0;
     f.mode = 'home';
   }
 
   return {
+    spots,
     rig,
     pickables,
+    mats,
     get mode() { return f.mode; },
     get flying() { return f.mode !== 'parked'; },
     get stars() { return { got: state.filter((s) => s.got).length, total: state.length }; },
     get speed() { return f.speed; },
-    get altitude() { return rig.position.y - groundY(rig.position.x, rig.position.z, false); },
+    get altitude() { return rig.position.y - gY(rig.position.x, rig.position.z); },
+    upper,
+    // Prende o apaga sus choques (el del piso 99 está en el mismo lugar que cosas del jardín).
+    setActive(v) { active = !!v; placeColliders(f.mode === 'parked'); },
     seat: petSeat,
     seatQuat,
     // Dónde pararse para subir (al costado del trineo).
@@ -363,9 +392,24 @@ export function createSleighRide({ root, scene, kit, tier, glowTex, mats, pivot,
       camPos.lerp(want, k);
       camLook.lerp(look, Math.min(1, dt * 6));
       // Que nunca quede abajo del suelo (al aterrizar).
-      camPos.y = Math.max(camPos.y, groundY(camPos.x, camPos.z, false) + 1.2);
+      camPos.y = Math.max(camPos.y, gY(camPos.x, camPos.z) + 1.2);
       cam.position.copy(camPos);
       cam.lookAt(camLook);
+      // Sensación de velocidad: la cámara se inclina un poco con las curvas y el campo de visión se abre al acelerar.
+      if (baseFov === null) baseFov = cam.fov;
+      cam.rotateZ(-f.bank * 0.28);
+      const wantFov = baseFov + (f.mode === 'fly' ? THREE.MathUtils.clamp((f.speed - 11) * 0.6, 0, 13) : 0);
+      if (Math.abs(cam.fov - wantFov) > 0.05) {
+        cam.fov += (wantFov - cam.fov) * Math.min(1, dt * 2);
+        cam.updateProjectionMatrix();
+      }
+    },
+    // Al bajarse: el campo de visión de siempre.
+    resetCamera(cam) {
+      if (baseFov === null) return;
+      cam.fov = baseFov;
+      cam.updateProjectionMatrix();
+      baseFov = null;
     },
     update(dt, t, input = { x: 0, y: 0, boost: 0 }) {
       if (f.mode === 'parked') {
@@ -393,7 +437,7 @@ export function createSleighRide({ root, scene, kit, tier, glowTex, mats, pivot,
         let steer = THREE.MathUtils.clamp(input.x, -1, 1);
         // Muy lejos: dobla solo hacia el jardín.
         const rd = Math.hypot(rig.position.x, rig.position.z - 5);
-        if (rd > ROAM) {
+        if (rd > roam) {
           const want = Math.atan2(-rig.position.x, 5 - rig.position.z);
           steer = THREE.MathUtils.clamp(-wrap(want - rig.rotation.y) * 1.5, -1, 1);
         }
@@ -402,8 +446,12 @@ export function createSleighRide({ root, scene, kit, tier, glowTex, mats, pivot,
         const climb = THREE.MathUtils.clamp(-input.y, -1, 1);
         f.vy += (climb * 8 - f.vy) * Math.min(1, dt * 2.2);
         rig.position.y += f.vy * dt;
-        const fl = floorAt(rig.position.x, rig.position.z);
-        if (rig.position.y < fl) { rig.position.y += (fl - rig.position.y) * Math.min(1, dt * 2.5); f.vy = Math.max(f.vy, 0); }
+        if (avoid) avoid(rig.position);
+        // Mira adelante: si viene un árbol, una casa o un pilar, sube antes de llegar.
+        const px = rig.position.x;
+        const pz = rig.position.z;
+        const fl = Math.max(floorAt(px, pz), floorAt(px + fwd.x * 7, pz + fwd.z * 7) - 0.6, floorAt(px + fwd.x * 15, pz + fwd.z * 15) - 1.8);
+        if (rig.position.y < fl) { rig.position.y += (fl - rig.position.y) * Math.min(1, dt * 3.5); f.vy = Math.max(f.vy, 0); }
         if (rig.position.y > MAX_ALT) { rig.position.y = MAX_ALT; f.vy = Math.min(f.vy, 0); }
         const want = BASE_SPEED + Math.max(0, -f.vy) * 0.6 + (input.boost ? 9 : 0);
         f.speed += (want - f.speed) * Math.min(1, dt * 1.5);
@@ -411,10 +459,17 @@ export function createSleighRide({ root, scene, kit, tier, glowTex, mats, pivot,
       } else if (f.mode === 'home') {
         // Vuelve sola por la curva: frena al final y apoya los patines.
         const u = f.u;
-        f.speed = THREE.MathUtils.lerp(BASE_SPEED, 1.2, smooth(0.7, 1, u));
+        f.speed = THREE.MathUtils.lerp(f.homeSpeed || BASE_SPEED, 1.2, smooth(0.7, 1, u));
         f.u = Math.min(1, u + (f.speed * dt) / f.len);
         f.curve.getPointAt(f.u, rig.position);
         const tg = f.curve.getTangentAt(Math.min(0.999, f.u), tmp);
+        // De vuelta, que pase por arriba de lo que haya en el camino (casas, árboles, pilares), mirando un poco adelante.
+        {
+          const ahead = f.u < 0.9 ? Math.max(floorAt(rig.position.x, rig.position.z), floorAt(rig.position.x + tg.x * 10, rig.position.z + tg.z * 10)) : -Infinity;
+          const need = Math.max(0, ahead - rig.position.y);
+          f.lift = (f.lift || 0) + (need - (f.lift || 0)) * Math.min(1, dt * (need > (f.lift || 0) ? 5 : 1.2));
+          rig.position.y += f.lift;
+        }
         const yaw = Math.atan2(tg.x, tg.z);
         const dy = wrap(yaw - rig.rotation.y);
         f.yawVel = dy / Math.max(dt, 1e-3) * 0.3;
@@ -427,6 +482,7 @@ export function createSleighRide({ root, scene, kit, tier, glowTex, mats, pivot,
           f.speed = 0;
           f.vy = 0;
           f.yawVel = 0;
+          f.lift = 0;
           f.bank = 0;
           f.pitch = 0;
           rig.rotation.x = 0;

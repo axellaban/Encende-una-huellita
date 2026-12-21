@@ -274,7 +274,16 @@ export function createSkyMagic(scene, { uTime, rnd = Math.random }) {
   }
 
   let k = 0;
+  // En Navidad las islas quedan nevadas: la lomita blanca, la roca escarchada y las copas con escarcha.
+  const summer = [grassMat, rockMat, treeMat, goldMat].map((m) => [m.color.clone(), m.emissive.clone()]);
+  const winterCols = [['#e8eef8', '#7a8aa8'], ['#aeb0cc', '#4a4c6a'], ['#f4e4ee', '#9a7a90'], ['#f6ecd2', '#9a8a60']];
+  const setWinter = (v) => {
+    [grassMat, rockMat, treeMat, goldMat].forEach((m, i) => {
+      if (v) { m.color.set(winterCols[i][0]); m.emissive.set(winterCols[i][1]); } else { m.color.copy(summer[i][0]); m.emissive.copy(summer[i][1]); }
+    });
+  };
   return {
+    setWinter,
     setK(v) {
       k = v;
       const night = 1 - smooth(v / 0.4);

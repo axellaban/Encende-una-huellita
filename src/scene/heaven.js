@@ -6,7 +6,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { glowTexture, lightConeTexture } from './textures.js';
 import { HALL_CENTER, HALL_RADIUS, ROOM_R, uTime } from './world.js';
 import { createSkyMagic } from './skymagic.js';
-import { createValley } from './valley.js';
+import { createValley, WRAP_GLSL } from './valley.js';
 
 export const FLOORS = 99;
 
@@ -41,9 +41,9 @@ function cloudSea() {
     transparent: true,
     depthWrite: false,
     fog: false,
-    uniforms: { uTime, uK: { value: 0 }, uTint: { value: new THREE.Color('#edf4fc') }, uShade: { value: new THREE.Color('#b9a9d8') }, uHole: { value: ROOM_R - 0.4 } },
+    uniforms: { uTime, uK: { value: 0 }, uTint: { value: new THREE.Color('#edf4fc') }, uShade: { value: new THREE.Color('#b9a9d8') }, uHole: { value: ROOM_R - 0.4 }, uCam: { value: new THREE.Vector3(HALL_CENTER.x, 0, HALL_CENTER.z) } },
     vertexShader: 'varying vec3 vW; void main(){ vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }',
-    fragmentShader: `uniform float uTime; uniform float uK; uniform vec3 uTint; uniform vec3 uShade; uniform float uHole; varying vec3 vW;
+    fragmentShader: `uniform float uTime; uniform float uK; uniform vec3 uTint; uniform vec3 uShade; uniform float uHole; uniform vec3 uCam; varying vec3 vW;
       float h(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
       float n(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
         return mix(mix(h(i), h(i + vec2(1, 0)), f.x), mix(h(i + vec2(0, 1)), h(i + vec2(1, 1)), f.x), f.y); }
@@ -59,13 +59,23 @@ function cloudSea() {
         float d = length(vW.xz - vec2(${HALL_CENTER.x.toFixed(1)}, ${HALL_CENTER.z.toFixed(1)}));
         // Debajo del piso redondo del salón no hace falta dibujar; afuera, nubes hasta el horizonte.
         float a = uK * smoothstep(uHole - 1.2, uHole + 1.0, d) * (0.94 + 0.06 * puff);
-        a *= 1.0 - smoothstep(300.0, 420.0, d);
+        a *= 1.0 - smoothstep(300.0, 420.0, length(vW.xz - uCam.xz));
         gl_FragColor = vec4(col, a);
       }`,
   });
   const mesh = new THREE.Mesh(geo, mat);
   mesh.position.y = -0.4;
   mesh.renderOrder = 1;
+  // El mar no termina nunca: el disco va con la cámara (el dibujo de las nubes está fijo en el mundo, así que no
+  // se nota que se mueve). Así se puede volar en el trineo del piso 99 hasta donde quieras.
+  mesh.frustumCulled = false;
+  mesh.onBeforeRender = (r, sc, cam) => {
+    mesh.position.x = cam.position.x;
+    mesh.position.z = cam.position.z;
+    mesh.updateMatrixWorld();
+    mesh.modelViewMatrix.multiplyMatrices(cam.matrixWorldInverse, mesh.matrixWorld);
+    mat.uniforms.uCam.value.copy(cam.position);
+  };
   return mesh;
 }
 
@@ -87,6 +97,11 @@ function puffyClouds(rnd) {
       g.scale(1, 0.62, 1);
       g.deleteAttribute('uv');
       g.translate(cx + (k - blobs / 2) * s * 0.7, y + rnd() * s * 0.3, cz + (rnd() - 0.5) * s);
+      // Cada bolita sabe de qué nube es: el cielo se repite alrededor de la cámara (ver valley.js).
+      const n = g.attributes.position.count;
+      const ac = new Float32Array(n * 2);
+      for (let j = 0; j < n; j++) { ac[j * 2] = cx; ac[j * 2 + 1] = cz; }
+      g.setAttribute('aC', new THREE.BufferAttribute(ac, 2));
       parts.push(g);
     }
   }
@@ -94,15 +109,36 @@ function puffyClouds(rnd) {
   geo.computeVertexNormals();
   // Nubes de algodón: iluminadas desde arriba, con la panza un poco más oscura y borde luminoso.
   const mat = new THREE.MeshLambertMaterial({ color: '#ffffff', emissive: '#c9d9f2', emissiveIntensity: 0.45, transparent: true, opacity: 0, fog: true });
+  const uCam = { value: new THREE.Vector3(HALL_CENTER.x, 0, HALL_CENTER.z) };
   mat.onBeforeCompile = (sh) => {
-    sh.fragmentShader = sh.fragmentShader.replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+    sh.uniforms.uCam = uCam;
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', `#include <common>
+        attribute vec2 aC; varying float vWrapD;
+        ${WRAP_GLSL}`)
+      .replace('#include <project_vertex>', `#include <project_vertex>
+        {
+          vec4 wp = modelMatrix * vec4(transformed, 1.0);
+          wp.xz += wrapShift(aC);
+          vWrapD = length(wp.xz - uCam.xz);
+          mvPosition = viewMatrix * wp;
+          gl_Position = projectionMatrix * mvPosition;
+        }`);
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', `#include <common>
+        varying float vWrapD;`)
+      .replace('#include <alphamap_fragment>', `#include <alphamap_fragment>
+        diffuseColor.a *= 1.0 - smoothstep(225.0, 292.0, vWrapD);`)
+      .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
       float up = normal.y * 0.5 + 0.5;
       totalEmissiveRadiance *= mix(0.55, 1.15, up);
       float rim = pow(clamp(1.0 - abs(dot(normal, normalize(vViewPosition))), 0.0, 1.0), 3.0);
       totalEmissiveRadiance += vec3(0.35, 0.33, 0.3) * rim;`);
   };
-  mat.customProgramCacheKey = () => 'nubes';
+  mat.customProgramCacheKey = () => 'nubes-2';
   const mesh = new THREE.Mesh(geo, mat);
+  mesh.frustumCulled = false;
+  mesh.onBeforeRender = (r, sc, cam) => { uCam.value.copy(cam.position); };
   return mesh;
 }
 
@@ -117,6 +153,8 @@ export function createHeaven(scene, world, { renderer, bloom = null, hideUp = []
   // rápido y gasta menos memoria. Sale igual que si se armara al entrar (misma semilla para el azar).
   const upSeed = seed;
   let up = null;
+  let winter = false; // Navidad: nieve en el valle del cielo
+  let cabinKit = null; // Navidad: cabañitas en las mesetas del valle
   function buildUp() {
     if (up) return up;
     let s2 = upSeed;
@@ -126,6 +164,8 @@ export function createHeaven(scene, world, { renderer, bloom = null, hideUp = []
     const sea = cloudSea();
     // El valle del cielo: pilares de piedra con árboles en flor, puentes y cascadas (valley.js).
     const valley = createValley(group, { tier });
+    valley.setSnow(winter ? 1 : 0);
+    if (cabinKit) valley.setCabins(cabinKit);
     const clouds = puffyClouds(rnd2);
     group.add(sea, clouds);
 
@@ -221,7 +261,7 @@ export function createHeaven(scene, world, { renderer, bloom = null, hideUp = []
     sun.material.opacity = smooth(Math.max(0, (kk - 0.15) / 0.85)) * 0.9;
     rays.visible = kk > 0.25;
     rayMat.opacity = smooth(Math.max(0, (kk - 0.25) / 0.75)) * 0.16;
-    valley.setK(kk, world.fog.color);
+    valley.setK(kk, world.fog.color, world.sky.material.uniforms.horizon.value);
   }
   apply();
 
@@ -230,6 +270,10 @@ export function createHeaven(scene, world, { renderer, bloom = null, hideUp = []
     // Arma el cielo de arriba si todavía no está (el ascensor lo pide mientras elegís el piso) y devuelve el
     // grupo, para compilar sus shaders antes de que se vea.
     prepare() { return buildUp().group; },
+    // El valle (si ya se armó): pilares para que el trineo del piso 99 no los atraviese.
+    get valley() { return up?.valley || null; },
+    setWinter(v) { winter = !!v; up?.valley.setSnow(winter ? 1 : 0); magic.setWinter(winter); },
+    setCabins(list) { cabinKit = list; up?.valley.setCabins(list); },
     // Piso 0..98 (se muestra como 1..99). `instant`: cambia de una (con las puertas cerradas).
     setFloor(f, instant = false) {
       target = Math.max(0, Math.min(FLOORS - 1, f)) / (FLOORS - 1);

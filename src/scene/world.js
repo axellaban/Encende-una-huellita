@@ -627,6 +627,48 @@ export function buildWorld(scene, tier, kit = null) {
             // Cenit luminoso, como si el cielo no terminara nunca.
             c += vec3(0.25, 0.35, 0.5) * pow(max(0.0, h), 3.0) * 0.25 * day;
           }
+          // Navidad, de día (los pisos del cielo): el aire helado lleno de cristalitos pinta halos alrededor del sol.
+          // Dos "parhelios" (soles falsos) a los costados, el círculo parhélico que los une, un pilar de luz que sube
+          // del sol, el arco circuncenital (un arcoíris boca abajo cerca del cenit) y el halo grande de 46°.
+          if (uWinter > 0.0 && day > 0.0) {
+            vec3 sd = normalize(vec3(0.35, 0.55, -0.75));
+            float sAlt = asin(sd.y);
+            float dAlt = asin(clamp(d.y, -1.0, 1.0));
+            float sAz = atan(sd.z, sd.x);
+            float dAz = atan(d.z, d.x + 1e-5);
+            float daz = atan(sin(dAz - sAz), cos(dAz - sAz));
+            float wd = uWinter * day;
+            // Soles falsos: a ~22° del sol (corridos un poco más por la altura), rojizos del lado del sol.
+            float off = 0.384 / cos(sAlt);
+            for (int k = 0; k < 2; k++) {
+              float sg = k == 0 ? 1.0 : -1.0;
+              float ex = (daz * sg - off) * cos(sAlt);
+              float ey = dAlt - sAlt;
+              float spot = exp(-(ex * ex * 900.0 + ey * ey * 380.0));
+              float tail = exp(-ey * ey * 900.0) * smoothstep(0.0, 0.02, ex) * exp(-ex * 9.0);
+              vec3 pc = mix(vec3(1.25, 0.55, 0.35), vec3(1.0, 0.98, 1.05), smoothstep(-0.012, 0.02, ex));
+              c += pc * spot * 0.75 * wd + vec3(0.9, 0.95, 1.0) * tail * 0.22 * wd;
+            }
+            // Círculo parhélico: una línea blanca finita a la altura del sol, alrededor de todo el cielo.
+            float pe = (dAlt - sAlt) * 160.0;
+            c += vec3(0.85, 0.9, 1.0) * exp(-pe * pe) * 0.07 * wd * smoothstep(0.25, 1.2, abs(daz));
+            // Pilar de luz: sube derechito del sol.
+            float px = daz * cos(sAlt) * 34.0;
+            float above = dAlt - sAlt;
+            c += vec3(1.0, 0.86, 0.62) * exp(-px * px) * smoothstep(0.0, 0.05, above) * exp(-above * 4.5) * 0.3 * wd;
+            // Arco circuncenital: un arcoíris boca abajo alrededor del cenit, del lado del sol (rojo afuera).
+            float za = acos(clamp(d.y, -1.0, 1.0));
+            float cz = (za - 0.44) * 30.0;
+            float arcW = exp(-daz * daz * 1.4);
+            vec3 rb = clamp(vec3(1.0 - abs(cz - 1.0) * 0.9, 1.0 - abs(cz) * 0.9, 1.0 - abs(cz + 1.0) * 0.9), 0.0, 1.0);
+            c += rb * exp(-cz * cz * 0.35) * arcW * 0.3 * wd;
+            // Halo de 46°, más ancho y tenue.
+            float ang46 = acos(clamp(dot(d, sd), -1.0, 1.0));
+            float r46 = (ang46 - 0.80) * 14.0;
+            c += mix(vec3(1.0, 0.6, 0.5), vec3(0.65, 0.78, 1.0), smoothstep(0.78, 0.84, ang46)) * exp(-r46 * r46) * 0.09 * wd;
+            // Brillo de alpes: el horizonte del lado opuesto al sol toma un rosado tibio.
+            c += vec3(0.35, 0.16, 0.22) * (1.0 - smoothstep(0.0, 0.18, h)) * smoothstep(1.6, 3.0, abs(daz)) * 0.5 * wd;
+          }
           if (uWinter > 0.0 && night > 0.0) {
             // Navidad: los rosas se enfrían hacia el azul y una aurora boreal enorme ondula sobre el jardín: dos capas
             // de cortinas con rayos verticales que corren, borde de abajo verde intenso, turquesa en el medio y lila

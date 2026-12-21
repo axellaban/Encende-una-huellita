@@ -256,16 +256,50 @@ Node 22. Sin dependencias de servidor (sólo `three` y `vite`).
     y cuesta en el celular): llamas con shader (`flameMaterial`, de frente a la cámara pero paradas), un disco aditivo en
     la nieve, un halo, chispas y vapor que suben solos en el shader, y `fireLit(mat)` suma la luz cálida del fuego en los
     materiales de la fogata (`uFire`, `uFlick`: el mismo titileo para todo). Sentarse: `xmas.fire.nearestSeat` → el botón
-    "🔥 Sentarse junto al fuego" usa `sitOnSofa` (con `fire: true` cambia el aviso). Sonido: `setFire(k)` en `audio.js`
+    "🔥 Sentarse junto al fuego" usa `sitOnSofa` (con `fire: true` cambia el aviso) y te da una **taza de chocolate**
+    (`xmas.fire.makeMug()`, el mismo material de las tazas del tocón, con vapor) que el personaje sostiene y de la que toma
+    sorbitos (`me.holdMug(obj)` en `character.js`; la suelta al pararse, lo controla el ciclo de `main.js`). Sonido: `setFire(k)` en `audio.js`
     (soplo grave + chasquidos), según la distancia, junto con el río. **Carámbanos** (`icicles`, tramos de 1 m; 1,5 m en
     Media/Ahorro): por fuera del muro del salón, bajo la cornisa, salvo frente a los ascensores; van en `inHall`.
     **Trineo volador** (`src/scene/sleighride.js`, `createSleighRide`; lo arma `navidad.js` con `kit.sleigh` y los renos
     que caminan): estacionado cerca de la plazoleta con 2 renos (4 en Alta/Ultra), riendas doradas y farolitos. Botón de
     acción "🛷 Subir al trineo" a menos de 2,6 m (o tocarlo); si estás paseando a tu mascota, sube con vos y se sienta a tu
     lado (`spirits.seat(seat)` → estado `ride`; al bajar, `spirits.unseat`). Modos: `parked` → `takeoff` (galopa y sube a
-    ~15 m) → `fly` (la palanca o WASD giran y suben/bajan, Shift/espacio acelera; no baja de `floorAt`: 8 m sobre el suelo,
-    más sobre el árbol, el salón y las casas del pueblito con `colliders.roofAt`; a más de 125 m da la vuelta solo) →
-    `home` (curva de regreso y aterrizaje) → `parked`. 12 aros de estrellas para atravesar (`onStar`, `starChime`);
+    ~15 m) → `fly` (la palanca o WASD giran y suben/bajan, Shift/espacio acelera; **se vuela para cualquier lado**, sin
+    límite: `ROAM = Infinity`; no baja de `floorAt`: 4,2 m sobre el suelo, 8 m cerca de árboles/faroles/bancos de
+    `colliders.circles` y `openCircles`, más sobre el ahuehuete, el árbol, el salón y las casas del pueblito con
+    `colliders.roofAt`; mira 7 y 15 m adelante para subir antes de llegar) → `home` (curva de regreso que también pasa por
+    arriba de lo que haya; desde lejos va más rápido, ~25 s como mucho: `homeSpeed`) → `parked`.
+    **El trineo del piso 99** (`xmas.rideUp`, el mismo `createSleighRide` con `upper: true`): estacionado en la terraza de
+    nubes al costado de la entrada del salón (13, 9), en `upRoot` (fuera del suelo del jardín); `xmas.setTopFloor(v)` lo
+    muestra y prende sus choques sólo en el último piso (lo llama `goFloor`). En `main.js`, `activeRide()` elige el trineo
+    del piso donde estás y `sleighRide` es en el que vas. Sus estrellas van entre los pilares del valle y arriba de sus
+    árboles; `extraFloor` (`valleyClearance`) y `avoid` (`valleyNearest`) de `valley.js` no lo dejan atravesar un pilar.
+    **El valle del cielo es infinito y sembrado** (`valley.js`): el mundo se divide en celdas de `CELL` (92 m) y
+    `cellItem(ix, iz)` decide con un hash qué hay en cada una (siempre lo mismo): un **pico** nevado (cono con crestas,
+    50-98 m, nunca a menos de 150 m del salón), una **meseta** (con lago que se congela en Navidad, pinos nevados, a veces
+    una cabañita con luz y una cascada que cae por el borde) o un **pilar** flotante con copas en flor (y a veces cascada);
+    entre vecinos cercanos, puentes colgantes. Nada a menos de `CLEAR_R` (82 m) del centro; cerca del salón son bajos y
+    crecen al alejarse. `rebuild()` (cada 14 m que se mueve la cámara) llena pools de `InstancedMesh` (un template por
+    forma, unidad 1, con `aInfo` = alto, nacimiento, tipo, semilla) con lo que hay a menos de `VIEW_R` (335 m); lo nuevo
+    **sube de las nubes** en 4 s (en la primera armada no: aparece ya puesto). Shaders propios: roca con estratos, grietas,
+    líquenes y musgo/nieve arriba; picos con línea de nieve y roca a la vista en lo empinado; agua con olitas o hielo con
+    grietas y destellos; cascadas con espuma y carámbanos en invierno; todo se funde en la bruma (`uHaze` → `uHorizon`)
+    antes de `VIEW_R`. Las cabañas son `house_b`/`house_a` del pueblito (`xmas.cabinKit` → `heaven.setCabins`), sólo en
+    mesetas que ya terminaron de subir. Choques del trineo: `valleyClearance(x, z)` (alto de lo que hay debajo) y
+    `valleyNearest(x, z, y)` (lo más cercano, para empujar). Las nubes de algodón (`heaven.js`) se repiten cada `TILE`
+    (600 m) con `WRAP_GLSL` y el mar de nubes va con la cámara. En Navidad (`heaven.setWinter(true)` → `valley.setSnow`
+    y `magic.setWinter`, que también neva las islas flotantes de `skymagic.js`) todo queda nevado. **La nieve, el hielo y
+    las cascadas no pasan de ~0,9 de brillo** con el sol de frente: más que eso y el bloom las vuelve un manchón blanco.
+    Los pilares son cilindros con pliegues y cornisas deformados **antes** de sacar el índice (si no, se rajan) y el color
+    de cada cara sale de franjas por altura (`tint`), no al azar.
+    **La cordillera del jardín** (`createFarRange` en `navidad.js`): ~54 montañas (34 en Ahorro/Media) a 255-330 m que van
+    con la cámara, nevadas arriba, iluminadas por la luna, con reflejo verde de la aurora hacia el norte y su propia bruma
+    (sin niebla de three). Desde el suelo asoman detrás de las colinas; volando en el trineo se ven enteras.
+    **Cámara del vuelo**: se inclina en las curvas (`f.bank`) y abre el campo visual con la velocidad (hasta +13°);
+    `ride.resetCamera(camera)` lo deja como estaba al bajar.
+    **Cielo de invierno de día** (los pisos del cielo con `uWinter`): dos parhelios a los costados del sol, el círculo
+    parhélico, un pilar de luz, el arco circuncenital, el halo de 46° y el horizonte rosado del lado opuesto al sol. 12 aros de estrellas para atravesar (`onStar`, `starChime`);
     `#sleigh-hud` muestra cuántas, una flecha hacia la próxima y "Volver" (`#sh-home`). El mejor puntaje queda en
     `huellita.sleigh.best`. Durante el vuelo `body.sleighing` esconde la interfaz y `controls.held` deja quieto al
     personaje (sentado en el trineo: `seatWorld`, `seatQuat`). Viento (`setFlightWind`) y cascabeles en `audio.js`.
