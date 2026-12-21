@@ -82,7 +82,8 @@ ofrenda, encendé una vela, dejá flores y firmá su libro de visitas.
 - **Navidad** (del 1/12 al 6/1, se apaga en Opciones): nieva, todo se cubre de nieve, un árbol gigante con
   luces y estrella en la plazoleta, renos con trineo, muñecos de nieve, coronas, bastones y aurora en el cielo;
   las pisadas quedan marcadas en la nieve, de vez en cuando un trineo cruza el cielo de noche por delante de la luna,
-  y cada día se arma entre todos un muñeco de nieve (cada visitante le suma hasta tres puñados).
+  cada día se arma entre todos un muñeco de nieve (cada visitante le suma hasta tres puñados) y hay una fogata con
+  troncos para sentarse, mantas, tazas de chocolate humeante y carámbanos en el muro.
 - **Cielo mágico**: de noche, Vía Láctea, nebulosas, cometas con su cola y estrellas fugaces; arriba,
   cirros, halo del sol, nubes gigantes, islas que flotan con cascadas de luz y pájaros de luz.
 - **Pasillos y pisos con nombre** ("Pasillo de las veladoras · 4 huellitas", "Piso 24 · Corredor de las

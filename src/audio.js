@@ -10,6 +10,9 @@ let cricketTimer = null;
 let bubbleTimer = null;
 let stream = null; // el murmullo del río (sube cuando estás cerca)
 let riverK = 0;
+let fireGain = null; // el fuego de la fogata
+let fireK = 0;
+let crackleTimer;
 let musicOn = false;
 let soundsOn = true;
 
@@ -105,6 +108,20 @@ function init() {
   water.connect(shp).connect(sbp).connect(stream).connect(nature);
   water.start();
   scheduleBubble();
+
+  // La fogata (Navidad): un soplo grave del fuego y chasquidos sueltos de la leña, según qué tan cerca estés.
+  const flp = ctx.createBiquadFilter();
+  flp.type = 'lowpass';
+  flp.frequency.value = 420;
+  fireGain = ctx.createGain();
+  fireGain.gain.value = 0.3 * fireK;
+  const roar = ctx.createBufferSource();
+  roar.buffer = buf;
+  roar.loop = true;
+  roar.playbackRate.value = 0.41;
+  roar.connect(flp).connect(fireGain).connect(nature);
+  roar.start();
+  scheduleCrackle();
 
   scheduleChime();
   scheduleCricket();
@@ -502,6 +519,48 @@ function scheduleBubble() {
   }, 140 + Math.random() * (900 - riverK * 650));
 }
 
+// Un chasquido de la leña: un golpecito de ruido filtrado, a veces dos o tres seguidos.
+function crackle() {
+  const t0 = ctx.currentTime;
+  const n = Math.random() < 0.3 ? 2 + (Math.random() * 3 | 0) : 1;
+  for (let i = 0; i < n; i++) {
+    const t = t0 + i * (0.02 + Math.random() * 0.05);
+    const src = ctx.createBufferSource();
+    src.buffer = noiseBuf;
+    src.playbackRate.value = 0.6 + Math.random() * 1.2;
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.value = 1400 + Math.random() * 3200;
+    bp.Q.value = 1.4;
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime((0.05 + Math.random() * 0.09) * fireK, t + 0.003);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.025 + Math.random() * 0.04);
+    src.connect(bp).connect(g).connect(nature);
+    src.start(t);
+    src.stop(t + 0.1);
+  }
+}
+function scheduleCrackle() {
+  crackleTimer = setTimeout(() => {
+    if (soundsOn && fireK > 0.05 && nature.gain.value > 0.01) {
+      if (!noiseBuf) {
+        noiseBuf = ctx.createBuffer(1, Math.floor(ctx.sampleRate * 0.25), ctx.sampleRate);
+        const d = noiseBuf.getChannelData(0);
+        for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+      }
+      crackle();
+    }
+    scheduleCrackle();
+  }, 90 + Math.random() * 420);
+}
+// 0 = lejos de la fogata, 1 = sentado al lado.
+export function setFire(k) {
+  fireK = k;
+  if (!ctx || !fireGain) return;
+  fireGain.gain.setTargetAtTime(0.3 * k, ctx.currentTime, 0.5);
+}
+
 // 0 = lejos del río, 1 = en la orilla o sobre el puente.
 export function setRiver(k) {
   riverK = k;
@@ -655,5 +714,6 @@ export function stopAll() {
   clearTimeout(chimeTimer);
   clearTimeout(cricketTimer);
   clearTimeout(bubbleTimer);
+  clearTimeout(crackleTimer);
   ctx?.close();
 }

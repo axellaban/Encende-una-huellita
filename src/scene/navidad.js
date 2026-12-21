@@ -890,6 +890,258 @@ function createSnowman(root, colliders, tier, glowTex) {
   };
 }
 
+// ---------- el rincón de la fogata ----------
+// En un claro a la izquierda del camino: el aro de piedras con leña (horneado), tres troncos para sentarse (dos con
+// mantas escocesas), un tocón con dos tazas de chocolate que humean, y el fuego. El fuego no es una luz de verdad
+// (sumar una luz recompila todos los materiales y cuesta en el celular): las llamas son un shader, el resplandor en la
+// nieve es un disco aditivo y la luz cálida sobre los troncos, las mantas y las tazas se suma en sus propios
+// materiales (`fireLit`), con el mismo titileo. Las chispas suben solas en el shader (sin trabajo en la CPU).
+const fireUniforms = { uFire: { value: new THREE.Vector3() }, uFlick: { value: 1 } };
+const FIRE_GLSL = `uniform vec3 uFire; uniform float uFlick;`;
+// La luz del fuego sobre un material con colores por vértice: cálida, cae con la distancia y mira hacia el fuego.
+function fireLit(mat) {
+  const prev = mat.onBeforeCompile;
+  mat.onBeforeCompile = (sh, r) => {
+    prev?.(sh, r);
+    Object.assign(sh.uniforms, fireUniforms);
+    sh.vertexShader = `varying vec3 vFirePos; varying vec3 vFireN;\n${sh.vertexShader}`.replace(
+      '#include <project_vertex>',
+      '#include <project_vertex>\n vFirePos = (modelMatrix * vec4(transformed, 1.0)).xyz; vFireN = normalize(mat3(modelMatrix) * objectNormal);',
+    );
+    sh.fragmentShader = `${FIRE_GLSL}\nvarying vec3 vFirePos; varying vec3 vFireN;\n${sh.fragmentShader}`.replace(
+      '#include <emissivemap_fragment>',
+      `#include <emissivemap_fragment>
+       vec3 toF = uFire - vFirePos;
+       float fd = length(toF);
+       float facing = clamp(dot(normalize(vFireN), toF / max(fd, 1e-3)), 0.0, 1.0) * 0.75 + 0.25;
+       float fall = 1.0 / (1.0 + fd * fd * 0.55);
+       totalEmissiveRadiance += diffuseColor.rgb * vec3(1.6, 0.72, 0.28) * fall * facing * uFlick;`,
+    );
+  };
+  const key = mat.customProgramCacheKey?.bind(mat);
+  mat.customProgramCacheKey = () => `${key ? key() : ''}|fogata`;
+  return mat;
+}
+function flameMaterial() {
+  return new THREE.ShaderMaterial({
+    uniforms: { uTime, uSeed: { value: 0 } },
+    transparent: true,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+    vertexShader: `varying vec2 vUv;
+      void main(){
+        vUv = uv;
+        // Siempre de frente a la cámara, pero parado (no se acuesta si mirás desde arriba).
+        vec4 c = modelViewMatrix * vec4(0.0, 0.0, 0.0, 1.0);
+        vec3 up = normalize((viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz);
+        vec3 side = normalize(cross(up, vec3(0.0, 0.0, 1.0)));
+        float sx = length(modelMatrix[0].xyz);
+        float sy = length(modelMatrix[1].xyz);
+        c.xyz += side * position.x * sx + up * position.y * sy;
+        gl_Position = projectionMatrix * c;
+      }`,
+    fragmentShader: `uniform float uTime; uniform float uSeed; varying vec2 vUv;
+      float h(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+      float n(vec2 p){ vec2 i = floor(p); vec2 f = fract(p); f = f * f * (3.0 - 2.0 * f);
+        return mix(mix(h(i), h(i + vec2(1.0, 0.0)), f.x), mix(h(i + vec2(0.0, 1.0)), h(i + vec2(1.0, 1.0)), f.x), f.y); }
+      void main(){
+        vec2 p = vUv;
+        float t = uTime * 1.6 + uSeed * 10.0;
+        // Ruido que sube: lenguas de fuego que se tuercen, se separan arriba y se cortan.
+        float n1 = n(vec2(p.x * 5.0 + uSeed * 3.0, p.y * 4.0 - t * 1.8));
+        float n2 = n(vec2(p.x * 11.0 - uSeed * 5.0, p.y * 8.0 - t * 3.1));
+        float q = n1 * 0.65 + n2 * 0.35;
+        float x = (p.x - 0.5) * 2.0;
+        x += (n1 - 0.5) * 0.7 * p.y + sin(p.y * 6.0 - t * 2.0) * 0.08 * p.y;
+        float w = mix(0.9, 0.1, pow(p.y, 0.8));
+        float body = 1.0 - smoothstep(w * 0.3, w, abs(x));
+        body *= smoothstep(0.0, 0.25, q - p.y * 0.72 + 0.42);
+        body *= smoothstep(0.0, 0.06, p.y);
+        body = clamp(body * (0.7 + q * 0.6), 0.0, 1.0);
+        if (body < 0.01) discard;
+        // Del corazón blanco amarillento al naranja y al rojo de las puntas.
+        float core = smoothstep(0.35, 0.9, body) * (1.0 - smoothstep(0.1, 0.55, p.y));
+        vec3 col = mix(vec3(1.1, 0.24, 0.05), vec3(1.5, 0.7, 0.16), smoothstep(0.2, 0.7, body));
+        col = mix(col, vec3(1.9, 1.35, 0.7), core);
+        gl_FragColor = vec4(col * body * 0.8, body);
+      }`,
+  });
+}
+function createFireplace(root, colliders, tier, kit, glowTex, reduced) {
+  if (!kit?.fire_ring) return null;
+  const [cx, cz] = findClear(colliders, -10.5, 10.5, 2.6);
+  fireUniforms.uFire.value.set(cx, 0.55, cz);
+  const g = new THREE.Group();
+  g.position.set(cx, 0, cz);
+  g.userData.noSnow = true;
+  root.add(g);
+  const mat = fireLit(kitMaterial(tier, { roughness: 0.9 }));
+  const ring = new THREE.Mesh(kit.fire_ring, mat);
+  g.add(ring);
+  colliders.circles.push({ x: cx, z: cz, r: 0.85, ground: true });
+  // Troncos alrededor, dejando abierto el lado que mira al camino (+x).
+  const seats = [];
+  const R = 1.8;
+  const angs = [-Math.PI / 2, -Math.PI / 2 - 1.15, -Math.PI / 2 + 1.15]; // oeste, suroeste, noroeste (desde el fuego)
+  angs.forEach((a, i) => {
+    if (!kit.log_seat) return;
+    const lx = cx + Math.sin(a) * R;
+    const lz = cz + Math.cos(a) * R;
+    const log = new THREE.Mesh(kit.log_seat, mat);
+    log.position.set(lx, 0, lz);
+    log.rotation.y = a;
+    root.add(log);
+    if (kit.blanket && i < 2) {
+      const bl = new THREE.Mesh(kit.blanket, fireLit(kitMaterial(tier, { roughness: 1, side: THREE.DoubleSide })));
+      bl.position.copy(log.position);
+      bl.rotation.y = a;
+      bl.position.x += Math.cos(a) * (i ? 0.28 : -0.25);
+      bl.position.z -= Math.sin(a) * (i ? 0.28 : -0.25);
+      root.add(bl);
+    }
+    const ax = Math.cos(a);
+    const az = -Math.sin(a);
+    for (const s of [-0.45, 0.45]) colliders.circles.push({ x: lx + ax * s, z: lz + az * s, r: 0.3, ground: true });
+    // Dos lugares para sentarse por tronco, mirando al fuego.
+    // (Un poco hacia el fuego desde el eje del tronco: así la cadera queda sobre el borde de adelante.)
+    for (const s of [-0.38, 0.38]) {
+      const seat = new THREE.Vector3(lx + ax * s - Math.sin(a) * 0.16, 0, lz + az * s - Math.cos(a) * 0.16);
+      seats.push({ seat, heading: Math.atan2(cx - seat.x, cz - seat.z), fire: true });
+    }
+  });
+  // El tocón con las tazas, en el hueco entre dos troncos.
+  const steamAt = [];
+  if (kit.stump) {
+    const a = -Math.PI / 2 + 2.1;
+    const sx = cx + Math.sin(a) * 1.95;
+    const sz = cz + Math.cos(a) * 1.95;
+    const st = new THREE.Mesh(kit.stump, mat);
+    st.position.set(sx, 0, sz);
+    st.rotation.y = a;
+    root.add(st);
+    colliders.circles.push({ x: sx, z: sz, r: 0.34, ground: true });
+    if (kit.mug) {
+      const mugMat = fireLit(kitMaterial(tier, tier.ultra ? { roughness: 0.35 } : {}));
+      for (const [ox, oz, ry] of [[0.09, 0.05, 0.6], [-0.1, -0.04, 2.6]]) {
+        const m = new THREE.Mesh(kit.mug, mugMat);
+        const c = Math.cos(a), s = Math.sin(a);
+        m.position.set(sx + ox * c + oz * s, 0.42, sz - ox * s + oz * c);
+        m.rotation.y = ry;
+        m.scale.setScalar(1.15);
+        root.add(m);
+        steamAt.push(m.position.clone().setY(0.55));
+      }
+    }
+  }
+  // Las llamas: tres capas que se mueven distinto.
+  const flames = [];
+  [[0, 0.8, 1.1, 0], [0.12, 0.55, 0.8, 0.37], [-0.1, 0.5, 0.72, 0.71]].forEach(([ox, w, h, seed]) => {
+    const fm = flameMaterial();
+    fm.uniforms.uSeed.value = seed;
+    const q = new THREE.Mesh(new THREE.PlaneGeometry(1, 1).translate(0, 0.5, 0), fm);
+    q.position.set(ox, 0.1, ox * 0.5);
+    q.scale.set(w, h, 1);
+    q.frustumCulled = false;
+    q.renderOrder = 5;
+    q.userData.noSnow = true;
+    g.add(q);
+    flames.push(q);
+  });
+  // Resplandor cálido en la nieve (un disco aditivo con degradé) y halo sobre el fuego.
+  const glowMat = new THREE.MeshBasicMaterial({ map: glowTex, color: new THREE.Color(0.9, 0.42, 0.14), blending: THREE.AdditiveBlending, transparent: true, depthWrite: false, opacity: 0.6 });
+  const pool = new THREE.Mesh(new THREE.PlaneGeometry(7.5, 7.5).rotateX(-Math.PI / 2), glowMat);
+  pool.position.y = 0.04;
+  pool.renderOrder = 2;
+  g.add(pool);
+  const halo = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, color: new THREE.Color(1.2, 0.55, 0.2), blending: THREE.AdditiveBlending, depthWrite: false, transparent: true }));
+  halo.position.y = 0.75;
+  halo.scale.setScalar(3.2);
+  g.add(halo);
+  // Chispas y vapor de las tazas: puntos que suben en el shader, cada uno con su semilla (sin CPU).
+  const N = reduced ? 0 : tier.grass >= 18000 ? 70 : 40;
+  const puffs = reduced ? 0 : 14 * steamAt.length;
+  let sparks = null;
+  if (N + puffs) {
+    const pos = new Float32Array((N + puffs) * 3);
+    const seed = new Float32Array(N + puffs);
+    const kind = new Float32Array(N + puffs);
+    for (let i = 0; i < N + puffs; i++) {
+      seed[i] = Math.random();
+      if (i < N) pos.set([cx, 0.3, cz], i * 3);
+      else { const p = steamAt[(i - N) % steamAt.length]; pos.set([p.x, p.y, p.z], i * 3); kind[i] = 1; }
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    geo.setAttribute('aSeed', new THREE.BufferAttribute(seed, 1));
+    geo.setAttribute('aKind', new THREE.BufferAttribute(kind, 1));
+    const sm = new THREE.ShaderMaterial({
+      uniforms: { uTime, uPx: { value: Math.min(2, window.devicePixelRatio || 1) } },
+      transparent: true,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      vertexShader: `uniform float uTime; uniform float uPx; attribute float aSeed; attribute float aKind; varying float vA; varying float vK;
+        void main(){
+          float life = mix(2.2, 3.4, aKind);
+          float age = fract(uTime / life + aSeed);
+          vec3 p = position;
+          if (aKind < 0.5) {
+            // Chispa: sube rápido, se tuerce y se apaga.
+            p.y += age * (1.6 + aSeed * 1.6);
+            p.x += sin(age * 7.0 + aSeed * 40.0) * 0.25 * age + (aSeed - 0.5) * 0.3;
+            p.z += cos(age * 6.0 + aSeed * 30.0) * 0.25 * age;
+            vA = (1.0 - age) * (0.6 + 0.4 * sin(uTime * 30.0 + aSeed * 90.0));
+          } else {
+            // Vapor de la taza: sube lento y se abre.
+            p.y += age * 0.45;
+            p.x += sin(age * 4.0 + aSeed * 20.0) * 0.05 * (0.3 + age);
+            p.z += cos(age * 3.0 + aSeed * 17.0) * 0.05 * (0.3 + age);
+            vA = smoothstep(0.0, 0.15, age) * (1.0 - age) * 0.35;
+          }
+          vK = aKind;
+          vec4 mv = viewMatrix * vec4(p, 1.0);
+          gl_Position = projectionMatrix * mv;
+          float sz = aKind < 0.5 ? 0.045 : 0.07 + age * 0.12;
+          gl_PointSize = clamp(sz * uPx * 900.0 / max(-mv.z, 0.5), 1.0, 40.0 * uPx);
+        }`,
+      fragmentShader: `varying float vA; varying float vK;
+        void main(){
+          float r = length(gl_PointCoord - 0.5);
+          float a = (1.0 - smoothstep(vK > 0.5 ? 0.0 : 0.1, 0.5, r)) * vA;
+          if (a < 0.01) discard;
+          vec3 c = vK > 0.5 ? vec3(0.9, 0.85, 0.82) : vec3(2.2, 1.0, 0.3);
+          gl_FragColor = vec4(c * a, a);
+        }`,
+    });
+    sparks = new THREE.Points(geo, sm);
+    sparks.frustumCulled = false;
+    sparks.renderOrder = 6;
+    sparks.userData.noSnow = true;
+    root.add(sparks);
+  }
+  const center = new THREE.Vector3(cx, 0, cz);
+  return {
+    center,
+    seats,
+    nearestSeat(p, max = 1.3) {
+      let best = null;
+      let bd = max;
+      for (const s of seats) {
+        const d = Math.hypot(s.seat.x - p.x, s.seat.z - p.z);
+        if (d < bd) { bd = d; best = s; }
+      }
+      return best;
+    },
+    update(dt, t) {
+      // Titileo: dos senos y un poco de azar, igual para la luz, el resplandor y el halo.
+      const f = 0.82 + 0.1 * Math.sin(t * 7.3) + 0.06 * Math.sin(t * 13.1 + 1.3) + 0.05 * (Math.random() - 0.5);
+      fireUniforms.uFlick.value = f;
+      glowMat.opacity = 0.5 * f;
+      halo.material.opacity = 0.32 * f;
+      halo.scale.setScalar(2.1 + f * 0.4);
+    },
+  };
+}
+
 export function createNavidad(scene, { kit, tier, colliders, ground, pixelRatio = 1, reduced = false }) {
   const root = new THREE.Group();
   root.name = 'navidad';
@@ -1182,6 +1434,40 @@ export function createNavidad(scene, { kit, tier, colliders, ground, pixelRatio 
   const lastDir = new THREE.Vector3(0, 0, -1);
   let footSide = 1;
 
+  // ---------- carámbanos colgando del borde del muro del salón (por fuera, bajo la cornisa) ----------
+  if (kit?.icicles) {
+    const iceMat = tier.ultra
+      ? new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.12, metalness: 0, emissive: '#16243a', transparent: true, opacity: 0.88 })
+      : new THREE.MeshLambertMaterial({ vertexColors: true, emissive: '#1e2e48', transparent: true, opacity: 0.9 });
+    iceMat.userData.noSnow = true;
+    const step = tier.grass >= 18000 ? 1.0 : 1.5; // en el celular, tramos más anchos (menos triángulos)
+    const r = ROOM_R + 0.36;
+    const liftHalfDeg = THREE.MathUtils.radToDeg(Math.asin(LIFT_WIDTH / 2 / ROOM_R)) + 2;
+    const spots = [];
+    for (const [d0, d1] of ROOM_ARCS) {
+      const dStep = THREE.MathUtils.radToDeg(step / r);
+      for (let d = d0 + dStep / 2; d < d1 - dStep / 2; d += dStep) {
+        if (LIFT_DEGS.some((L) => Math.abs(d - L) < liftHalfDeg)) continue;
+        spots.push(d);
+      }
+    }
+    const im = new THREE.InstancedMesh(kit.icicles, iceMat, spots.length);
+    const o = new THREE.Object3D();
+    spots.forEach((d, i) => {
+      const a = THREE.MathUtils.degToRad(d);
+      o.position.set(HALL_CENTER.x + Math.sin(a) * r, ROOM_WALL_H - 0.08, HALL_CENTER.z + Math.cos(a) * r);
+      o.rotation.set(0, a + (i % 2 ? Math.PI : 0) + Math.PI / 2, 0); // tangente al muro; uno sí y uno no, dado vuelta
+      o.scale.set(step * (0.95 + ((i * 7) % 5) * 0.03), 1.1 + ((i * 13) % 7) * 0.12, 1.3);
+      o.updateMatrix();
+      im.setMatrixAt(i, o.matrix);
+    });
+    im.userData.noSnow = true;
+    inHall.add(im);
+  }
+
+  // ---------- la fogata ----------
+  const fire = createFireplace(root, colliders, tier, kit, glowTex, reduced);
+
   // ---------- el muñeco de nieve de todos ----------
   const snowman = createSnowman(root, colliders, tier, glowTex);
   pickables.push(...snowman.pickables);
@@ -1391,6 +1677,7 @@ export function createNavidad(scene, { kit, tier, colliders, ground, pixelRatio 
     pickables,
     reindeer,
     snowman,
+    fire,
     // Tocar un reno: sacude la cabeza (y suena el cascabel, desde main.js).
     poke(obj) {
       const d = obj?.userData?.reindeer;
@@ -1411,6 +1698,7 @@ export function createNavidad(scene, { kit, tier, colliders, ground, pixelRatio 
       for (const f of animated) f(t);
       updateReindeer(dt, t, player);
       snowman.update(dt, t);
+      fire?.update(dt, t);
       lastCam.copy(camPos);
       if (camDir) lastDir.copy(camDir);
       if (sky) {

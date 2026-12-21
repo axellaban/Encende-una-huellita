@@ -785,6 +785,253 @@ def build_gift_ribbon():
     return m
 
 
+# ---------- rincón de la fogata (lo más acogedor del jardín) ----------
+BARK = hexc('#4a3021')
+BARK_DARK = hexc('#2a1a12')
+WOOD = hexc('#c79a62')
+CHAR = hexc('#17110e')
+
+
+def bark_tube(path, radius, seed, sides=14, cap_rings=True):
+    """Tronco: tubo con corteza (surcos a lo largo y nudos), color de corteza con vetas y las puntas con anillos."""
+    path = np.asarray(path, np.float32)
+    n = len(path)
+    T, A, B = frame_along(path)
+    ang = np.linspace(0, 2 * math.pi, sides, endpoint=False)
+    s = np.linspace(0, 1, n)
+    rad = np.broadcast_to(np.asarray(radius, np.float32), (n,))
+    ring = []
+    cols = []
+    for i in range(n):
+        for k in range(sides):
+            # Surcos de la corteza: más hondos cada tantos lados, que serpentean a lo largo.
+            g = 0.9 + 0.1 * math.cos(ang[k] * 7 + s[i] * 9 + seed) + 0.04 * math.sin(s[i] * 23 + k * 1.7 + seed)
+            r = rad[i] * g
+            ring.append(path[i] + r * (math.cos(ang[k]) * A[i] + math.sin(ang[k]) * B[i]))
+            cols.append(BARK * (0.72 + 0.4 * (g - 0.85)) + BARK_DARK * 0.0)
+    ring = np.asarray(ring, np.float32).reshape(n, sides, 3).transpose(1, 0, 2).reshape(-1, 3)
+    cols = np.asarray(cols, np.float32).reshape(n, sides, 3).transpose(1, 0, 2).reshape(-1, 3)
+    m = M().add(ring, grid_faces(sides, n), cols)
+    a, b, c = (m.v[m.f[:, i]] for i in range(3))
+    k = m.f[:, 0] % n
+    if (np.cross(b - a, c - a) * ((a + b + c) / 3 - path[k])).sum() < 0:
+        m.f = m.f[:, ::-1].copy()
+    if cap_rings:
+        for end, nb in ((0, 1), (n - 1, n - 2)):
+            # La cara cortada: anillos de crecimiento claros y oscuros, de afuera (corteza) hacia adentro.
+            rr = np.linspace(1, 0, 6)
+            P, Cc = [], []
+            for j, f in enumerate(rr):
+                for kk in range(sides):
+                    P.append(path[end] + rad[end] * f * 0.93 * (math.cos(ang[kk]) * A[end] + math.sin(ang[kk]) * B[end]))
+                    Cc.append(BARK_DARK if j == 0 else WOOD * (0.82 if j % 2 else 1.0))
+            P = np.asarray(P, np.float32)
+            f = []
+            for j in range(len(rr) - 1):
+                for kk in range(sides):
+                    k2 = (kk + 1) % sides
+                    f.append([j * sides + kk, j * sides + k2, (j + 1) * sides + k2, (j + 1) * sides + kk])
+            fs = quads(f)
+            a2, b2, c2 = (P[fs[:, i]] for i in range(3))
+            if (np.cross(b2 - a2, c2 - a2) @ (path[end] - path[nb])).sum() < 0:
+                fs = fs[:, ::-1]
+            m.add(P, fs, np.asarray(Cc, np.float32))
+    return m
+
+
+def build_fire_ring():
+    """Fogata: un aro de piedras con nieve arriba, la cama de brasas y ceniza, y leña armada en tienda (puntas
+    quemadas). El fuego, las chispas y la luz van en la app. Centro en el origen, apoyado en y=0."""
+    m = M()
+    for i in range(12):
+        a = i / 12 * 2 * math.pi + RNG.uniform(-0.08, 0.08)
+        r = 0.66 + RNG.uniform(-0.03, 0.03)
+        s = RNG.uniform(0.12, 0.17)
+        st = ellipsoid([math.sin(a) * r, s * 0.55, math.cos(a) * r], [s * 1.25, s * 0.8, s], hexc('#6b6f78') * RNG.uniform(0.75, 1.1), nu=10, nv=7, R=rot_y(a))
+        nrm = st.normals()
+        st.v = st.v + nrm * (noise3(st.v, 9.0, i) * 0.025)[:, None]
+        # Lo de adentro, ennegrecido por el fuego.
+        inner = sstep(0.2, -0.6, (nrm[:, 0] * math.sin(a) + nrm[:, 2] * math.cos(a)))
+        st.c = (st.c * (1 - 0.7 * inner[:, None]) + CHAR * 0.7 * inner[:, None]).astype(np.float32)
+        m.extend(paint_snow(st, 0.75, seed=i, lo=0.72, hi=0.97))
+    # Ceniza y brasas: un disco apenas abombado.
+    rr = np.linspace(0, 0.56, 6)
+    ang = np.linspace(0, 2 * math.pi, 20, endpoint=False)
+    P, Cc = [], []
+    for r in rr:
+        for a in ang:
+            P.append([math.sin(a) * r, 0.03 + 0.04 * (1 - r / 0.56), math.cos(a) * r])
+            k = 1 - r / 0.56
+            Cc.append(hexc('#3a2a24') * (1 - k) + hexc('#5a2a14') * k)
+    f = []
+    for j in range(len(rr) - 1):
+        for kk in range(len(ang)):
+            k2 = (kk + 1) % len(ang)
+            f.append([j * len(ang) + kk, (j + 1) * len(ang) + kk, (j + 1) * len(ang) + k2, j * len(ang) + k2])
+    bed = M().add(np.asarray(P, np.float32), quads(f), np.asarray(Cc, np.float32))
+    a2, b2, c2 = (bed.v[bed.f[:, i]] for i in range(3))
+    if np.cross(b2 - a2, c2 - a2)[:, 1].sum() < 0:
+        bed.f = bed.f[:, ::-1].copy()
+    m.extend(bed)
+    # Leña en tienda: cinco palos que se juntan arriba del centro.
+    apex = np.array([0, 0.62, 0], np.float32)
+    for i in range(5):
+        a = i / 5 * 2 * math.pi + 0.3
+        base = np.array([math.sin(a) * 0.42, 0.05, math.cos(a) * 0.42], np.float32)
+        top = apex + np.array([math.sin(a) * 0.06, 0, math.cos(a) * 0.06], np.float32)
+        path = np.linspace(base, top + (top - base) * 0.12, 7)
+        lg = bark_tube(path, np.linspace(0.06, 0.045, 7), i * 2, sides=9)
+        # Puntas carbonizadas: cuanto más arriba, más negro.
+        h = sstep(0.25, 0.6, lg.v[:, 1])
+        lg.c = (lg.c * (1 - h[:, None]) + CHAR * h[:, None]).astype(np.float32)
+        m.extend(lg)
+    # Dos leños cruzados abajo.
+    for a in (0.5, 0.5 + math.pi / 2):
+        d = np.array([math.sin(a), 0, math.cos(a)], np.float32) * 0.36
+        path = np.linspace(-d + [0, 0.1, 0], d + [0, 0.1, 0], 6)
+        lg = bark_tube(path, 0.065, 7 + a, sides=9)
+        lg.c = (lg.c * 0.5 + CHAR * 0.5).astype(np.float32)
+        m.extend(lg)
+    return m
+
+
+def build_log_seat():
+    """Tronco caído para sentarse (1,5 m a lo largo de x, apoyado en y=0) con nieve arriba y una ramita cortada."""
+    m = M()
+    xs = np.linspace(-0.75, 0.75, 16)
+    path = np.stack([xs, 0.21 + 0.012 * np.sin(xs * 3), 0.015 * np.sin(xs * 2.2)], 1)
+    lg = bark_tube(path, 0.21 * (1 + 0.05 * np.cos(xs * 2.1)), 3, sides=16)
+    m.extend(paint_snow(lg, 0.9, seed=4, lo=0.62, hi=0.92))
+    stub = np.array([[0.32, 0.36, -0.08], [0.38, 0.46, -0.13]], np.float32)
+    m.extend(bark_tube(stub, np.array([0.045, 0.038]), 9, sides=8))
+    return m
+
+
+def build_stump():
+    """Tocón que hace de mesita: corteza, la cara de arriba con anillos y un poco de nieve en el borde."""
+    path = np.array([[0, -0.02, 0], [0, 0.08, 0], [0, 0.22, 0], [0, 0.42, 0]], np.float32)
+    st = bark_tube(path, np.array([0.33, 0.27, 0.25, 0.245]), 11, sides=18)
+    st.c = (st.c * 1.25).astype(np.float32)
+    m = st  # sin nieve arriba: ahí se apoyan las tazas y se ven los anillos
+    # Tres raíces que se meten en la nieve.
+    for i in range(3):
+        a = i / 3 * 2 * math.pi + 0.4
+        d = np.array([math.sin(a), 0, math.cos(a)], np.float32)
+        path = np.array([d * 0.2 + [0, 0.12, 0], d * 0.34 + [0, 0.04, 0], d * 0.46 + [0, -0.03, 0]], np.float32)
+        m.extend(bark_tube(path, np.array([0.07, 0.05, 0.03]), 20 + i, sides=7, cap_rings=False))
+    return m
+
+
+def build_mug():
+    """Taza de chocolate caliente con malvaviscos (roja con una guarda blanca). Apoyada en y=0, 11 cm de alto."""
+    prof = [(0.0, 0.0), (0.042, 0.0), (0.046, 0.006), (0.048, 0.05), (0.0484, 0.058), (0.0486, 0.062), (0.0488, 0.078), (0.049, 0.082), (0.05, 0.11),
+            (0.044, 0.11), (0.042, 0.06), (0.04, 0.012), (0.0, 0.012)]
+    mug = lathe(prof, hexc('#b3172b'), sides=18)
+    band = (mug.v[:, 1] > 0.06) & (mug.v[:, 1] < 0.08) & (np.hypot(mug.v[:, 0], mug.v[:, 2]) > 0.0485)
+    mug.c[band] = hexc('#f4efe6')
+    m = M().extend(mug)
+    # Chocolate adentro.
+    ang = np.linspace(0, 2 * math.pi, 18, endpoint=False)
+    P = np.vstack([[[0, 0.098, 0]], np.stack([np.cos(ang) * 0.043, np.full_like(ang, 0.098), np.sin(ang) * 0.043], 1)]).astype(np.float32)
+    f = [[0, 1 + (k + 1) % 18, 1 + k] for k in range(18)]
+    m.add(P, f, hexc('#5a2f1a'))
+    for i, (x, z) in enumerate(((0.012, 0.008), (-0.014, 0.01), (0.0, -0.016))):
+        m.extend(box([x, 0.103, z], [0.011, 0.008, 0.011], hexc('#fbf6ee')).moved(lambda v, i=i, x=x, z=z: (v - [x, 0.103, z]) @ rot_y(i * 0.7).T + [x, 0.103, z]))
+    handle = np.array([[0.048, 0.088, 0], [0.072, 0.085, 0], [0.082, 0.062, 0], [0.073, 0.038, 0], [0.049, 0.032, 0]], np.float32)
+    m.extend(tube(smooth(handle, 4), 0.008, hexc('#b3172b'), sides=6))
+    return m
+
+
+def build_blanket():
+    """Manta escocesa caída sobre un tronco de radio 0,21 (a lo largo de x, de 0,9 m de ancho): cuelga adelante y
+    atrás con pliegues, con flecos en los bordes. El tartán va pintado en los vértices."""
+    nx, ns = 40, 46
+    R = 0.225
+    xs = np.linspace(-0.45, 0.45, nx)
+    # Corte transversal: cuelga adelante (z+), pasa por arriba del tronco y cae atrás.
+    hang = 0.26
+    pts = []
+    for t in np.linspace(0, 1, ns):
+        L = hang + math.pi * R + hang
+        d = t * L
+        if d < hang:
+            pts.append((R + 0.004 * d, 0.21 - (hang - d) * 0.95, d))
+        elif d < hang + math.pi * R:
+            a = (d - hang) / R
+            pts.append((R * math.cos(a), 0.21 + R * math.sin(a), d))
+        else:
+            e = d - hang - math.pi * R
+            pts.append((-R - 0.004 * e, 0.21 - e * 0.95, d))
+    P, Cc = [], []
+    base = hexc('#9c1f2a')
+    green = hexc('#1f4a32')
+    navy = hexc('#1d2a4a')
+    yellow = hexc('#e8c25a')
+    for x in xs:
+        for (z, y, d) in pts:
+            # Pliegues en lo que cuelga (crecen hacia abajo).
+            hangk = max(0.0, 0.21 - y) / 0.25
+            zz = z + math.copysign(1, z) * 0.018 * hangk * math.sin(x * 21 + d * 2)
+            yy = y + 0.01 * hangk * math.sin(x * 13)
+            P.append([x, yy, zz])
+            # Tartán: bandas anchas verdes y azules y una línea amarilla fina, en las dos direcciones.
+            def band(u):
+                u = (u % 0.3) / 0.3
+                return 'g' if u < 0.22 else 'n' if 0.5 < u < 0.64 else 'y' if 0.82 < u < 0.86 else ''
+            bx, bs = band(x + 0.45), band(d)
+            c = base.copy()
+            for b in (bx, bs):
+                if b == 'g':
+                    c = c * 0.45 + green * 0.55
+                elif b == 'n':
+                    c = c * 0.5 + navy * 0.5
+                elif b == 'y':
+                    c = c * 0.3 + yellow * 0.7
+            Cc.append(c)
+    P = np.asarray(P, np.float32)
+    f = grid_faces(nx, ns, wrap_u=False)
+    m = M().add(P, f, np.asarray(Cc, np.float32))
+    # Que mire hacia afuera (arriba en la parte de arriba del tronco).
+    a, b, c = (m.v[m.f[:, i]] for i in range(3))
+    top = (a[:, 1] > 0.4)
+    if (np.cross(b - a, c - a)[top, 1]).sum() < 0:
+        m.f = m.f[:, ::-1].copy()
+    # Doble cara: la manta se ve de los dos lados.
+    back = M()
+    back.v = m.v - m.normals() * 0.005
+    back.f = m.f[:, ::-1].copy()
+    back.c = m.c * 0.8
+    m.extend(back)
+    # Flecos: hilitos en los dos bordes de abajo.
+    for end in (0, ns - 1):
+        z, y, d = pts[end]
+        for x in np.linspace(-0.43, 0.43, 22):
+            path = np.array([[x, y + 0.004, z], [x + 0.004, y - 0.035, z + math.copysign(0.004, z)]], np.float32)
+            m.extend(tube(path, 0.0045, base * 0.9, sides=4, caps=False))
+    return m
+
+
+def build_icicles():
+    """Carámbanos: un reborde de nieve de 1 m a lo largo de x (en y=0) y estalactitas de hielo colgando, de largos
+    distintos. La app los repite por el borde del muro del salón y bajo los techitos de los faroles."""
+    m = M()
+    xs = np.linspace(-0.5, 0.5, 14)
+    ledge = np.stack([xs, 0.012 * np.sin(xs * 17), 0.01 * np.cos(xs * 11)], 1)
+    m.extend(tube(ledge, 0.035 + 0.008 * np.sin(xs * 23), SNOW, sides=7, caps=False))
+    ice = hexc('#cfe6fa')
+    tip = hexc('#eaf6ff')
+    for i, x in enumerate(np.linspace(-0.46, 0.46, 11) + RNG.uniform(-0.025, 0.025, 11)):
+        L = RNG.uniform(0.06, 0.36) * (1.0 if i % 3 else 0.55)
+        r0 = 0.012 + L * 0.06
+        n = 7
+        ys = -np.linspace(0.01, L, n) ** 1.0
+        path = np.stack([np.full(n, x) + 0.01 * np.sin(np.linspace(0, 2, n) + i), ys, np.full(n, 0.005) + 0.006 * np.cos(np.linspace(0, 3, n) + i)], 1)
+        rad = r0 * (1 - np.linspace(0, 1, n)) ** 0.9 + 0.0012
+        cols = ice[None] * (1 - np.linspace(0, 1, n)[:, None]) + tip[None] * np.linspace(0, 1, n)[:, None]
+        m.extend(tube(path, rad, cols, sides=6))
+    return m
+
+
 PIECES = {
     'tree': build_tree,
     'tree_garland': build_tree_garland,
@@ -802,8 +1049,14 @@ PIECES = {
     'candy_cane': build_candy_cane,
     'gift_box': build_gift_box,
     'gift_ribbon': build_gift_ribbon,
+    'fire_ring': build_fire_ring,
+    'log_seat': build_log_seat,
+    'stump': build_stump,
+    'mug': build_mug,
+    'blanket': build_blanket,
+    'icicles': build_icicles,
 }
-AO_DIST = {'reindeer_trunk': 0.5, 'reindeer_leg_f': 0.25, 'reindeer_leg_b': 0.25, 'tree': 1.4, 'tree_garland': 0.6, 'reindeer_body': 0.5, 'reindeer_rest': 0.5, 'snowman': 0.5, 'sleigh': 0.5}
+AO_DIST = {'fire_ring': 0.4, 'log_seat': 0.3, 'stump': 0.3, 'mug': 0.04, 'blanket': 0.15, 'icicles': 0.08, 'reindeer_trunk': 0.5, 'reindeer_leg_f': 0.25, 'reindeer_leg_b': 0.25, 'tree': 1.4, 'tree_garland': 0.6, 'reindeer_body': 0.5, 'reindeer_rest': 0.5, 'snowman': 0.5, 'sleigh': 0.5}
 
 
 # ---------- oclusión en Blender ----------

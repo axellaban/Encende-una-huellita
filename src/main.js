@@ -101,7 +101,7 @@ import { GUIDE_STEPS, ART, renderGuide } from './guide.js';
   void PICADO_COLORS;
 }
 import { portraitCanvas } from './scene/textures.js';
-import { setMusic, setSounds, isMusicOn, isSoundsOn, sparkle, tick, pauseAll, ding, setRiver, setMood, step, boop, clink, liftDoors, liftHum, petVoice, jingle, setWinter } from './audio.js';
+import { setMusic, setSounds, isMusicOn, isSoundsOn, sparkle, tick, pauseAll, ding, setRiver, setMood, step, boop, clink, liftDoors, liftHum, petVoice, jingle, setWinter, setFire } from './audio.js';
 import { TIERS, isMobile, pickTier, savedQuality, saveQuality, stepDownForSession, bootOk, bootAlive, createQualityMonitor, createAdaptiveResolution, reducedMotion } from './quality.js';
 import { FEATURED } from '../server/seed.js';
 
@@ -855,6 +855,8 @@ async function buildScene() {
       riverT = 0.3;
       const d = Math.abs(P.pos.z - creekZ(P.pos.x)) - CREEK_HALF;
       setRiver(world.colliders.up ? 0 : Math.max(0, 1 - d / 16) ** 1.6);
+      // El fuego de la fogata crepita al acercarte.
+      if (xmas?.fire) setFire(world.colliders.up ? 0 : Math.max(0, 1 - P.pos.distanceTo(xmas.fire.center) / 12) ** 1.5);
     }
     // Tus pasos sobre el puente (o cerca del agua) y tu mascota encienden el plancton del río.
     if (!world.colliders.up) {
@@ -3180,7 +3182,7 @@ function sitOnSofa(sofa) {
     spirits.companion.state = 'rest';
     spirits.companion.timer = 8;
   }
-  toast('🛋️ Descansando un ratito en el salón…', null, true);
+  toast(sofa.fire ? '🔥 Calentándote las manos junto al fuego…' : '🛋️ Descansando un ratito en el salón…', null, true);
 }
 function computeAction() {
   if (!controls || !hall || !introDone) return null;
@@ -3188,6 +3190,8 @@ function computeAction() {
   if (me?.sitting) return { kind: 'sofa', ic: '🛋️', lbl: 'Levantarse', key: 'stand', run: () => { me.sitting = false; haptic(6); } };
   const nearSofa = hall.nearestSofa?.(P.pos);
   if (nearSofa) return { kind: 'sofa', ic: '🛋️', lbl: 'Sentarse', key: 'sit', run: () => sitOnSofa(nearSofa) };
+  const fireSeat = currentFloor() === 0 && xmas?.fire?.nearestSeat(P.pos);
+  if (fireSeat) return { kind: 'sofa', ic: '🔥', lbl: 'Sentarse junto al fuego', key: 'sitfire', run: () => sitOnSofa(fireSeat) };
   const b = spirits?.ball;
   if (b && !b.held && !b.inAir && P.pos.distanceTo(_v.set(b.pos.x, 0, b.pos.z)) < 2.6) return { kind: 'ball', ic: '🎾', lbl: 'Tirar', key: 'ball', run: throwBall };
   // Un cuadrito de una vitrina, de la boca de un pasillo o de un atril, justo adelante tuyo.

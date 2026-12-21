@@ -250,6 +250,15 @@ Node 22. Sin dependencias de servidor (sólo `three` y `vite`).
     sombrero con un halo (9). El cartel (canvas) muestra el avance. En `main.js`: botón de acción "⛄ Sumar nieve" a menos
     de 2,8 m, tocarlo (`kind: 'snowman'`), `addSnow()` y la sincronización cada 30 s cerca o 2 min lejos (no en el latido:
     no sube su costo). Los otros visitantes dejan pisadas con `avatars.onStep` (un paso cada 0,62 m caminados).
+    **La fogata** (`createFireplace` en `navidad.js`; piezas `fire_ring`, `log_seat`, `stump`, `mug`, `blanket` de
+    `bake_navidad.py`): en el claro a la izquierda del camino (cerca de x=-10,5, z=10,5). Tres troncos (dos con manta
+    escocesa), un tocón con dos tazas de chocolate que humean y el fuego. **No hay luz de verdad** (sumarla recompila todo
+    y cuesta en el celular): llamas con shader (`flameMaterial`, de frente a la cámara pero paradas), un disco aditivo en
+    la nieve, un halo, chispas y vapor que suben solos en el shader, y `fireLit(mat)` suma la luz cálida del fuego en los
+    materiales de la fogata (`uFire`, `uFlick`: el mismo titileo para todo). Sentarse: `xmas.fire.nearestSeat` → el botón
+    "🔥 Sentarse junto al fuego" usa `sitOnSofa` (con `fire: true` cambia el aviso). Sonido: `setFire(k)` en `audio.js`
+    (soplo grave + chasquidos), según la distancia, junto con el río. **Carámbanos** (`icicles`, tramos de 1 m; 1,5 m en
+    Media/Ahorro): por fuera del muro del salón, bajo la cornisa, salvo frente a los ascensores; van en `inHall`.
   - `src/api.js`: cliente HTTP + **modo demo** (localStorage) si no hay base de datos.
     Una vez usado el jardín compartido, un corte de internet ofrece reintentar y no abre otro jardín
     privado. `src/migrate.js` recupera huellitas, fotos, voz, diarios, libros, regalos, notas y gestos

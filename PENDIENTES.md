@@ -22,7 +22,10 @@ Del 1/12 al 6/1, en todos los niveles (celular incluido), se apaga en Opciones. 
       ella), con estela dorada y cascabeles a lo lejos.
 - [x] Los otros visitantes también dejan pisadas, y el **muñeco de nieve de todos**: uno por día al lado del camino,
       cada visitante le suma hasta 3 puñados (`/api/snowman`) y con 9 queda terminado (crece por etapas, cartel con el avance).
-- [ ] Más acogedor: fogata con troncos para sentarse, carámbanos, mantas y tazas de chocolate humeante (en curso).
+- [x] Más acogedor: fogata con troncos para sentarse (crepita y titila), mantas escocesas, tazas de chocolate que
+      humean y carámbanos en el muro del salón (horneados en Blender).
+- [ ] Ideas: ventanitas con luz cálida en el pueblito del fondo, guirnaldas de pino en la pérgola, un trineo para
+      deslizarse por una lomita, chocolate caliente que se pueda "tomar" junto al fuego.
 
 ## 🆕 27/11/2026: el libro de "La sexta etapa" en el piso 99
 
