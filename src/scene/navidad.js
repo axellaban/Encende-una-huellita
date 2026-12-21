@@ -658,6 +658,238 @@ function createSkySleigh(scene, kit, tier, glowTex, pivot, hips, reduced) {
   };
 }
 
+// ---------- el muñeco de nieve de todos ----------
+// Uno por día, al lado del camino: cada visitante le suma hasta tres puñados de nieve (POST /api/snowman) y con
+// SNOW_GOAL puñados queda terminado. Va creciendo por etapas: un montoncito, la bola de abajo que engorda, la del
+// medio, la cabeza, los ojos y la nariz, los botones y la sonrisa, los brazos y la bufanda, y el sombrero con una
+// lucecita. Todo con geometría simple (esferas con bultitos): no suma nada al paquete horneado.
+export const SNOW_GOAL = 9;
+function snowBall(seed, detail) {
+  const g = new THREE.SphereGeometry(1, detail, Math.round(detail * 0.7));
+  const p = g.attributes.position;
+  const v = new THREE.Vector3();
+  for (let i = 0; i < p.count; i++) {
+    v.fromBufferAttribute(p, i);
+    const k = 1 + 0.035 * Math.sin(v.x * 7 + seed) * Math.sin(v.y * 6 + seed * 2) + 0.02 * Math.sin(v.z * 11 + seed * 3);
+    v.multiplyScalar(k);
+    p.setXYZ(i, v.x, v.y, v.z);
+  }
+  g.computeVertexNormals();
+  return g;
+}
+function signTexture() {
+  const c = document.createElement('canvas');
+  c.width = 512;
+  c.height = 256;
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = 4;
+  return t;
+}
+function paintSign(t, n) {
+  const c = t.image;
+  const g = c.getContext('2d');
+  // Tabla de madera clara con vetas.
+  const grd = g.createLinearGradient(0, 0, 0, 256);
+  grd.addColorStop(0, '#b98a5a');
+  grd.addColorStop(1, '#8e6239');
+  g.fillStyle = grd;
+  g.fillRect(0, 0, 512, 256);
+  g.strokeStyle = 'rgba(70,40,18,0.25)';
+  g.lineWidth = 2;
+  for (let y = 18; y < 256; y += 22) {
+    g.beginPath();
+    g.moveTo(0, y);
+    g.bezierCurveTo(170, y + 6, 340, y - 6, 512, y + 3);
+    g.stroke();
+  }
+  g.strokeStyle = '#5c3a1c';
+  g.lineWidth = 10;
+  g.strokeRect(5, 5, 502, 246);
+  g.fillStyle = '#fffaf0';
+  g.textAlign = 'center';
+  g.font = '700 46px Nunito, sans-serif';
+  g.fillText('El muñeco de todos', 256, 78);
+  const done = n >= SNOW_GOAL;
+  g.font = '600 36px Nunito, sans-serif';
+  g.fillStyle = done ? '#ffe7a0' : '#fff4dc';
+  g.fillText(done ? '¡Lo terminamos entre todos!' : n ? `${n} de ${SNOW_GOAL} puñados de nieve` : 'Sumale un puñado de nieve', 256, 142);
+  // Puntitos de avance.
+  for (let i = 0; i < SNOW_GOAL; i++) {
+    const x = 256 + (i - (SNOW_GOAL - 1) / 2) * 38;
+    g.beginPath();
+    g.arc(x, 200, 12, 0, Math.PI * 2);
+    g.fillStyle = i < n ? '#f4f8ff' : 'rgba(60,34,14,0.45)';
+    g.fill();
+  }
+  t.needsUpdate = true;
+}
+function createSnowman(root, colliders, tier, glowTex) {
+  // En el claro a la derecha del camino, antes de la plazoleta: se ve al llegar y queda a un paso.
+  const [x, z] = findClear(colliders, 5.6, 18.2, 1.3);
+  const g = new THREE.Group();
+  g.position.set(x, 0, z);
+  g.rotation.y = Math.atan2(-x, 24 - z); // mirando hacia el camino y hacia quien llega
+  g.userData.noSnow = true;
+  root.add(g);
+  const D = tier.grass >= 18000 ? 32 : 22;
+  const snowMat = tier.ultra
+    ? new THREE.MeshStandardMaterial({ color: '#f3f6fc', roughness: 0.92, emissive: '#1c2232' })
+    : new THREE.MeshLambertMaterial({ color: '#f3f6fc', emissive: '#232a3a' });
+  const coal = new THREE.MeshLambertMaterial({ color: '#16131a' });
+  const carrotMat = new THREE.MeshLambertMaterial({ color: '#f07a1e', emissive: '#3a1400' });
+  const scarfMat = new THREE.MeshLambertMaterial({ color: '#c8243a', emissive: '#2a0408' });
+  const hatMat = new THREE.MeshLambertMaterial({ color: '#1d1820' });
+  const goldMat = new THREE.MeshLambertMaterial({ color: '#e8b545', emissive: '#4a3000' });
+  const twigMat = new THREE.MeshLambertMaterial({ color: '#5a3a22' });
+  for (const m of [snowMat, coal, carrotMat, scarfMat, hatMat, goldMat, twigMat]) m.userData.noSnow = true;
+  const parts = []; // { obj, from: etapa en que aparece, s: escala final }
+  const part = (obj, from, parent = g) => { obj.scale.setScalar(0.0001); obj.visible = false; parent.add(obj); parts.push({ obj, from, s: obj.userData.s ?? 1, k: 0 }); return obj; };
+  // El montoncito del principio (siempre está): nieve apilada esperando.
+  const mound = new THREE.Mesh(snowBall(1, D), snowMat);
+  mound.scale.set(0.55, 0.16, 0.5);
+  mound.position.y = 0.02;
+  g.add(mound);
+  const R = [0.56, 0.4, 0.29];
+  const Y = [0.5, 1.28, 1.86];
+  const balls = R.map((r, i) => {
+    const b = new THREE.Mesh(snowBall(i * 3 + 2, D), snowMat);
+    b.position.y = Y[i];
+    b.userData.s = r;
+    b.userData.kind = 'snowman';
+    return b;
+  });
+  // La de abajo engorda en tres puñados (1, 2 y 3): se arma aparte.
+  const bottom = balls[0];
+  bottom.scale.setScalar(0.0001);
+  bottom.visible = false;
+  g.add(bottom);
+  part(balls[1], 4);
+  part(balls[2], 5);
+  const head = new THREE.Group();
+  head.position.y = Y[2];
+  g.add(head);
+  const eyeGeo = new THREE.SphereGeometry(0.035, 8, 6);
+  for (const s of [-1, 1]) {
+    const e = new THREE.Mesh(eyeGeo, coal);
+    e.position.set(s * 0.1, 0.07, 0.255);
+    part(e, 6, head);
+  }
+  const nose = new THREE.Mesh(new THREE.ConeGeometry(0.045, 0.26, 10).rotateX(Math.PI / 2), carrotMat);
+  nose.position.set(0, -0.01, 0.36);
+  part(nose, 6, head);
+  // Botones y sonrisa de carboncitos.
+  for (let i = 0; i < 3; i++) {
+    const b = new THREE.Mesh(eyeGeo, coal);
+    const a = 0.35 - i * 0.32;
+    b.position.set(0, Y[1] + Math.sin(a) * 0.4 - 0.1 + i * 0.0, Math.cos(a) * 0.4);
+    b.position.y = Y[1] + 0.22 - i * 0.2;
+    b.position.z = Math.sqrt(Math.max(0, 0.4 * 0.4 - (b.position.y - Y[1]) ** 2)) + 0.01;
+    b.userData.s = 1.2;
+    part(b, 7);
+  }
+  for (let i = 0; i < 5; i++) {
+    const a = (i - 2) * 0.32;
+    const b = new THREE.Mesh(eyeGeo, coal);
+    b.position.set(Math.sin(a) * 0.15, -0.1 - Math.cos(a) * 0.03 + 0.03, 0.24 + Math.cos(a) * 0.02);
+    b.userData.s = 0.6;
+    part(b, 7, head);
+  }
+  // Brazos de ramitas.
+  for (const s of [-1, 1]) {
+    const arm = new THREE.Group();
+    arm.position.set(s * 0.36, Y[1] + 0.08, 0);
+    arm.rotation.z = s * -1.0;
+    const stick = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.026, 0.62, 5).translate(0, 0.31, 0), twigMat);
+    arm.add(stick);
+    const twig = new THREE.Mesh(new THREE.CylinderGeometry(0.01, 0.015, 0.18, 4).translate(0, 0.09, 0), twigMat);
+    twig.position.y = 0.42;
+    twig.rotation.z = s * 0.7;
+    arm.add(twig);
+    part(arm, 8);
+  }
+  // Bufanda: un anillo y la punta que cuelga.
+  const scarf = new THREE.Group();
+  scarf.position.y = Y[2] - 0.25;
+  scarf.add(new THREE.Mesh(new THREE.TorusGeometry(0.25, 0.06, 8, 22).rotateX(Math.PI / 2), scarfMat));
+  const tail = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.36, 0.04), scarfMat);
+  tail.position.set(0.14, -0.17, 0.22);
+  tail.rotation.set(0.25, 0, 0.18);
+  scarf.add(tail);
+  part(scarf, 8);
+  // Sombrero de copa con cinta dorada y una lucecita (cuando se termina).
+  const hat = new THREE.Group();
+  hat.position.set(0, 0.23, 0);
+  hat.rotation.z = 0.12;
+  const brim = new THREE.Mesh(new THREE.CylinderGeometry(0.27, 0.27, 0.03, 20), hatMat);
+  const crown = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.19, 0.3, 20), hatMat);
+  crown.position.y = 0.16;
+  const band = new THREE.Mesh(new THREE.CylinderGeometry(0.192, 0.195, 0.06, 20), goldMat);
+  band.position.y = 0.05;
+  hat.add(brim, crown, band);
+  part(hat, 9, head);
+  const halo = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, color: new THREE.Color(1.5, 1.2, 0.7), blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, opacity: 0 }));
+  halo.position.y = 1.5;
+  halo.scale.setScalar(2.6);
+  g.add(halo);
+  // El cartel, en un poste al costado.
+  const sign = new THREE.Group();
+  sign.position.set(0.95, 0, 0.35);
+  sign.rotation.y = -0.35;
+  const post = new THREE.Mesh(new THREE.BoxGeometry(0.07, 1.05, 0.07).translate(0, 0.52, 0), twigMat);
+  const tex = signTexture();
+  const board = new THREE.Mesh(new THREE.PlaneGeometry(1.0, 0.5), new THREE.MeshLambertMaterial({ map: tex, emissive: '#2a1a0c', emissiveMap: tex, emissiveIntensity: 0.55 }));
+  board.material.userData.noSnow = true;
+  board.position.set(0, 1.02, 0.045);
+  board.userData.kind = 'snowman';
+  const back = new THREE.Mesh(new THREE.BoxGeometry(1.04, 0.54, 0.05), twigMat);
+  back.position.set(0, 1.02, 0.0);
+  sign.add(post, back, board);
+  g.add(sign);
+  colliders.circles.push({ x, z, r: 0.65, ground: true });
+  mound.userData.kind = 'snowman';
+  const pickables = [mound, bottom, balls[1], balls[2], board];
+  let n = 0;
+  let painted = -1;
+  let wob = 0;
+  const pos = new THREE.Vector3(x, 0, z);
+  return {
+    pos,
+    pickables,
+    get n() { return n; },
+    set(count, pop = false) {
+      n = Math.max(0, count | 0);
+      if (pop) wob = 1;
+      const shown = Math.min(n, SNOW_GOAL);
+      if (shown !== painted) { painted = shown; paintSign(tex, shown); }
+    },
+    update(dt, t) {
+      const k = 1 - Math.exp(-dt * 5);
+      const target = n >= 3 ? R[0] : n === 2 ? 0.45 : n === 1 ? 0.31 : 0;
+      const bs = bottom.scale.x + (Math.max(target, 0.0001) - bottom.scale.x) * k;
+      bottom.scale.setScalar(bs);
+      bottom.position.y = bs * 0.9;
+      bottom.visible = bs > 0.002;
+      mound.scale.y = 0.16 * (1 - Math.min(1, bs / R[0]) * 0.6);
+      for (const p of parts) {
+        const want = n >= p.from ? 1 : 0;
+        p.k += (want - p.k) * k;
+        // Al aparecer, un rebotecito.
+        const s = p.k * (1 + Math.sin(p.k * Math.PI) * 0.18);
+        p.obj.scale.setScalar(Math.max(0.0001, s * p.s));
+        p.obj.visible = p.k > 0.01;
+      }
+      // Cuando le suman nieve, se sacude un poquito.
+      wob = Math.max(0, wob - dt * 1.6);
+      g.rotation.z = Math.sin(t * 22) * wob * 0.03;
+      head.rotation.y = Math.sin(t * 0.5) * 0.12;
+      const done = n >= SNOW_GOAL;
+      halo.material.opacity += ((done ? 0.35 + 0.1 * Math.sin(t * 2) : 0) - halo.material.opacity) * k;
+      halo.visible = halo.material.opacity > 0.01;
+    },
+  };
+}
+
 export function createNavidad(scene, { kit, tier, colliders, ground, pixelRatio = 1, reduced = false }) {
   const root = new THREE.Group();
   root.name = 'navidad';
@@ -950,6 +1182,11 @@ export function createNavidad(scene, { kit, tier, colliders, ground, pixelRatio 
   const lastDir = new THREE.Vector3(0, 0, -1);
   let footSide = 1;
 
+  // ---------- el muñeco de nieve de todos ----------
+  const snowman = createSnowman(root, colliders, tier, glowTex);
+  pickables.push(...snowman.pickables);
+  snowman.set(0);
+
   // ---------- muñecos de nieve ----------
   if (kit?.snowman) {
     const mat = kitMaterial(tier, { roughness: 0.9 });
@@ -1153,17 +1390,19 @@ export function createNavidad(scene, { kit, tier, colliders, ground, pixelRatio 
     root,
     pickables,
     reindeer,
+    snowman,
     // Tocar un reno: sacude la cabeza (y suena el cascabel, desde main.js).
     poke(obj) {
       const d = obj?.userData?.reindeer;
       if (d) d.shake = 0.9;
       return d;
     },
-    // Una pisada del personaje en la nieve (main.js la llama con cada paso que suena a nieve): pie izquierdo y derecho.
-    footprint(x, z, heading) {
-      footSide = -footSide;
-      const px = x + Math.cos(heading) * 0.1 * footSide;
-      const pz = z - Math.sin(heading) * 0.1 * footSide;
+    // Una pisada en la nieve (main.js la llama con cada paso que suena a nieve, y por cada paso de los otros
+    // visitantes con `side`): pie izquierdo y derecho.
+    footprint(x, z, heading, side = 0) {
+      if (!side) side = footSide = -footSide;
+      const px = x + Math.cos(heading) * 0.1 * side;
+      const pz = z - Math.sin(heading) * 0.1 * side;
       if (snowyGround(px, pz)) prints.add(px, pz, heading, 1, 0.3);
     },
     // Para probar: que el trineo cruce ya.
@@ -1171,6 +1410,7 @@ export function createNavidad(scene, { kit, tier, colliders, ground, pixelRatio 
     update(dt, t, camPos, player, indoor = false, up = false, camDir = null) {
       for (const f of animated) f(t);
       updateReindeer(dt, t, player);
+      snowman.update(dt, t);
       lastCam.copy(camPos);
       if (camDir) lastDir.copy(camDir);
       if (sky) {

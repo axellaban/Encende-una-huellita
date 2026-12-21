@@ -243,6 +243,13 @@ Node 22. Sin dependencias de servidor (sólo `three` y `vite`).
     primero a los ~1 min), sólo afuera en el jardín; si la cámara mira hacia la luna (`MOON`, igual que en `world.js`) pasa
     por delante. Cascabeles con `jingle(hits, vol)`. Para no compilar en pleno vuelo queda "visible" a y=-5000 (lo
     descarta el recorte) y la estela con `drawRange` 0. Para probarlo: `?debug` y `__huellita.xmas.flySleigh()`.
+    **El muñeco de nieve de todos** (`createSnowman` en `navidad.js`, `SNOW_GOAL` = 9): uno por día en el claro a la derecha
+    del camino antes de la plazoleta. `GET/POST /api/snowman` (`store.snowman`/`snowmanAdd`: `hu:snow:<día>` y hasta
+    `SNOW_EACH` = 3 puñados por `sid` por día; también en el modo demo de `api.js`). Etapas: montoncito, la bola de abajo
+    que engorda (1-3), la del medio (4), la cabeza (5), ojos y nariz (6), botones y sonrisa (7), brazos y bufanda (8) y el
+    sombrero con un halo (9). El cartel (canvas) muestra el avance. En `main.js`: botón de acción "⛄ Sumar nieve" a menos
+    de 2,8 m, tocarlo (`kind: 'snowman'`), `addSnow()` y la sincronización cada 30 s cerca o 2 min lejos (no en el latido:
+    no sube su costo). Los otros visitantes dejan pisadas con `avatars.onStep` (un paso cada 0,62 m caminados).
   - `src/api.js`: cliente HTTP + **modo demo** (localStorage) si no hay base de datos.
     Una vez usado el jardín compartido, un corte de internet ofrece reintentar y no abre otro jardín
     privado. `src/migrate.js` recupera huellitas, fotos, voz, diarios, libros, regalos, notas y gestos

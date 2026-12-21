@@ -308,6 +308,14 @@ async function full(b, tag, dev) {
   const said = await p.evaluate(() => { document.querySelector('#sayings button')?.click(); return !!document.querySelector('.self-say'); });
   check(tag, 'gestos y frases', trayOpen && said);
 
+  // Navidad (sólo en temporada): sumarle un puñado de nieve al muñeco de todos con el botón de acción.
+  if (await p.evaluate(() => !!window.__huellita.xmas?.snowman)) {
+    await p.evaluate(() => { const H = window.__huellita; const s = H.xmas.snowman.pos; H.controls.placePlayer(new H.THREE.Vector3(s.x - 1.6, 0, s.z + 1.2), new H.THREE.Vector3(s.x, 0, s.z)); H.controls.snapFollow(); });
+    const snowBtn = await p.waitForFunction(() => document.querySelector('#act-btn')?.dataset.kind === 'snow', null, { timeout: 15000 * SLOW }).then(() => true, () => false);
+    if (snowBtn) await p.evaluate(() => document.querySelector('#act-btn').click());
+    check(tag, 'Navidad: sumar nieve al muñeco de todos', snowBtn && await toastIs(p, /puñado|nieve/), await toastText(p));
+  }
+
   // Guía, frasco, farolillo, consuelo, "Así te ven los demás".
   await hub(p, tag, '[data-guide]', 'La sexta etapa');
   await wait(p, 800);

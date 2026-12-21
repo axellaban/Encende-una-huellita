@@ -37,7 +37,8 @@ export function createAvatars(scene) {
     floaters.push({ sp, t: 0, drift: (Math.random() - 0.5) * 0.4 });
   }
 
-  return {
+  const api = {
+    onStep: null, // (x, z, rumbo, pie) => …: lo usa la Navidad para dejar pisadas
     get visible() { return visible; },
     set visible(v) { visible = v; group.visible = v; },
     count: () => people.size,
@@ -134,6 +135,15 @@ export function createAvatars(scene) {
         const diff = Math.atan2(Math.sin(face - g.rotation.y), Math.cos(face - g.rotation.y));
         g.rotation.y += diff * Math.min(1, dt * 6);
         p.ch.update(dt, { speed: p.speed, turn: diff * 2 });
+        // Un paso cada ~0,62 m caminados (para las pisadas en la nieve de Navidad).
+        if (api.onStep && !(p.data.fl > 0) && moved > 0.3 && moved < 8) {
+          p.stride = (p.stride || 0) + moved * dt;
+          if (p.stride > 0.62) {
+            p.stride = 0;
+            p.foot = -(p.foot || 1);
+            api.onStep(g.position.x, g.position.z, g.rotation.y, p.foot);
+          }
+        }
         if (p.bubble.visible && nowMs > p.bubbleUntil) p.bubble.visible = false;
       }
       for (let i = floaters.length - 1; i >= 0; i--) {
@@ -150,4 +160,5 @@ export function createAvatars(scene) {
       }
     },
   };
+  return api;
 }

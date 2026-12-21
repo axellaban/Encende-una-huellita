@@ -26,6 +26,8 @@ const MAX_SLOT = SLOTS_PER_FLOOR * 200;
 const PRESENCE_MS = 25_000;
 const MAX_PRESENT = 150;
 const DAY_TTL = 30 * 3600;
+export const SNOW_GOAL = 9; // puñados para terminar el muñeco de nieve de todos
+export const SNOW_EACH = 3; // puñados por persona por día
 
 const newId = () => randomBytes(6).toString('base64url');
 const hashToken = (t) => createHash('sha256').update(String(t)).digest('hex');
@@ -579,6 +581,21 @@ export function createStore(kv) {
       const day = today();
       const [c, n] = await kv.pipeline([['GET', `${P}night:${day}`], ['SCARD', `${P}nco:${day}`]]);
       return { candles: Number(c) || 0, countries: Number(n) || 0 };
+    },
+
+    // El muñeco de nieve de todos (modo Navidad): se arma con los puñados de nieve que suma cada visitante en el
+    // día (hasta SNOW_EACH por persona); SNOW_GOAL puñados lo terminan. Cada día amanece uno nuevo.
+    async snowman() {
+      return { n: Number(await kv.cmd('GET', `${P}snow:${today()}`)) || 0, goal: SNOW_GOAL };
+    },
+    async snowmanAdd(sid) {
+      const day = today();
+      const mk = `${P}snp:${sid}:${day}`;
+      const [mine] = await kv.pipeline([['INCR', mk], ['EXPIRE', mk, String(DAY_TTL)]]);
+      if (mine > SNOW_EACH) return { ...(await store.snowman()), mine: SNOW_EACH, already: true };
+      const k = `${P}snow:${day}`;
+      const [n] = await kv.pipeline([['INCR', k], ['EXPIRE', k, String(DAY_TTL)]]);
+      return { n, goal: SNOW_GOAL, mine };
     },
 
     jarAdd: (text, who) => store.boardAdd('jar', text, who),

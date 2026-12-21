@@ -27,7 +27,7 @@ import { createElevator } from './scene/elevator.js';
 import { createSpirits, MEADOW } from './scene/spirits.js';
 import { setUltraPets } from './scene/petRig.js';
 import { createHeaven, FLOORS, NIGHT } from './scene/heaven.js';
-import { navidadOn, setNavidadChoice, loadNavidadKit, applyWinter, snowCover, createNavidad } from './scene/navidad.js';
+import { navidadOn, setNavidadChoice, loadNavidadKit, applyWinter, snowCover, createNavidad, SNOW_GOAL } from './scene/navidad.js';
 import { createCharacter, setUltraCharacters, setXmasHats } from './scene/character.js';
 import { createOfferFx } from './scene/gifts3d.js';
 import { createSparkles } from './scene/sparkles.js';
@@ -643,6 +643,8 @@ async function buildScene() {
     xmas = createNavidad(scene, { kit: await xmasKit, tier, colliders: world.colliders, ground: world.ground, pixelRatio: renderer.getPixelRatio(), reduced });
     offerFx.setSnowKick(true);
     setWinter(true);
+    // Los otros visitantes también dejan pisadas en la nieve (en el jardín).
+    avatars.onStep = (x, z, h, side) => { if (!world.colliders.up) xmas.footprint(x, z, h, side); };
   }
   // Bruma en capas sobre el río y a lo lejos (se esconde con el jardín en los pisos del cielo).
   mist = createMist(world.ground, { tier, reduced });
@@ -674,6 +676,12 @@ async function buildScene() {
     if (!hit) return;
     // Un reno: sacude la cabeza y suena su cascabel.
     if (hit.object.userData.kind === 'reindeer') { xmas.poke(hit.object); jingle(); haptic(8); return; }
+    // El muñeco de nieve de todos: si estás cerca, le sumás un puñado; si no, caminás hasta él.
+    if (hit.object.userData.kind === 'snowman') {
+      if (controls.player.pos.distanceTo(xmas.snowman.pos) < 3.2) return addSnow();
+      controls.walkTo(xmas.snowman.pos.clone().add(_v.subVectors(controls.player.pos, xmas.snowman.pos).setY(0).setLength(1.6)));
+      return;
+    }
     // Un muro: caminar hacia él (no abrir lo que haya del otro lado).
     if (hit.object.userData.kind === 'wall') { controls.walkTo(hit.point.clone().setY(0)); hideHint(); return; }
     if (hit.object.userData.kind === 'jar') { clink(); return openJar(); }
@@ -719,6 +727,7 @@ async function buildScene() {
 
   const clock = new THREE.Clock();
   let riverT = 0;
+  let snowSyncT = 0;
   let kickT = 0;
   let stepT = 0;
   let moodT = 0;
@@ -831,6 +840,15 @@ async function buildScene() {
     sparkles?.update(camera.position);
     air?.update(camera.position);
     xmas?.update(dt, t, camera.position, P.pos, inCorridor(P.pos.x, P.pos.z) || document.body.classList.contains('riding'), world.colliders.up, camera.getWorldDirection(xmasDir));
+    // El muñeco de nieve de todos: cómo va (cada 30 s si estás cerca, cada 2 min si no; nada con la pestaña oculta).
+    if (xmas?.snowman && api) {
+      snowSyncT -= dt;
+      if (snowSyncT < 0) {
+        const near = !world.colliders.up && P.pos.distanceTo(xmas.snowman.pos) < 25;
+        snowSyncT = near ? 30 : 120;
+        if (!document.hidden) api.snowman?.().then((r) => { if (r.n > xmas.snowman.n) xmas.snowman.set(r.n, near); }).catch(() => {});
+      }
+    }
     // El murmullo del río sube al acercarte (en los pisos de arriba no hay río).
     riverT -= dt;
     if (riverT < 0) {
@@ -3197,6 +3215,7 @@ function computeAction() {
   }
   if (tome3d?.visible && Math.hypot(tome3d.pos.x - P.pos.x, tome3d.pos.z - P.pos.z) < 3.4) return { kind: 'book', ic: '📖', lbl: 'Leer el libro', key: 'book', run: openTome };
   if (elevator && elevator.nearestDist(P.pos) < 3.4) return { kind: 'lift', ic: '🛗', lbl: 'Ascensor', key: 'lift', run: () => callElevator() };
+  if (xmas?.snowman && currentFloor() === 0 && P.pos.distanceTo(xmas.snowman.pos) < 2.8) return { kind: 'snow', ic: '⛄', lbl: 'Sumar nieve', key: 'snow', run: addSnow };
   if (currentFloor() === 0 && P.pos.distanceTo(_v.set(JAR_POS.x, 0, JAR_POS.z)) < 3.2) return { kind: 'jar', ic: '🫙', lbl: 'Frasco', key: 'jar', run: () => { clink(); openJar(); } };
   const c = spirits?.companion;
   // Paseando, el botón es la pelota; si te quedás quieto un rato al lado de tu mascota, acariciarla.
@@ -4164,6 +4183,32 @@ function stopWalk() {
   document.body.classList.remove('walking');
   toast(`🌈 ${name} se fue a jugar al Prado. Volvé a buscarlo cuando quieras.`);
   heartbeat();
+}
+// Sumar un puñado de nieve al muñeco de todos: tu personaje se agacha, vuela nieve y el muñeco crece.
+let snowBusy = false;
+async function addSnow() {
+  if (!xmas?.snowman || !api || snowBusy) return;
+  snowBusy = true;
+  const sm = xmas.snowman;
+  const P = controls.player;
+  P.heading = Math.atan2(sm.pos.x - P.pos.x, sm.pos.z - P.pos.z);
+  me?.offer();
+  haptic(8);
+  try {
+    const r = await api.snowmanAdd(visitor.sid);
+    const before = sm.n;
+    sm.set(Math.max(r.n, before), true);
+    if (!reduced && offerFx) for (let i = 0; i < 18; i++) offerFx.kick(_v.copy(sm.pos).setY(0.3 + Math.random() * 0.8));
+    const goal = r.goal || SNOW_GOAL;
+    if (r.already) toast('Hoy ya sumaste tus tres puñados ⛄ Mañana amanece uno nuevo para armar entre todos.');
+    else if (r.n === goal) { jingle(9); toast('¡Terminaron el muñeco de nieve entre todos! ⛄✨'); }
+    else if (r.n > goal) toast(`Le sumaste nieve al muñeco de todos. Hoy ya van ${r.n} puñados ⛄`);
+    else toast(`Sumaste un puñado de nieve ⛄ ${goal - r.n === 1 ? 'Falta uno' : `Faltan ${goal - r.n}`} para terminarlo.`);
+  } catch (e) {
+    toast(e?.message || 'No se pudo sumar la nieve. Probá de nuevo.');
+  } finally {
+    snowBusy = false;
+  }
 }
 function throwBall() {
   if (!spirits || !controls) return;

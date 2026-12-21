@@ -275,6 +275,25 @@ for (const name of ['local', 'vercel']) {
     assert.equal(jar.notes[0].text, 'esperarme siempre en la puerta');
   });
 
+  test(`[${name}] muñeco de nieve de todos: 3 puñados por persona por día`, async () => {
+    const base = (await (await call('/api/snowman')).json()).n;
+    assert.equal((await post('/api/snowman', {})).status, 400);
+    let r;
+    for (let i = 1; i <= 3; i++) {
+      r = await (await post('/api/snowman', { sid: `sn-${name}-a` })).json();
+      assert.equal(r.mine, i);
+      assert.equal(r.n, base + i);
+    }
+    r = await (await post('/api/snowman', { sid: `sn-${name}-a` })).json();
+    assert.equal(r.already, true, 'la cuarta vez del día no suma');
+    assert.equal(r.n, base + 3);
+    r = await (await post('/api/snowman', { sid: `sn-${name}-b` })).json();
+    assert.equal(r.n, base + 4, 'otra persona sí suma');
+    const g = await (await call('/api/snowman')).json();
+    assert.equal(g.n, base + 4);
+    assert.equal(g.goal, 9);
+  });
+
   test(`[${name}] herramientas de la familia, luz eterna, ofrenda y consuelo`, async () => {
     const { memorial, editToken } = await (await post('/api/memorials', { name: 'Coco', species: 'perro' })).json();
     const id = memorial.id;

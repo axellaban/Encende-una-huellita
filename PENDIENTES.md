@@ -20,7 +20,9 @@ Del 1/12 al 6/1, en todos los niveles (celular incluido), se apaga en Opciones. 
 - [x] Huellitas en la nieve (botas del personaje y pezuñas de los renos que pasean; se borran solas en ~40 s) y un
       trineo con renos que cruza el cielo de noche en silueta cada minuto y medio (por delante de la luna si mirás hacia
       ella), con estela dorada y cascabeles a lo lejos.
-- [ ] Ideas: que los otros visitantes también dejen pisadas; un muñeco de nieve que se pueda armar entre todos.
+- [x] Los otros visitantes también dejan pisadas, y el **muñeco de nieve de todos**: uno por día al lado del camino,
+      cada visitante le suma hasta 3 puñados (`/api/snowman`) y con 9 queda terminado (crece por etapas, cartel con el avance).
+- [ ] Más acogedor: fogata con troncos para sentarse, carámbanos, mantas y tazas de chocolate humeante (en curso).
 
 ## 🆕 27/11/2026: el libro de "La sexta etapa" en el piso 99
 

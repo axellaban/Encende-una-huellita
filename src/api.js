@@ -62,6 +62,8 @@ const remote = {
   eternal: (id, who) => req(`/api/memorials/${encodeURIComponent(id)}/eternal`, { method: 'POST', body: who }),
   toAltar: (id, who) => req(`/api/memorials/${encodeURIComponent(id)}/altar`, { method: 'POST', body: who }),
   altar: () => req('/api/altar'),
+  snowman: () => req('/api/snowman'),
+  snowmanAdd: (sid) => req('/api/snowman', { method: 'POST', body: { sid } }),
   ref: (code) => req(`/api/ref/${encodeURIComponent(code)}`),
   heartDiary: (id, pid, sid) => req(`/api/memorials/${encodeURIComponent(id)}/diary/${pid}/heart`, { method: 'POST', body: { sid } }),
   report: (data) => req('/api/report', { method: 'POST', body: data }),
@@ -309,6 +311,16 @@ function makeLocal() {
       if (what === 'gathering') m.gathering = body.at || null;
       try { persist(); } catch { throw new Error('No hay más lugar en este navegador para guardar eso.'); }
       return pub(m);
+    },
+    // El muñeco de nieve de todos: en modo demo lo arma sólo este navegador (3 puñados por día, igual que en el servidor).
+    async snowman() { return { n: (db.snow || {})[day()] || 0, goal: 9 }; },
+    async snowmanAdd() {
+      db.snow = { [day()]: (db.snow || {})[day()] || 0, [`m${day()}`]: (db.snow || {})[`m${day()}`] || 0 };
+      if (db.snow[`m${day()}`] >= 3) return { n: db.snow[day()], goal: 9, mine: 3, already: true };
+      db.snow[`m${day()}`]++;
+      db.snow[day()]++;
+      persist();
+      return { n: db.snow[day()], goal: 9, mine: db.snow[`m${day()}`] };
     },
     async jar() { return { notes: db.jar.slice().reverse().slice(0, 60), count: db.jar.length }; },
     async jarAdd(text, visitor) {

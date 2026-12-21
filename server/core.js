@@ -324,6 +324,15 @@ export async function handleApi(req, store) {
 
   if (path === '/api/altar' && method === 'GET') return ok({ ids: await store.altar() });
 
+  if (path === '/api/snowman' && method === 'GET') return ok(await store.snowman());
+  if (path === '/api/snowman' && method === 'POST') {
+    const body = await req.json();
+    const sid = cleanText(body.sid, 40);
+    if (!sid) return fail(400, 'Falta saber quién suma la nieve.');
+    if (await store.limited(`sn:${ip}`, 12)) return fail(429, 'Más despacio, por favor 🤍');
+    return ok(await store.snowmanAdd(sid), 201);
+  }
+
   m = path.match(/^\/api\/(jar|comfort)$/);
   if (m && method === 'GET') return ok(await store.board(m[1]));
   if (m && method === 'POST') {
