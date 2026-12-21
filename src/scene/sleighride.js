@@ -515,7 +515,7 @@ export function createSleighRide({ root, scene, kit, tier, glowTex, mats, pivot,
         if (rig.position.y < fl) { rig.position.y += (fl - rig.position.y) * Math.min(1, dt * 3.5); f.vy = Math.max(f.vy, 0); }
         const top = maxAlt();
         if (rig.position.y > top) { rig.position.y += (top - rig.position.y) * Math.min(1, dt * 2); f.vy = Math.min(f.vy, 0); }
-        const want = BASE_SPEED + Math.max(0, -f.vy) * 0.6 + (input.boost ? 9 : 0);
+        const want = BASE_SPEED + Math.max(0, -f.vy) * 0.6 + (input.boost ? 12 : 0);
         f.speed += (want - f.speed) * Math.min(1, dt * 1.5);
         rig.position.addScaledVector(fwd, f.speed * dt);
         // El tirabuzón: además de girar, describe un caracolito alrededor de la línea de vuelo.

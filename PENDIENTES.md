@@ -45,7 +45,7 @@ Del 1/12 al 6/1, en todos los niveles (celular incluido), se apaga en Opciones. 
 - [x] Trineo más alto y con acrobacias (21/12): hasta 150 m (230 en el piso 99) con altímetro; desde arriba se ve el
       jardín y el pueblito (la niebla se abre). Botones "🔄 Vuelta al mundo" (un rizo entero) y "🌀 Pirueta" (un
       tirabuzón), teclas E y Q en la compu; tu mascota da la vuelta con vos. El recorrido las prueba.
-- [ ] Idea: un botón de turbo en el celular (en la compu es Shift).
+- [x] Turbo en el celular (21/12): botón 💨 que se mantiene apretado mientras manejás con el otro dedo.
 - [ ] Probar en un teléfono real el vuelo largo. Medido en el emulador: rearmar el mundo abierto cuesta ~2 ms y el
       pueblito ~0,2 ms, así que no deberían ser los tirones; si los hay, mirar primero el dibujo (`?perf`).
 - [x] Chocolate caliente junto al fuego (21/12): al sentarte te dan una taza humeante y tu personaje toma sorbitos.

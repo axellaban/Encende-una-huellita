@@ -771,7 +771,7 @@ async function buildScene() {
     const ride = sleighing ? sleighRide : activeRide();
     if (ride) {
       const inp = sleighing ? controls.input() : undefined;
-      if (sleighing) sleighKeys(inp);
+      if (sleighing) { sleighKeys(inp); if (sleighTurbo) inp.boost = true; }
       ride.update(dt, t, inp);
       if (sleighing) {
         ride.seatWorld(P.pos);
@@ -4329,12 +4329,12 @@ function boardSleigh() {
   if (ride.upper) {
     toast(desk
       ? `🛷 ¡Arriba${pet ? `, ${pet}` : ''}! El cielo no termina nunca: volá entre los pilares nevados y las cascadas. Flechas o W A S D, Shift para ir más rápido, E para la vuelta al mundo y Q para una pirueta ✨`
-      : `🛷 ¡Arriba${pet ? `, ${pet}` : ''}! El cielo no termina nunca: volá entre los pilares nevados y las cascadas. Deslizá el dedo para manejar; los botones de la derecha hacen acrobacias ✨`);
+      : `🛷 ¡Arriba${pet ? `, ${pet}` : ''}! El cielo no termina nunca: volá entre los pilares nevados y las cascadas. Deslizá el dedo para manejar, mantené apretado 💨 para el turbo y probá las acrobacias de la derecha ✨`);
     return;
   }
   toast(desk
     ? `🛷 ¡Arriba${pet ? `, ${pet}` : ''}! Flechas o W A S D para manejar, Shift para ir más rápido, E para la vuelta al mundo y Q para una pirueta. Pasá por los aros de las estrellas ✨`
-    : `🛷 ¡Arriba${pet ? `, ${pet}` : ''}! Deslizá el dedo: a los costados doblás, arriba subís, abajo bajás. Los botones de la derecha hacen acrobacias. Pasá por los aros de las estrellas ✨`);
+    : `🛷 ¡Arriba${pet ? `, ${pet}` : ''}! Deslizá el dedo: a los costados doblás, arriba subís, abajo bajás. Mantené apretado 💨 para el turbo y probá las acrobacias de la derecha. Pasá por los aros de las estrellas ✨`);
 }
 function updateSleighStars(n, total, pop = false) {
   $('#sh-n').textContent = n;
@@ -4387,6 +4387,8 @@ function leaveSleigh() {
   sleighing = false;
   controls.freeStick = false;
   sleighRide = null;
+  sleighTurbo = false;
+  $('#sh-turbo').classList.remove('on');
   if (scene.fog && sleighFogBase !== null) scene.fog.density = sleighFogBase;
   sleighFogBase = null;
   document.body.classList.remove('sleighing');
@@ -4420,6 +4422,7 @@ function sleighTrick(kind) {
   return true;
 }
 let sleighPet = null;
+let sleighTurbo = false;
 let sleighFogBase = null;
 const sleighSaid = { loop: false, roll: false };
 const sleighPrev = { loop: false, roll: false };
@@ -4435,6 +4438,23 @@ function sleighFog(ride) {
   if (!scene.fog || sleighFogBase === null) return;
   const k = THREE.MathUtils.smoothstep(ride.altitude, 18, 140);
   scene.fog.density = sleighFogBase * (1 - 0.55 * k);
+}
+// Turbo: mientras lo tengas apretado (en la compu, Shift o espacio).
+{
+  const tb = $('#sh-turbo');
+  const set = (v) => {
+    if (sleighTurbo === v) return;
+    sleighTurbo = v;
+    tb.classList.toggle('on', v);
+    if (v) { haptic(10); jingle(4, 0.45); }
+  };
+  tb.addEventListener('pointerdown', (e) => {
+    e.preventDefault();
+    try { tb.setPointerCapture?.(e.pointerId); } catch { /* sin puntero activo: igual anda hasta que se suelte */ }
+    set(true);
+  });
+  for (const ev of ['pointerup', 'pointercancel', 'lostpointercapture']) tb.addEventListener(ev, () => set(false));
+  tb.addEventListener('contextmenu', (e) => e.preventDefault());
 }
 $('#sh-loop').onclick = () => sleighTrick('loop');
 $('#sh-roll').onclick = () => sleighTrick('roll');

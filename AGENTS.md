@@ -312,6 +312,8 @@ Node 22. Sin dependencias de servidor (sólo `three` y `vite`).
     el círculo entero) y **pirueta** (`ride.roll(dir)`: tirabuzón de `ROLL_DUR` s encima del vuelo, `f.roll` de 0 a 1, con
     caracolito alrededor de la línea de vuelo; si doblás, gira para ese lado). Tu personaje sigue al trineo con `seatQuat`
     y tu mascota con `seat.quat` (en `spirits.js`, estado `ride`). `canTrick`/`tricking`/`tricks`; `sleighTrick` en `main.js`.
+    **Turbo** (`#sh-turbo`, se mantiene apretado; en la compu Shift o espacio): `sleighTurbo` en `main.js` prende `inp.boost`
+    (+12 m/s). Con `setPointerCapture`, así anda con un dedo en el turbo y otro manejando.
     Para probar: `?debug` y `__huellita.boardSleigh()`.
     **Lago de hielo para patinar** (`createIceLake` en `navidad.js`; `ICE_LAKE` en `world.js`, en (-35, 17), r 8, lejos
     del ahuehuete): hielo con grietas y burbujas (canvas), orilla nevada, juncos, postes con guirnaldas de luces y coronas,

@@ -368,6 +368,12 @@ async function full(b, tag, dev) {
       await p.evaluate(() => document.querySelector('#sh-roll')?.click());
       const rolled = back && await p.evaluate(() => window.__huellita.xmas.ride.tricking);
       check(tag, 'Navidad: vuelta al mundo y pirueta en el trineo', looped && back && rolled, `${await p.evaluate(() => window.__huellita.xmas.ride.tricks)} acrobacias`);
+      // Turbo: mientras está apretado, el trineo acelera (en el celular no hay Shift).
+      await p.waitForFunction(() => window.__huellita.xmas.ride.canTrick, null, { timeout: 30000 * SLOW }).catch(() => {});
+      await p.evaluate(() => document.querySelector('#sh-turbo')?.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, pointerId: 7 })));
+      const fast = await p.waitForFunction(() => window.__huellita.xmas.ride.speed > 20, null, { timeout: 30000 * SLOW }).then(() => true, () => false);
+      await p.evaluate(() => document.querySelector('#sh-turbo')?.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, pointerId: 7 })));
+      check(tag, 'Navidad: turbo del trineo', fast, `${await p.evaluate(() => window.__huellita.xmas.ride.speed.toFixed(1))} m/s`);
     }
     if (board) {
       await p.evaluate(() => document.querySelector('#sh-home')?.click());
