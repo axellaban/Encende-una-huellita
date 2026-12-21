@@ -302,7 +302,8 @@ Node 22. Sin dependencias de servidor (sólo `three` y `vite`).
     parhélico, un pilar de luz, el arco circuncenital, el halo de 46° y el horizonte rosado del lado opuesto al sol. 12 aros de estrellas para atravesar (`onStar`, `starChime`);
     `#sleigh-hud` muestra cuántas, una flecha hacia la próxima y "Volver" (`#sh-home`). El mejor puntaje queda en
     `huellita.sleigh.best`. Durante el vuelo `body.sleighing` esconde la interfaz y `controls.held` deja quieto al
-    personaje (sentado en el trineo: `seatWorld`, `seatQuat`). Viento (`setFlightWind`) y cascabeles en `audio.js`.
+    personaje (sentado en el trineo: `seatWorld`, `seatQuat`). **La cámara del vuelo está en modo `fixed`**, donde la palanca táctil
+    normalmente no se activa: `controls.freeStick = true` mientras volás la habilita (sin eso, en el celular no se podía manejar). Viento (`setFlightWind`) y cascabeles en `audio.js`.
     Para probar: `?debug` y `__huellita.boardSleigh()`.
     **Lago de hielo para patinar** (`createIceLake` en `navidad.js`; `ICE_LAKE` en `world.js`, en (-35, 17), r 8, lejos
     del ahuehuete): hielo con grietas y burbujas (canvas), orilla nevada, juncos, postes con guirnaldas de luces y coronas,

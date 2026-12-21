@@ -351,6 +351,14 @@ async function full(b, tag, dev) {
     if (board) await p.evaluate(() => document.querySelector('#act-btn').click());
     const flying = board && await p.waitForFunction(() => window.__huellita.xmas.ride.mode === 'fly', null, { timeout: 60000 * SLOW }).then(() => true, () => false);
     check(tag, 'Navidad: subir al trineo y despegar', flying, await p.evaluate(() => window.__huellita.xmas.ride.mode));
+    // En el celular se maneja con el dedo (la palanca tiene que andar aunque la cámara esté fija: el 21/12 no andaba).
+    if (flying && touch) {
+      const yaw0 = await p.evaluate(() => window.__huellita.xmas.ride.yaw);
+      const vp = p.viewportSize();
+      await touchDrag(ctx, p, vp.width * 0.5, vp.height * 0.6, 70, 0, 3000);
+      const yaw1 = await p.evaluate(() => window.__huellita.xmas.ride.yaw);
+      check(tag, 'Navidad: manejar el trineo con el dedo', Math.abs(yaw1 - yaw0) > 0.3, `giro ${(yaw1 - yaw0).toFixed(2)} rad`);
+    }
     if (board) {
       await p.evaluate(() => document.querySelector('#sh-home')?.click());
       const landed = await p.waitForFunction(() => !window.__huellita.sleighing, null, { timeout: 150000 * SLOW }).then(() => true, () => false);

@@ -732,7 +732,7 @@ async function buildScene() {
     canvas.style.cursor = hit && hit.distance < 16 && (key !== null || (hit.object.userData.kind && hit.object.userData.kind !== 'wall')) ? 'pointer' : '';
   });
   controls.onMove(hideHint);
-  if (new URLSearchParams(location.search).has('debug')) window.__huellita = { controls, camera, scene, renderer, get aoPass() { return aoPass; }, THREE, get xmas() { return xmas; }, boardSleigh: () => boardSleigh(), get sleighing() { return sleighing; }, spirits, elevator, get me() { return me; }, hall, qualityMonitor, adaptive, get quality() { return activeTierName; }, startWalk: (id) => startWalk(memorials.find((m) => m.id === id)),
+  if (new URLSearchParams(location.search).has('debug')) window.__huellita = { controls, camera, scene, renderer, get aoPass() { return aoPass; }, THREE, get xmas() { return xmas; }, boardSleigh: () => boardSleigh(), get sleighing() { return sleighing; }, spirits, elevator, get me() { return me; }, get world() { return world; }, hall, qualityMonitor, adaptive, get quality() { return activeTierName; }, startWalk: (id) => startWalk(memorials.find((m) => m.id === id)),
     goFloor: (f) => goFloor(f, true, true),
     ogCard: async (id) => { const m = memorials.find((x) => x.id === id); return (await drawOgCard(m, photoSrc(m))).toDataURL('image/jpeg', 0.88); } };
 
@@ -4285,6 +4285,7 @@ function boardSleigh() {
   const ride = activeRide();
   if (!ride || sleighing || ride.flying || !controls || !me) return;
   sleighing = true;
+  controls.freeStick = true;
   sleighRide = ride;
   if (me.sitting) me.sitting = false;
   controls.stop();
@@ -4372,6 +4373,7 @@ function leaveSleigh() {
   spirits?.unseat(out.clone().add(new THREE.Vector3(Math.sin(P.heading + 1.6), 0, Math.cos(P.heading + 1.6))));
   controls.follow({ duration: 1.2 });
   sleighing = false;
+  controls.freeStick = false;
   sleighRide = null;
   document.body.classList.remove('sleighing');
   $('#sleigh-hud').hidden = true;

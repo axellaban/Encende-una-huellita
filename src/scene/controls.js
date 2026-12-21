@@ -83,6 +83,7 @@ export function createControls(camera, dom, colliders, { reduced = false } = {})
   const STICK_R = 46;
   let stick = null;
   let stickZone = null;
+  let freeStick = false; // la palanca anda aunque la cámara esté fija (manejando el trineo)
   // Mientras una escena mueve al personaje (entrar y salir del ascensor), ni la palanca ni el suelo lo tocan.
   let held = false;
   // Patinar (Navidad): `iceAt(x, z)` dice dónde hay hielo; ahí el personaje se desliza con inercia.
@@ -138,7 +139,7 @@ export function createControls(camera, dom, colliders, { reduced = false } = {})
     if (!enabled) return;
     if (e.pointerType === 'mouse' && e.button !== 0) return;
     dom.setPointerCapture(e.pointerId);
-    if (e.pointerType !== 'mouse' && !stick && mode !== 'fixed' && !fly && stickZone?.(e.clientX, e.clientY)) {
+    if (e.pointerType !== 'mouse' && !stick && (mode !== 'fixed' || freeStick) && !fly && stickZone?.(e.clientX, e.clientY)) {
       stick = { id: e.pointerId, ox: e.clientX, oy: e.clientY, t: e.timeStamp, moved: false };
       listeners.stick.forEach((fn) => fn({ type: 'start', x: e.clientX, y: e.clientY }));
       return;
@@ -323,6 +324,7 @@ export function createControls(camera, dom, colliders, { reduced = false } = {})
     onStick: (fn) => listeners.stick.push(fn),
     // (x, y) en pantalla → true si ahí arranca la palanca invisible.
     set stickZone(fn) { stickZone = fn; },
+    set freeStick(v) { freeStick = !!v; if (!v && stick) { stick = null; setJoy(0, 0); listeners.stick.forEach((fn) => fn({ type: 'end' })); } },
     get sticking() { return !!stick?.moved; },
     get held() { return held; },
     set iceAt(fn) { iceAt = fn; },

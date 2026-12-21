@@ -40,8 +40,10 @@ Del 1/12 al 6/1, en todos los niveles (celular incluido), se apaga en Opciones. 
       lagos que se congelan, pinos y cabañitas con luz, pilares en flor, cascadas con carámbanos, puentes colgantes) que
       sube de las nubes a medida que volás; cordillera nevada a la luz de la luna alrededor del jardín; la cámara del
       trineo se inclina en las curvas y abre el campo visual con la velocidad.
-- [ ] Probar en un teléfono real el vuelo largo (en el jardín se rearman los trozos del mundo abierto y el pueblito
-      mientras volás: si da tirones, rearmar con más distancia entre rearmados mientras `sleighing`).
+- [x] Arreglado (21/12): en el celular no se podía manejar el trineo (la palanca no se activaba con la cámara fija).
+      El recorrido ahora lo prueba con el dedo.
+- [ ] Probar en un teléfono real el vuelo largo. Medido en el emulador: rearmar el mundo abierto cuesta ~2 ms y el
+      pueblito ~0,2 ms, así que no deberían ser los tirones; si los hay, mirar primero el dibujo (`?perf`).
 - [x] Chocolate caliente junto al fuego (21/12): al sentarte te dan una taza humeante y tu personaje toma sorbitos.
 - [ ] Ideas: entrar a la panadería, que las mascotas resbalen en el hielo.
 
