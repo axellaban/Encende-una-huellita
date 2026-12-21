@@ -234,6 +234,15 @@ Node 22. Sin dependencias de servidor (sólo `three` y `vite`).
     Costo medido en el celular (Ahorro, plazoleta): +15 dibujos, +12 shaders, +160k triángulos. Si cambiás el plano (plazoleta,
     camino, faroles, salón) revisá que no quede nada encimado (`findClear` busca lugar libre para renos y muñecos).
     Los halos de los farolitos de papel se apagan cerca de la cámara (`nearFade` en `lanterns.js`): a 2 m lavaban media pantalla.
+    **Huellitas en la nieve** (`createPrints` en `navidad.js`): un InstancedMesh de calcos (pezuña y bota en una textura de
+    canvas) que **multiplican** el suelo (blend `Zero`/`SrcColor`) y se borran solos (~40 s, edad en el shader con `aBorn`;
+    120 en Ahorro/Media, 200 en Alta/Ultra, en anillo). `main.js` llama `xmas.footprint(x, z, heading)` con cada paso que
+    suena a nieve; los renos que pasean marcan cada pezuña al apoyarla (`walkStep`). `snowyGround` dice dónde no se marca.
+    **Trineo del cielo** (`createSkySleigh`): con las mismas piezas horneadas en silueta (`MeshBasicMaterial` oscuro sin
+    niebla), 2 o 4 renos galopando, riendas doradas, farolito y estela de chispitas (`Points`). Cruza cada 80-130 s (el
+    primero a los ~1 min), sólo afuera en el jardín; si la cámara mira hacia la luna (`MOON`, igual que en `world.js`) pasa
+    por delante. Cascabeles con `jingle(hits, vol)`. Para no compilar en pleno vuelo queda "visible" a y=-5000 (lo
+    descarta el recorte) y la estela con `drawRange` 0. Para probarlo: `?debug` y `__huellita.xmas.flySleigh()`.
   - `src/api.js`: cliente HTTP + **modo demo** (localStorage) si no hay base de datos.
     Una vez usado el jardín compartido, un corte de internet ofrece reintentar y no abre otro jardín
     privado. `src/migrate.js` recupera huellitas, fotos, voz, diarios, libros, regalos, notas y gestos

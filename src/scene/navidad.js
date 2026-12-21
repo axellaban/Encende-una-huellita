@@ -11,9 +11,10 @@
 import * as THREE from 'three';
 import {
   uTime, HALL_CENTER, ROOM_R, ROOM_WALL_H, ROOM_ARCS, CORRIDOR, corridorFrame, CORRIDOR_DEG, PLAZA, LAMP_SPOTS,
-  PATH_HALF, PATH_START, BRIDGE, WIND_DIR, ELEVATOR_POSITIONS, LIFT_DEGS, LIFT_WIDTH, onPath, inFeature, inWater, insideHall, nearCreek, MEADOW, MEADOW_R,
+  PATH_HALF, PATH_START, BRIDGE, WIND_DIR, ELEVATOR_POSITIONS, LIFT_DEGS, LIFT_WIDTH, groundY, onPath, inFeature, inWater, insideHall, nearCreek, MEADOW, MEADOW_R,
 } from './world.js';
 import { glowTexture } from './textures.js';
+import { jingle } from '../audio.js';
 
 const KEY = 'huellita.navidad';
 
@@ -362,6 +363,301 @@ function findClear(colliders, x, z, r, avoid = []) {
   return [x, z];
 }
 
+// ---------- huellitas en la nieve ----------
+// Las pisadas del personaje y de los renos que pasean: un InstancedMesh de calcos planos que MULTIPLICAN el suelo
+// (blend Zero/SrcColor: oscurecen la nieve con un tono azulado, sin taparla) y se borran solas en ~40 s, como si
+// la nieve que cae las fuera tapando. Un solo dibujo para todas; el edad se calcula en el shader con aBorn.
+function printTexture() {
+  const c = document.createElement('canvas');
+  c.width = 256;
+  c.height = 128;
+  const g = c.getContext('2d');
+  g.fillStyle = '#000';
+  g.fillRect(0, 0, 256, 128);
+  g.filter = 'blur(3px)';
+  g.fillStyle = '#fff';
+  // Pezuña de reno (izquierda): dos medialunas con la raya del medio, la punta hacia arriba.
+  for (const s of [-1, 1]) {
+    g.beginPath();
+    g.ellipse(64 + s * 15, 62, 12, 30, s * -0.12, 0, Math.PI * 2);
+    g.fill();
+  }
+  g.fillStyle = '#000';
+  g.fillRect(62, 26, 4, 72);
+  // Bota (derecha): la suela con su puntera y el taco aparte.
+  g.fillStyle = '#fff';
+  g.beginPath();
+  g.ellipse(192, 44, 21, 30, 0, 0, Math.PI * 2);
+  g.fill();
+  g.beginPath();
+  g.ellipse(192, 98, 17, 17, 0, 0, Math.PI * 2);
+  g.fill();
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.NoColorSpace;
+  return t;
+}
+function createPrints(parent, tier) {
+  const N = tier.grass >= 18000 ? 200 : 120;
+  const geo = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
+  const born = new THREE.InstancedBufferAttribute(new Float32Array(N).fill(-1e5), 1);
+  const kind = new THREE.InstancedBufferAttribute(new Float32Array(N), 1);
+  born.setUsage(THREE.DynamicDrawUsage);
+  kind.setUsage(THREE.DynamicDrawUsage);
+  geo.setAttribute('aBorn', born);
+  geo.setAttribute('aKind', kind);
+  const mat = new THREE.ShaderMaterial({
+    uniforms: { uTime, map: { value: printTexture() } },
+    transparent: true,
+    depthWrite: false,
+    blending: THREE.CustomBlending,
+    blendEquation: THREE.AddEquation,
+    blendSrc: THREE.ZeroFactor,
+    blendDst: THREE.SrcColorFactor,
+    polygonOffset: true,
+    polygonOffsetFactor: -2,
+    polygonOffsetUnits: -4,
+    vertexShader: `uniform float uTime; attribute float aBorn; attribute float aKind; varying vec2 vUv; varying float vA;
+      void main(){
+        vUv = vec2((uv.x + aKind) * 0.5, 1.0 - uv.y);
+        float age = uTime - aBorn;
+        vA = smoothstep(0.0, 0.2, age) * (1.0 - smoothstep(24.0, 42.0, age));
+        vec4 mv = viewMatrix * modelMatrix * instanceMatrix * vec4(position, 1.0);
+        vA *= 1.0 - smoothstep(26.0, 40.0, -mv.z);
+        gl_Position = projectionMatrix * mv;
+      }`,
+    fragmentShader: `uniform sampler2D map; varying vec2 vUv; varying float vA;
+      void main(){
+        float a = texture2D(map, vUv).r * vA;
+        if (a < 0.01) discard;
+        gl_FragColor = vec4(mix(vec3(1.0), vec3(0.47, 0.55, 0.78), a), 1.0);
+      }`,
+  });
+  const im = new THREE.InstancedMesh(geo, mat, N);
+  im.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  im.frustumCulled = false;
+  im.count = 0;
+  im.renderOrder = 1;
+  im.userData.noSnow = true;
+  parent.add(im);
+  const o = new THREE.Object3D();
+  let next = 0;
+  let used = 0;
+  return {
+    add(x, z, heading, k, size) {
+      const i = next;
+      next = (next + 1) % N;
+      used = Math.min(N, used + 1);
+      o.position.set(x, groundY(x, z) + 0.01, z);
+      o.rotation.set(0, heading, 0);
+      o.scale.setScalar(size);
+      o.updateMatrix();
+      im.setMatrixAt(i, o.matrix);
+      born.array[i] = uTime.value;
+      kind.array[i] = k;
+      im.count = used;
+      im.instanceMatrix.needsUpdate = true;
+      born.needsUpdate = true;
+      kind.needsUpdate = true;
+    },
+  };
+}
+// ¿Se marca la nieve acá? No en el camino, el puente, el agua, el salón ni los canteros.
+const snowyGround = (x, z) => !onPath(x, z, 0.05) && !inWater(x, z) && !insideHall(x, z, 0.3) && !nearCreek(x, z, -0.4);
+
+// ---------- el trineo que cruza el cielo ----------
+// Cada minuto y medio, más o menos, un trineo con su tropilla de renos cruza el cielo de noche en silueta, con una
+// estela de chispitas doradas y cascabeles a lo lejos. Si mirás para el lado de la luna, pasa por delante de ella.
+// Usa las mismas piezas horneadas (sin memoria nueva) con un material oscuro sin niebla. Para no compilar shaders
+// en pleno vuelo, todo está "visible" desde el principio pero lejos, abajo del mundo (lo descarta el recorte de
+// cámara) y la estela con cero puntos para dibujar.
+const MOON = new THREE.Vector3(-150, 150, -300); // donde está la luna en world.js
+function createSkySleigh(scene, kit, tier, glowTex, pivot, hips, reduced) {
+  if (!kit?.sleigh || !kit.reindeer_head || !(kit.reindeer_trunk || kit.reindeer_body)) return null;
+  const dark = new THREE.MeshBasicMaterial({ color: '#0c0912', fog: false });
+  const g = new THREE.Group();
+  g.name = 'trineo-del-cielo';
+  g.userData.noSnow = true;
+  g.position.set(0, -5000, 0);
+  const add = (geo, parent = g) => { const m = new THREE.Mesh(geo, dark); parent.add(m); return m; };
+  add(kit.sleigh);
+  if (kit.sleigh_runner) add(kit.sleigh_runner);
+  // Un farolito adelante del trineo.
+  const lamp = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, color: new THREE.Color(2.6, 1.7, 0.7), blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, fog: false }));
+  lamp.position.set(0, 1.25, 1.05);
+  lamp.scale.setScalar(1.5);
+  g.add(lamp);
+  const team = [];
+  const pairs = tier.grass >= 18000 ? 2 : 1;
+  const reins = [];
+  for (let p = 0; p < pairs; p++) {
+    for (const side of [-1, 1]) {
+      const r = new THREE.Group();
+      r.position.set(side * 0.55, 0.15, 2.7 + p * 2.0);
+      let legs = [];
+      if (kit.reindeer_trunk && kit.reindeer_leg_f && kit.reindeer_leg_b) {
+        add(kit.reindeer_trunk, r);
+        legs = [['b', -1, 0], ['f', -1, 0.12], ['b', 1, 0.06], ['f', 1, 0.18]].map(([k, s, off]) => {
+          const hip = new THREE.Group();
+          const h = hips[k];
+          hip.position.set(s * h[0], h[1], h[2]);
+          add(k === 'f' ? kit.reindeer_leg_f : kit.reindeer_leg_b, hip);
+          r.add(hip);
+          return { hip, off, front: k === 'f' };
+        });
+      } else {
+        add(kit.reindeer_body, r);
+      }
+      const neck = new THREE.Group();
+      neck.position.copy(pivot);
+      add(kit.reindeer_head, neck).position.copy(pivot).negate();
+      neck.rotation.x = -0.25; // la cabeza en alto, mirando adelante
+      r.add(neck);
+      g.add(r);
+      team.push({ r, legs, neck, ph: Math.random() * 6 });
+      reins.push(0, 1.05, 1.1, r.position.x, 1.25, r.position.z + 0.35);
+    }
+  }
+  const reinMat = new THREE.LineBasicMaterial({ color: new THREE.Color(1.8, 1.3, 0.55), fog: false, transparent: true, opacity: 0.8 });
+  g.add(new THREE.LineSegments(new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(reins, 3)), reinMat));
+  g.scale.setScalar(2.5);
+  scene.add(g);
+
+  // La estela: puntos dorados que nacen detrás del trineo, caen despacito y se apagan en ~3 s.
+  const N = reduced ? 0 : tier.grass >= 18000 ? 260 : 140;
+  let trail = null;
+  let tPos = null;
+  let tBorn = null;
+  if (N) {
+    const geo = new THREE.BufferGeometry();
+    tPos = new THREE.BufferAttribute(new Float32Array(N * 3), 3).setUsage(THREE.DynamicDrawUsage);
+    tBorn = new THREE.BufferAttribute(new Float32Array(N).fill(-1e5), 1).setUsage(THREE.DynamicDrawUsage);
+    const seed = new Float32Array(N).map(() => Math.random());
+    geo.setAttribute('position', tPos);
+    geo.setAttribute('aBorn', tBorn);
+    geo.setAttribute('aSeed', new THREE.BufferAttribute(seed, 1));
+    geo.setDrawRange(0, 0);
+    const mat = new THREE.ShaderMaterial({
+      uniforms: { uTime, uPx: { value: Math.min(2, window.devicePixelRatio || 1) } },
+      transparent: true,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      vertexShader: `uniform float uTime; uniform float uPx; attribute float aBorn; attribute float aSeed; varying float vA;
+        void main(){
+          float age = max(uTime - aBorn, 0.0);
+          vec3 p = position;
+          p.y -= age * age * 0.45 + age * 0.4;
+          p.x += sin(age * 1.7 + aSeed * 30.0) * age * 0.5;
+          vec4 mv = viewMatrix * vec4(p, 1.0);
+          gl_Position = projectionMatrix * mv;
+          vA = (1.0 - smoothstep(0.0, 3.2, age)) * (0.6 + 0.4 * sin(uTime * 18.0 + aSeed * 50.0));
+          gl_PointSize = clamp((0.4 + aSeed * 0.5) * uPx * 900.0 / max(-mv.z, 1.0), 1.0, 9.0 * uPx);
+        }`,
+      fragmentShader: `varying float vA;
+        void main(){
+          float r = length(gl_PointCoord - 0.5);
+          float a = (1.0 - smoothstep(0.0, 0.5, r)) * vA;
+          if (a < 0.01) discard;
+          gl_FragColor = vec4(vec3(2.4, 1.75, 0.75) * a, a);
+        }`,
+    });
+    trail = new THREE.Points(geo, mat);
+    trail.frustumCulled = false;
+    trail.renderOrder = 7;
+    trail.userData.noSnow = true;
+    scene.add(trail);
+  }
+
+  const s = { active: false, t: 0, dur: 20, a: new THREE.Vector3(), b: new THREE.Vector3(), H: 0, bell: 0, emit: 0, next: 0, trailOff: 0 };
+  const dir = new THREE.Vector3();
+  const tmp = new THREE.Vector3();
+  const tail = new THREE.Vector3();
+  return {
+    get active() { return s.active; },
+    // Arranca un vuelo delante de la cámara (o por delante de la luna, si mirás hacia ella).
+    launch(camPos, camDir) {
+      const f = tmp.set(camDir.x, 0, camDir.z);
+      if (f.lengthSq() < 0.01) f.set(0, 0, -1);
+      f.normalize();
+      const m = MOON.clone().sub(camPos);
+      const mh = Math.hypot(m.x, m.z);
+      const toMoon = new THREE.Vector3(m.x / mh, 0, m.z / mh);
+      let D;
+      if (f.dot(toMoon) > Math.cos(THREE.MathUtils.degToRad(55))) {
+        dir.copy(toMoon);
+        D = 115;
+        s.H = camPos.y + D * (m.y / mh);
+      } else {
+        dir.copy(f).applyAxisAngle(THREE.Object3D.DEFAULT_UP, (Math.random() - 0.5) * 0.6);
+        D = 80 + Math.random() * 20;
+        s.H = camPos.y + 26 + Math.random() * 10;
+      }
+      const side = new THREE.Vector3(dir.z, 0, -dir.x).multiplyScalar(Math.random() < 0.5 ? 1 : -1);
+      const c = camPos.clone().addScaledVector(dir, D);
+      s.a.copy(c).addScaledVector(side, -110);
+      s.b.copy(c).addScaledVector(side, 110);
+      s.t = 0;
+      s.dur = 19 + Math.random() * 4;
+      s.active = true;
+      s.bell = 0.4;
+      g.rotation.set(0, Math.atan2(side.x, side.z), 0);
+    },
+    update(dt, t, camPos) {
+      if (!s.active) {
+        if (trail && s.trailOff > 0) {
+          s.trailOff -= dt;
+          if (s.trailOff <= 0) trail.geometry.setDrawRange(0, 0);
+        }
+        return;
+      }
+      s.t += dt;
+      const u = s.t / s.dur;
+      if (u >= 1) {
+        s.active = false;
+        g.position.set(0, -5000, 0);
+        s.trailOff = 3.5;
+        return;
+      }
+      g.position.lerpVectors(s.a, s.b, u);
+      g.position.y = s.H + (u - 0.5) * 9 + Math.sin(u * Math.PI) * 3;
+      g.rotation.x = -0.1 + Math.sin(t * 1.3) * 0.03;
+      g.rotation.z = Math.sin(t * 0.9) * 0.05;
+      g.updateMatrixWorld();
+      // Galope en el aire: patas de adelante y de atrás se abren y se juntan; el lomo sube y baja.
+      for (const d of team) {
+        const w = t * 7.5 + d.ph;
+        d.r.position.y = 0.15 + Math.sin(w) * 0.06;
+        d.r.rotation.x = Math.sin(w) * 0.06;
+        for (const l of d.legs) l.hip.rotation.x = (l.front ? -0.55 : 0.6) + Math.sin(w + l.off * 6.28) * 0.45;
+        d.neck.rotation.x = -0.25 + Math.sin(w + 1) * 0.06;
+      }
+      lamp.material.opacity = 0.8 + 0.2 * Math.sin(t * 9);
+      // Chispitas: detrás de los patines y de las patas del primer par.
+      if (trail) {
+        s.emit += dt * N / 2.8;
+        while (s.emit >= 1) {
+          s.emit -= 1;
+          const i = (s.next = (s.next + 1) % N);
+          const k = Math.random();
+          tail.set((Math.random() - 0.5) * 1.2, 0.1 + Math.random() * 0.4, k < 0.6 ? -1.1 + Math.random() * 0.8 : 2.6 + Math.random() * 2);
+          g.localToWorld(tail);
+          tPos.setXYZ(i, tail.x, tail.y, tail.z);
+          tBorn.array[i] = uTime.value;
+        }
+        tPos.needsUpdate = true;
+        tBorn.needsUpdate = true;
+        trail.geometry.setDrawRange(0, N);
+      }
+      // Cascabeles a lo lejos: más fuertes en el medio del cruce.
+      s.bell -= dt;
+      if (s.bell <= 0) {
+        s.bell = 0.8 + Math.random() * 0.5;
+        const dist = g.position.distanceTo(camPos);
+        jingle(4 + (Math.random() * 3 | 0), Math.min(0.55, 40 / dist) * Math.sin(u * Math.PI));
+      }
+    },
+  };
+}
+
 export function createNavidad(scene, { kit, tier, colliders, ground, pixelRatio = 1, reduced = false }) {
   const root = new THREE.Group();
   root.name = 'navidad';
@@ -374,6 +670,7 @@ export function createNavidad(scene, { kit, tier, colliders, ground, pixelRatio 
   const pickables = [];
   const snow = reduced ? null : createSnowfall(scene, tier, pixelRatio);
   const glowTex = glowTexture();
+  const prints = createPrints(root, tier);
   const lightPts = [];
   const lightCol = [];
   const wire = [];
@@ -620,7 +917,7 @@ export function createNavidad(scene, { kit, tier, colliders, ground, pixelRatio 
           hip.position.set(side * h[0], h[1], h[2]);
           hip.add(new THREE.Mesh(k === 'f' ? kit.reindeer_leg_f : kit.reindeer_leg_b, bodyMat));
           g.add(hip);
-          return { hip, off, front: k === 'f' };
+          return { hip, off, front: k === 'f', side, h, last: off };
         });
         const neck = new THREE.Group();
         neck.position.copy(pivot);
@@ -644,6 +941,14 @@ export function createNavidad(scene, { kit, tier, colliders, ground, pixelRatio 
       }
     }
   }
+
+  // ---------- el trineo que cruza el cielo ----------
+  const sky = createSkySleigh(scene, kit, tier, glowTex, new THREE.Vector3(0, 1.28, 0.48),
+    kit?.reindeer_trunk?.userData.extra?.hips || { f: [0.15, 0.96, 0.38], b: [0.135, 1.0, -0.44] }, reduced);
+  let skyWait = 50 + Math.random() * 25; // el primero, un rato después de la intro
+  const lastCam = new THREE.Vector3();
+  const lastDir = new THREE.Vector3(0, 0, -1);
+  let footSide = 1;
 
   // ---------- muñecos de nieve ----------
   if (kit?.snowman) {
@@ -790,9 +1095,22 @@ export function createNavidad(scene, { kit, tier, colliders, ground, pixelRatio 
     // Un ciclo de marcha cada 0,95 m; cuanto más rápido, más abren las patas.
     w.p += (w.v * dt) / 0.95;
     const amp = 0.42 * Math.min(1, w.v / 0.5);
+    const c = Math.cos(d.g.rotation.y);
+    const sn = Math.sin(d.g.rotation.y);
     for (const l of w.legs) {
-      const s = Math.sin((w.p + l.off) * Math.PI * 2);
+      const ph = w.p + l.off;
+      const s = Math.sin(ph * Math.PI * 2);
       l.hip.rotation.x = s * amp * (l.front ? 0.9 : 1);
+      // La pata se apoya al final de su paso para adelante (seno en -1): ahí deja la pezuña marcada en la nieve.
+      const land = Math.floor(ph - 0.75) !== Math.floor(l.last - 0.75);
+      l.last = ph;
+      if (land && amp > 0.2 && prints) {
+        const lx = l.side * l.h[0];
+        const lz = l.h[2] + Math.sin(amp) * l.h[1] * 0.8;
+        const px = x + lx * c + lz * sn;
+        const pz = z - lx * sn + lz * c;
+        if (snowyGround(px, pz)) prints.add(px, pz, d.g.rotation.y, 0, 0.2);
+      }
     }
     // (El lomo sube y baja dos veces por ciclo, arriba.) Parado, pasta como los demás.
     d.graze = w.moving ? 0 : 1;
@@ -841,9 +1159,33 @@ export function createNavidad(scene, { kit, tier, colliders, ground, pixelRatio 
       if (d) d.shake = 0.9;
       return d;
     },
-    update(dt, t, camPos, player, indoor = false, up = false) {
+    // Una pisada del personaje en la nieve (main.js la llama con cada paso que suena a nieve): pie izquierdo y derecho.
+    footprint(x, z, heading) {
+      footSide = -footSide;
+      const px = x + Math.cos(heading) * 0.1 * footSide;
+      const pz = z - Math.sin(heading) * 0.1 * footSide;
+      if (snowyGround(px, pz)) prints.add(px, pz, heading, 1, 0.3);
+    },
+    // Para probar: que el trineo cruce ya.
+    flySleigh() { sky?.launch(lastCam, lastDir); return !!sky; },
+    update(dt, t, camPos, player, indoor = false, up = false, camDir = null) {
       for (const f of animated) f(t);
       updateReindeer(dt, t, player);
+      lastCam.copy(camPos);
+      if (camDir) lastDir.copy(camDir);
+      if (sky) {
+        // Sólo afuera, de noche en el jardín: en el salón, los pasillos o los pisos del cielo espera.
+        if (!sky.active) {
+          skyWait -= dt;
+          if (skyWait <= 0) {
+            if (!indoor && !up && !(player && insideHall(player.x, player.z))) {
+              sky.launch(camPos, lastDir);
+              skyWait = 80 + Math.random() * 50;
+            } else skyWait = 6;
+          }
+        }
+        sky.update(dt, t, camPos);
+      }
       if (snow) {
         snow.uCam.value.copy(camPos);
         // En los pasillos y el ascensor (bajo techo) la nieve se apaga despacio; arriba, en el cielo, cae menos.

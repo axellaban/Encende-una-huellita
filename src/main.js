@@ -204,6 +204,7 @@ let sparkles; // brillitos que caen en el aire
 // Navidad (diciembre y hasta Reyes): nieve, el árbol de la plazoleta, renos... ver scene/navidad.js.
 const NAVIDAD = navidadOn();
 let xmas = null;
+const xmasDir = new THREE.Vector3();
 let air; // Ultra: polen, pétalos y hojitas que lleva el viento (scene/air.js)
 let sunShadows = null; // la luz del sol con sombras (pisos del cielo, calidad alta)
 const sunDir = new THREE.Vector3();
@@ -805,7 +806,9 @@ async function buildScene() {
         const z = P.pos.z;
         const wet = !world.colliders.up && inWater(x, z);
         if (wet) spirits?.splash(x, z, Math.min(1.25, Math.max(0.6, P.speed / 2.2)));
-        step(world.colliders.up ? 'cloud' : onBridge(x, z, 0.1) ? 'wood' : wet ? 'water' : insideHall(x, z) ? 'wood' : onPath(x, z, 0.1) ? 'stone' : NAVIDAD ? 'snow' : 'grass');
+        const surf = world.colliders.up ? 'cloud' : onBridge(x, z, 0.1) ? 'wood' : wet ? 'water' : insideHall(x, z) ? 'wood' : onPath(x, z, 0.1) ? 'stone' : NAVIDAD ? 'snow' : 'grass';
+        step(surf);
+        if (surf === 'snow') xmas?.footprint(x, z, P.heading);
       }
     }
     // Si otro visitante pasa cerca, se saludan.
@@ -827,7 +830,7 @@ async function buildScene() {
     }
     sparkles?.update(camera.position);
     air?.update(camera.position);
-    xmas?.update(dt, t, camera.position, P.pos, inCorridor(P.pos.x, P.pos.z) || document.body.classList.contains('riding'), world.colliders.up);
+    xmas?.update(dt, t, camera.position, P.pos, inCorridor(P.pos.x, P.pos.z) || document.body.classList.contains('riding'), world.colliders.up, camera.getWorldDirection(xmasDir));
     // El murmullo del río sube al acercarte (en los pisos de arriba no hay río).
     riverT -= dt;
     if (riverT < 0) {

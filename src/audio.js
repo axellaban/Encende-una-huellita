@@ -425,8 +425,8 @@ export function clink() {
 }
 
 // Cascabeles (el collar de un reno, el trineo): golpecitos metálicos brillantes, inarmónicos, uno atrás del otro.
-export function jingle(hits = 7) {
-  if (!ctx || !soundsOn) return;
+export function jingle(hits = 7, vol = 1) {
+  if (!ctx || !soundsOn || vol <= 0.01) return;
   const t0 = ctx.currentTime;
   for (let h = 0; h < hits; h++) {
     const t = t0 + h * (0.055 + Math.random() * 0.05);
@@ -435,7 +435,7 @@ export function jingle(hits = 7) {
       const o = ctx.createOscillator();
       o.frequency.value = base * k;
       const g = ctx.createGain();
-      g.gain.setValueAtTime(0.018 / k, t);
+      g.gain.setValueAtTime(0.018 * vol / k, t);
       g.gain.exponentialRampToValueAtTime(0.0001, t + 0.18 + Math.random() * 0.1);
       o.connect(g).connect(sfx);
       o.start(t);

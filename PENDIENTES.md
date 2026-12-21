@@ -17,7 +17,10 @@ Del 1/12 al 6/1, en todos los niveles (celular incluido), se apaga en Opciones. 
 - [x] Vals navideño propio (cajita de música y cascabeles), coronas sobre los ascensores y festones de luces dentro del salón.
 - [x] Dos renos que pasean (patas horneadas aparte que se balancean), un arbolito con regalos dentro del salón
       y más nieve en los pisos altos (70 %).
-- [ ] Ideas: huellitas de los renos en la nieve, un trineo que cruce el cielo de noche.
+- [x] Huellitas en la nieve (botas del personaje y pezuñas de los renos que pasean; se borran solas en ~40 s) y un
+      trineo con renos que cruza el cielo de noche en silueta cada minuto y medio (por delante de la luna si mirás hacia
+      ella), con estela dorada y cascabeles a lo lejos.
+- [ ] Ideas: que los otros visitantes también dejen pisadas; un muñeco de nieve que se pueda armar entre todos.
 
 ## 🆕 27/11/2026: el libro de "La sexta etapa" en el piso 99
 
