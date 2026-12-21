@@ -216,14 +216,17 @@ Node 22. Sin dependencias de servidor (sólo `three` y `vite`).
     posiciones uint16 cuantizadas en la caja `lo`/`hi`, normales int8, color **sRGB** uint8 con la oclusión ya multiplicada, índices
     uint16/uint32 y `extra` por pieza): árbol gigante de 12 m con 19 pisos de ramas caídas y nieve en las puntas (`extra`: adornos,
     luces en espiral y la estrella), guirnalda de oropel, estrella, reno parado/echado + cabeza aparte (mira al personaje, pasta,
-    respira, se sacude si lo tocás: `poke` + `jingle()`), trineo con patines, muñeco de nieve, corona, bastón de caramelo y regalo.
+    respira, se sacude si lo tocás: `poke` + `jingle()`), **reno que camina** (`reindeer_trunk` sin patas + `reindeer_leg_f`/`_b`
+    con la cadera en el origen; `extra.hips` dice dónde colgarlas; `walkStep` lo hace dar vueltas a un claro, parar a pastar y quedarse
+    quieto si te acercás a menos de 2,6 m; su círculo de choque se mueve con él), trineo con patines, muñeco de nieve, corona, bastón de caramelo y regalo.
     `loadNavidadKit` pasa el color de sRGB a lineal con una tabla (`LIN`): **sin eso los colores salían pastel**. (2) `applyWinter`:
     `uWinter` en el cielo de `world.js` (enfría los rosas y suma una aurora hacia −z), paleta `WINTER` en `heaven.NIGHT`, más niebla,
     colinas nevadas y pasto escarchado más bajo (`userData.snowKeep` multiplica la cantidad en `setQuality`). (3) `snowCover(roots)`:
     nieve acumulada en **cualquier** Lambert/Phong/Standard (normal hacia arriba + ruido + destellos), salvo bajo techo (círculo del
     salón y los pasillos) y lo marcado `userData.noSnow`; cantidad por material en `userData.snowCover` (suelo 1, camino 0,22).
     Encadena el `customProgramCacheKey` original. (4) `createNavidad`: nieve que cae (Points alrededor de la cámara; 3400/2400/1500/900
-    según calidad; se apaga bajo techo y arriba), el árbol en la plazoleta con bolitas que titilan (instanceColor HDR → bloom), regalos,
+    según calidad; se apaga bajo techo y en los pisos altos cae al 70 %), el árbol en la plazoleta con bolitas que titilan (instanceColor HDR → bloom), regalos, un **arbolito en el salón**
+    (el mismo árbol a 0,22 con adornos y luces agrandados, `addTree(group, boost)`; busca lugar libre cerca de la ofrenda y va en `inHall`),
     renos con trineo, muñecos, coronas en los faroles, en la entrada del salón y sobre la puerta de cada ascensor, bastones con guirnaldas
     de luces en el camino, luces sobre el muro del salón y festones de lamparitas por dentro, bajo la cornisa (salvo frente a los ascensores). (5) En `main.js`: papel picado de posada (`PICADO_COLORS`), gorros de Papá Noel (`setXmasHats`),
     farolitos de papel rojos/dorados/verdes (`setXmasLanterns`, antes de armar el jardín), pisadas en nieve, sin grillos y, en el jardín, un **vals navideño

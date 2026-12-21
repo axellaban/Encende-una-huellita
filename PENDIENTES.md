@@ -15,8 +15,9 @@ Del 1/12 al 6/1, en todos los niveles (celular incluido), se apaga en Opciones. 
 - [ ] Probar en un iPhone real: memoria (suma ~1 MB de geometría y ~160k triángulos) y que la nieve no tape
       la interfaz. En el emulador anduvo en Ahorro, Media, Alta y Ultra sin errores.
 - [x] Vals navideño propio (cajita de música y cascabeles), coronas sobre los ascensores y festones de luces dentro del salón.
-- [ ] Ideas: que los renos caminen un poco (habría que hornear patas que se muevan), un arbolito chico
-      dentro del salón, y más nieve en los pisos altos (ahora cae al 35 %).
+- [x] Dos renos que pasean (patas horneadas aparte que se balancean), un arbolito con regalos dentro del salón
+      y más nieve en los pisos altos (70 %).
+- [ ] Ideas: huellitas de los renos en la nieve, un trineo que cruce el cielo de noche.
 
 ## 🆕 27/11/2026: el libro de "La sexta etapa" en el piso 99
 

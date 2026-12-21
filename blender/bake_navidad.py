@@ -536,6 +536,49 @@ def build_reindeer_rest():
     return color_reindeer(m)
 
 
+# ---------- reno que camina: tronco sin patas + una pata delantera y una trasera sueltas ----------
+# Las patas se arman en su lugar (para que el color salga igual que en el reno quieto) y después se corren para
+# que la cadera quede en el origen: en JS se cuelgan de LEG_HIPS y se balancean alrededor de x.
+LEG_F = [[0.15, 1.02, 0.37], [0.15, 0.96, 0.38], [0.15, 0.74, 0.42], [0.15, 0.5, 0.45], [0.15, 0.16, 0.43], [0.15, 0.05, 0.46]]
+LEG_F_R = [0.075, 0.08, 0.065, 0.045, 0.035, 0.042]
+LEG_B = [[0.135, 1.06, -0.43], [0.135, 1.0, -0.44], [0.15, 0.78, -0.5], [0.15, 0.5, -0.6], [0.15, 0.16, -0.52], [0.15, 0.05, -0.49]]
+LEG_B_R = [0.11, 0.12, 0.09, 0.048, 0.035, 0.042]
+LEG_HIPS = {'f': LEG_F[1], 'b': LEG_B[1]}
+
+
+def build_reindeer_trunk():
+    # El mismo cuerpo que body_elements(False), sin las patas.
+    els = []
+    els += chain([0, 1.04, -0.42], [0, 1.08, 0.3], 0.2, 0.22)
+    els += chain([0, 1.0, -0.15], [0, 1.0, 0.15], 0.17, 0.17)
+    els += chain([0, 1.12, 0.34], [0, 1.2, 0.46], 0.2, 0.15)
+    els += chain([0, 1.1, -0.46], [0, 1.13, -0.56], 0.19, 0.15)
+    els += chain([0, 1.16, -0.66], [0, 1.24, -0.76], 0.07, 0.05)  # colita
+    # Hombros y muslos: tapan la unión con las patas cuando se balancean.
+    for sx in (-1, 1):
+        els += limb([[sx * 0.15, 0.98, 0.38], [sx * 0.15, 0.86, 0.405]], [0.085, 0.075])
+        els += limb([[sx * 0.125, 1.02, -0.44], [sx * 0.14, 0.86, -0.48]], [0.125, 0.105])
+    m = metaball_mesh(els, 0.035)
+    m = color_reindeer(m)
+    m.extra = {'hips': {'f': LEG_HIPS['f'], 'b': LEG_HIPS['b']}}
+    return m
+
+
+def _leg(pts, rhos, hip):
+    m = metaball_mesh(limb(pts, rhos), 0.03)
+    m = color_reindeer(m)
+    m.v = (m.v - np.asarray(hip, np.float32)).astype(np.float32)
+    return m
+
+
+def build_reindeer_leg_f():
+    return _leg(LEG_F, LEG_F_R, LEG_HIPS['f'])
+
+
+def build_reindeer_leg_b():
+    return _leg(LEG_B, LEG_B_R, LEG_HIPS['b'])
+
+
 # ---------- trineo ----------
 RED = hexc('#a5162a')
 GOLD = hexc('#ffffff')
@@ -749,6 +792,9 @@ PIECES = {
     'reindeer_body': build_reindeer_body,
     'reindeer_rest': build_reindeer_rest,
     'reindeer_head': build_reindeer_head,
+    'reindeer_trunk': build_reindeer_trunk,
+    'reindeer_leg_f': build_reindeer_leg_f,
+    'reindeer_leg_b': build_reindeer_leg_b,
     'sleigh': build_sleigh,
     'sleigh_runner': build_sleigh_runner,
     'snowman': build_snowman,
@@ -757,7 +803,7 @@ PIECES = {
     'gift_box': build_gift_box,
     'gift_ribbon': build_gift_ribbon,
 }
-AO_DIST = {'tree': 1.4, 'tree_garland': 0.6, 'reindeer_body': 0.5, 'reindeer_rest': 0.5, 'snowman': 0.5, 'sleigh': 0.5}
+AO_DIST = {'reindeer_trunk': 0.5, 'reindeer_leg_f': 0.25, 'reindeer_leg_b': 0.25, 'tree': 1.4, 'tree_garland': 0.6, 'reindeer_body': 0.5, 'reindeer_rest': 0.5, 'snowman': 0.5, 'sleigh': 0.5}
 
 
 # ---------- oclusión en Blender ----------

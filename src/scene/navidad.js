@@ -378,36 +378,42 @@ export function createNavidad(scene, { kit, tier, colliders, ground, pixelRatio 
   const lightCol = [];
   const wire = [];
 
-  if (kit?.tree) {
-    // ---------- el árbol de la plazoleta ----------
-    const tree = new THREE.Group();
-    tree.position.set(PLAZA.x, 0, PLAZA.z);
-    tree.rotation.y = 0.4;
-    root.add(tree);
+  // Arma un árbol (agujas, guirnalda, adornos, luces y estrella) dentro de `tree`. `boost` agranda adornos, luces y
+  // halo para el arbolito del salón (que es el mismo árbol a escala chica: no suma memoria).
+  const needleMat = kit?.tree ? kitMaterial(tier, { roughness: 0.9, emissive: '#0b1a10' }) : null;
+  if (needleMat) {
     // Las agujas casi no reciben la luz naranja de los faroles de la plazoleta (de frente quedaban beige):
     // se baja la luz directa y se suma un verde propio tenue, como si las luces del árbol lo iluminaran.
-    const needleMat = kitMaterial(tier, { roughness: 0.9, emissive: '#0b1a10' });
     needleMat.onBeforeCompile = (sh) => {
       sh.fragmentShader = sh.fragmentShader.replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\n reflectedLight.directDiffuse *= 0.5;');
     };
     needleMat.customProgramCacheKey = () => 'navidad-agujas';
-    const needles = new THREE.Mesh(kit.tree, needleMat);
-    tree.add(needles);
+  }
+  let ornGeo = null;
+  let ornMat = null;
+  let garlandMat = null;
+  function addTree(tree, boost = 1) {
+    tree.add(new THREE.Mesh(kit.tree, needleMat));
     const ex = kit.tree.userData.extra;
     if (kit.tree_garland) {
-      tree.add(new THREE.Mesh(kit.tree_garland, kitMaterial(tier, tier.ultra ? { color: '#f2c460', metalness: 0.85, roughness: 0.32, emissive: '#3a2600' } : { color: '#f2c460', emissive: '#4a3000' })));
+      garlandMat ||= kitMaterial(tier, tier.ultra ? { color: '#f2c460', metalness: 0.85, roughness: 0.32, emissive: '#3a2600' } : { color: '#f2c460', emissive: '#4a3000' });
+      tree.add(new THREE.Mesh(kit.tree_garland, garlandMat));
     }
     // Adornos: esferas brillantes de cinco colores.
     if (ex.ornaments?.length) {
       const pal = ['#c8102e', '#e8b545', '#dfe6f0', '#2b5fa8', '#d8587a'].map((c) => new THREE.Color(c));
-      const om = tier.ultra
-        ? new THREE.MeshStandardMaterial({ color: '#ffffff', metalness: 0.55, roughness: 0.2, emissive: '#221008' })
-        : new THREE.MeshLambertMaterial({ color: '#ffffff', emissive: '#2a1206' });
-      om.userData.noSnow = true;
-      const orn = new THREE.InstancedMesh(new THREE.SphereGeometry(1, tier.ultra ? 16 : 10, tier.ultra ? 12 : 8), om, ex.ornaments.length);
+      if (!ornMat) {
+        ornMat = tier.ultra
+          ? new THREE.MeshStandardMaterial({ color: '#ffffff', metalness: 0.55, roughness: 0.2, emissive: '#221008' })
+          : new THREE.MeshLambertMaterial({ color: '#ffffff', emissive: '#2a1206' });
+        ornMat.userData.noSnow = true;
+        ornGeo = new THREE.SphereGeometry(1, tier.ultra ? 16 : 10, tier.ultra ? 12 : 8);
+      }
+      const orn = new THREE.InstancedMesh(ornGeo, ornMat, ex.ornaments.length);
       const m = new THREE.Matrix4();
       ex.ornaments.forEach(([x, y, z, c, s], i) => {
-        m.makeScale(s, s, s).setPosition(x, y, z);
+        const k = s * (1 + (boost - 1) * 0.8);
+        m.makeScale(k, k, k).setPosition(x, y, z);
         orn.setMatrixAt(i, m);
         orn.setColorAt(i, pal[c]);
       });
@@ -415,20 +421,32 @@ export function createNavidad(scene, { kit, tier, colliders, ground, pixelRatio 
       tree.add(orn);
     }
     if (ex.lights?.length) {
-      tree.add(bulbs(ex.lights, (i) => (i % 3 === 0 ? WARM : BULB_COLORS[i % BULB_COLORS.length]), 0.055, 1.2));
+      tree.add(bulbs(ex.lights, (i) => (i % 3 === 0 ? WARM : BULB_COLORS[i % BULB_COLORS.length]), 0.055 * boost, 1.2));
     }
     // La estrella: dorada, brilla con el bloom y gira despacito.
     if (kit.tree_star) {
       const star = new THREE.Mesh(kit.tree_star, new THREE.MeshBasicMaterial({ color: new THREE.Color(3.2, 2.4, 0.9), vertexColors: true }));
       star.position.set(...ex.star);
+      star.scale.setScalar(boost > 1 ? 1.6 : 1);
       star.userData.noSnow = true;
       tree.add(star);
       const halo = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, color: new THREE.Color(1.6, 1.2, 0.6), blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, opacity: 0.9 }));
-      halo.scale.setScalar(3.4);
+      halo.scale.setScalar(3.4 * (boost > 1 ? 1.8 : 1));
       halo.position.set(...ex.star);
       tree.add(halo);
-      animated.push((t) => { star.rotation.y = t * 0.35; halo.material.opacity = 0.75 + 0.2 * Math.sin(t * 2.1); });
+      const ph = Math.random() * 6;
+      animated.push((t) => { star.rotation.y = t * 0.35 + ph; halo.material.opacity = 0.75 + 0.2 * Math.sin(t * 2.1 + ph); });
     }
+    return ex;
+  }
+
+  if (kit?.tree) {
+    // ---------- el árbol de la plazoleta ----------
+    const tree = new THREE.Group();
+    tree.position.set(PLAZA.x, 0, PLAZA.z);
+    tree.rotation.y = 0.4;
+    root.add(tree);
+    addTree(tree);
     // Un charco de luz cálida sobre la nieve alrededor del árbol (las lucecitas no son luces de verdad).
     const pool = new THREE.Mesh(
       new THREE.CircleGeometry(5.4, 40).rotateX(-Math.PI / 2),
@@ -464,6 +482,65 @@ export function createNavidad(scene, { kit, tier, colliders, ground, pixelRatio 
       boxM.userData.noSnow = true;
       ribM.userData.noSnow = true;
       root.add(boxM, ribM);
+    }
+  }
+
+  // ---------- arbolito del salón ----------
+  // El mismo árbol a escala (2,7 m), al lado de la ofrenda; busca un lugar libre de choques (faroles, sillones,
+  // vitrinas, el muro). Va en `inHall`: se ve en todos los pisos.
+  if (kit?.tree) {
+    const S = 0.22;
+    const R = 3.3 * S + 0.35;
+    const free = (x, z) => {
+      if (Math.hypot(x - HALL_CENTER.x, z - HALL_CENTER.z) > ROOM_R - R - 0.8) return false;
+      for (const c of colliders.circles) if (Math.hypot(x - c.x, z - c.z) < c.r + R + 0.3) return false;
+      for (const [x1, z1, x2, z2] of colliders.segments) {
+        const dx = x2 - x1;
+        const dz = z2 - z1;
+        const t = Math.max(0, Math.min(1, ((x - x1) * dx + (z - z1) * dz) / (dx * dx + dz * dz || 1)));
+        if (Math.hypot(x - (x1 + t * dx), z - (z1 + t * dz)) < R + 0.4) return false;
+      }
+      return true;
+    };
+    let spot = null;
+    for (let k = 0; k < 60 && !spot; k++) {
+      const a = k * 2.39996;
+      const d = Math.sqrt(k) * 0.45;
+      const x = HALL_CENTER.x + 8.6 + Math.cos(a) * d;
+      const z = HALL_CENTER.z + 5 + Math.sin(a) * d;
+      if (free(x, z)) spot = [x, z];
+    }
+    if (spot) {
+      const t = new THREE.Group();
+      t.position.set(spot[0], 0.16, spot[1]); // el piso del salón está a 0,16
+      t.rotation.y = 1.1;
+      t.scale.setScalar(S);
+      addTree(t, 2.2);
+      inHall.add(t);
+      colliders.circles.push({ x: spot[0], z: spot[1], r: 3.3 * S + 0.05 });
+      // Unos regalitos al pie.
+      if (kit.gift_box && kit.gift_ribbon) {
+        const N = 6;
+        const boxM = new THREE.InstancedMesh(kit.gift_box, kitMaterial(tier, { roughness: 0.7 }), N);
+        const ribM = new THREE.InstancedMesh(kit.gift_ribbon, kitMaterial(tier, {}), N);
+        const boxC = ['#c2182e', '#f2efe8', '#2d6a3e', '#e8b545', '#2b5fa8', '#d8587a'].map((c) => new THREE.Color(c));
+        const ribC = ['#f3d27a', '#c2182e', '#f2efe8'].map((c) => new THREE.Color(c));
+        const o = new THREE.Object3D();
+        for (let i = 0; i < N; i++) {
+          const a = (i / N) * Math.PI * 2 + 0.4;
+          const rad = 0.78 + (i % 2) * 0.12;
+          const sz = 0.2 + ((i * 37) % 10) / 70;
+          o.position.set(spot[0] + Math.sin(a) * rad, 0.17, spot[1] + Math.cos(a) * rad);
+          o.rotation.set(0, a * 1.7, 0);
+          o.scale.set(sz, sz * (0.8 + (i % 3) * 0.2), sz);
+          o.updateMatrix();
+          boxM.setMatrixAt(i, o.matrix);
+          ribM.setMatrixAt(i, o.matrix);
+          boxM.setColorAt(i, boxC[i]);
+          ribM.setColorAt(i, ribC[i % ribC.length]);
+        }
+        inHall.add(boxM, ribM);
+      }
     }
   }
 
@@ -526,6 +603,46 @@ export function createNavidad(scene, { kit, tier, colliders, ground, pixelRatio 
     const [ox, oz] = findClear(colliders, 9.5, 9.5, 1.6);
     place(ox, oz, -2.2, false).graze = 1;
     place(ox + 1.4, oz + 0.9, -1.3, true);
+
+    // Renos que pasean: el tronco sin patas y cuatro patas que se balancean desde la cadera. Dan vueltas
+    // despacito alrededor de un claro, paran a pastar y se quedan quietos (mirándote) si te acercás.
+    if (kit.reindeer_trunk && kit.reindeer_leg_f && kit.reindeer_leg_b) {
+      const hips = kit.reindeer_trunk.userData.extra?.hips || { f: [0.15, 0.96, 0.38], b: [0.135, 1.0, -0.44] };
+      for (const [cx, cz, r, dir] of [[13, 19, 3.2, 1], [-14, 5, 2.8, -1]]) {
+        const [wx, wz] = findClear(colliders, cx, cz, r + 1.1);
+        const g = new THREE.Group();
+        const trunk = new THREE.Mesh(kit.reindeer_trunk, bodyMat);
+        g.add(trunk);
+        // Patas en el orden de la marcha (trasera izq., delantera izq., trasera der., delantera der.).
+        const legs = [['b', -1, 0], ['f', -1, 0.25], ['b', 1, 0.5], ['f', 1, 0.75]].map(([k, side, off]) => {
+          const hip = new THREE.Group();
+          const h = hips[k];
+          hip.position.set(side * h[0], h[1], h[2]);
+          hip.add(new THREE.Mesh(k === 'f' ? kit.reindeer_leg_f : kit.reindeer_leg_b, bodyMat));
+          g.add(hip);
+          return { hip, off, front: k === 'f' };
+        });
+        const neck = new THREE.Group();
+        neck.position.copy(pivot);
+        const head = new THREE.Mesh(kit.reindeer_head, headMat);
+        head.position.copy(pivot).negate();
+        neck.add(head);
+        g.add(neck);
+        trunk.userData.kind = 'reindeer';
+        head.userData.kind = 'reindeer';
+        root.add(g);
+        const col = { x: wx, z: wz, r: 0.6, ground: true };
+        colliders.circles.push(col);
+        const d = {
+          g, neck, body: trunk, rest: false, t: Math.random() * 10, graze: 0, look: 0, shake: 0, idx: reindeer.length,
+          walk: { cx: wx, cz: wz, r, dir, a: Math.random() * Math.PI * 2, v: 0, p: 0, moving: true, timer: 4 + Math.random() * 4, legs, col },
+        };
+        trunk.userData.reindeer = d;
+        head.userData.reindeer = d;
+        pickables.push(trunk, head);
+        reindeer.push(d);
+      }
+    }
   }
 
   // ---------- muñecos de nieve ----------
@@ -652,9 +769,38 @@ export function createNavidad(scene, { kit, tier, colliders, ground, pixelRatio 
 
   // ---------- animación ----------
   const tmp = new THREE.Vector3();
+  function walkStep(d, dt, player) {
+    const w = d.walk;
+    const pd = player ? Math.hypot(player.x - d.g.position.x, player.z - d.g.position.z) : 99;
+    w.timer -= dt;
+    if (w.timer <= 0) {
+      w.moving = !w.moving;
+      w.timer = w.moving ? 8 + Math.random() * 6 : 5 + Math.random() * 4;
+    }
+    const go = w.moving && pd > 2.6 && d.shake <= 0;
+    w.v += ((go ? 0.5 : 0) - w.v) * (1 - Math.exp(-dt * 1.6));
+    if (w.v < 0.002) w.v = 0;
+    w.a += (w.v * dt / w.r) * w.dir;
+    const x = w.cx + Math.sin(w.a) * w.r;
+    const z = w.cz + Math.cos(w.a) * w.r;
+    d.g.position.set(x, Math.abs(Math.sin(w.p * Math.PI * 2)) * 0.025 * Math.min(1, w.v / 0.5), z);
+    d.g.rotation.y = Math.atan2(Math.cos(w.a) * w.dir, -Math.sin(w.a) * w.dir);
+    w.col.x = x;
+    w.col.z = z;
+    // Un ciclo de marcha cada 0,95 m; cuanto más rápido, más abren las patas.
+    w.p += (w.v * dt) / 0.95;
+    const amp = 0.42 * Math.min(1, w.v / 0.5);
+    for (const l of w.legs) {
+      const s = Math.sin((w.p + l.off) * Math.PI * 2);
+      l.hip.rotation.x = s * amp * (l.front ? 0.9 : 1);
+    }
+    // (El lomo sube y baja dos veces por ciclo, arriba.) Parado, pasta como los demás.
+    d.graze = w.moving ? 0 : 1;
+  }
   function updateReindeer(dt, t, player) {
     for (const d of reindeer) {
       d.t += dt;
+      if (d.walk) walkStep(d, dt, player);
       // Respira.
       d.body.scale.set(1, 1 + Math.sin(d.t * 1.7) * 0.008, 1);
       // ¿Hay alguien cerca? Levanta la cabeza y te mira.
@@ -701,7 +847,7 @@ export function createNavidad(scene, { kit, tier, colliders, ground, pixelRatio 
       if (snow) {
         snow.uCam.value.copy(camPos);
         // En los pasillos y el ascensor (bajo techo) la nieve se apaga despacio; arriba, en el cielo, cae menos.
-        const target = indoor ? 0 : up ? 0.35 : 1;
+        const target = indoor ? 0 : up ? 0.7 : 1;
         indoorK += (target - indoorK) * (1 - Math.exp(-dt * 2));
         snow.uAmt.value = indoorK;
         snow.pts.visible = indoorK > 0.02;
