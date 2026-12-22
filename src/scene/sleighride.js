@@ -5,6 +5,7 @@
 // donde estaba. Usa las piezas horneadas de Navidad con los mismos materiales que el resto (no compila nada nuevo
 // al despegar: los aros y la estela quedan "visibles" muy abajo del mundo mientras no se usan).
 import * as THREE from 'three';
+import { createDeer } from './deer.js';
 import { createCrash } from './crash.js';
 import { uTime, groundY, HALL_CENTER, PLAZA, MEADOW, CREEK_Z } from './world.js';
 import { jingle, starChime, setFlightWind } from '../audio.js';
@@ -95,29 +96,13 @@ export function createSleighRide({ root, scene, kit, tier, glowTex, mats, pivot,
   const reins = [];
   for (let p = 0; p < pairs; p++) {
     for (const side of [-1, 1]) {
-      const r = new THREE.Group();
+      const d = createDeer({ kit, mat: mats.body, hips, pivot });
+      const r = d.g;
       r.position.set(side * 0.55, 0, 3.0 + p * 2.05);
-      const trunk = new THREE.Mesh(kit.reindeer_trunk, mats.body);
-      r.add(trunk);
-      const legs = [['b', -1, 0], ['f', -1, 0.12], ['b', 1, 0.06], ['f', 1, 0.18]].map(([k, s, off]) => {
-        const hip = new THREE.Group();
-        const h = hips[k];
-        hip.position.set(s * h[0], h[1], h[2]);
-        hip.add(new THREE.Mesh(k === 'f' ? kit.reindeer_leg_f : kit.reindeer_leg_b, mats.body));
-        r.add(hip);
-        return { hip, off, front: k === 'f' };
-      });
-      const neck = new THREE.Group();
-      neck.position.copy(pivot);
-      const head = new THREE.Mesh(kit.reindeer_head, mats.head);
-      head.position.copy(pivot).negate();
-      neck.add(head);
-      r.add(neck);
       rig.add(r);
-      trunk.userData.kind = 'sleigh';
-      head.userData.kind = 'sleigh';
-      pickables.push(trunk, head);
-      team.push({ r, legs, neck, ph: Math.random() * 6, look: Math.random() * 10 });
+      d.hit.userData.kind = 'sleigh';
+      pickables.push(d.hit);
+      team.push({ r, d, ph: Math.random() * 6, look: 0, yaw: 0, nod: 0 });
       reins.push(side * 0.3 * S, 0.72 * S, 1.05 * S, r.position.x, 1.22, r.position.z + 0.42);
     }
   }
@@ -377,25 +362,11 @@ export function createSleighRide({ root, scene, kit, tier, glowTex, mats, pivot,
   }
 
   function animateTeam(dt, t, run) {
-    f.gallop += dt * (2 + run * 6.5);
     for (const d of team) {
-      if (run > 0.05) {
-        const w = f.gallop + d.ph;
-        d.r.position.y = Math.max(0, Math.sin(w)) * 0.08 * run;
-        d.r.rotation.x = Math.sin(w) * 0.06 * run;
-        for (const l of d.legs) l.hip.rotation.x = ((l.front ? -0.55 : 0.6) + Math.sin(w + l.off * 6.28) * 0.45) * run;
-        d.neck.rotation.x = (-0.25 + Math.sin(w + 1) * 0.06) * run;
-        d.neck.rotation.y = 0;
-      } else {
-        // Estacionados: respiran, miran a un lado y a otro, a veces bajan la cabeza.
-        d.r.position.y = 0;
-        d.r.rotation.x = 0;
-        for (const l of d.legs) l.hip.rotation.x *= Math.max(0, 1 - dt * 4);
-        d.look -= dt;
-        if (d.look < 0) d.look = 3 + Math.random() * 6;
-        d.neck.rotation.y = Math.sin(t * 0.3 + d.ph) * 0.35;
-        d.neck.rotation.x = Math.sin(t * 0.21 + d.ph * 2) > 0.7 ? 0.5 : Math.sin(t * 1.1 + d.ph) * 0.03;
-      }
+      // Estacionados miran a un lado y a otro, y a veces bajan la cabeza; volando galopan con la vista al frente.
+      d.look -= dt;
+      if (d.look < 0) { d.look = 2.5 + Math.random() * 5; d.yaw = (Math.random() - 0.5) * 1.3; d.nod = Math.random() < 0.3 ? 0.55 : (Math.random() - 0.5) * 0.2; }
+      d.d.update(dt, { fly: run, turn: run > 0.05 ? f.yawVel : 0, look: d.yaw * (1 - run), nod: d.nod * (1 - run) - f.pitch * 0.5 * run });
     }
   }
 

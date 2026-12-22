@@ -6,6 +6,7 @@
 // Todo está quieto en el mundo (nada va con la cámara salvo las nubes, que se repiten cada CLOUD_TILE). Casi todo es
 // un solo dibujo por cosa y se mueve en el shader. La bruma es la misma cuenta para todos (`wHaze`).
 import * as THREE from 'three';
+import { bendingLeg, gaitMix, legPose } from './deer.js';
 import { uTime, inWater, rand } from './world.js';
 import { terrainHeight } from './mountains.js';
 import { giantTree, leafMaterial, barkMaterial } from './flora.js';
@@ -1092,17 +1093,25 @@ function createHerd(root, kit, mats, hips, pivot, tier) {
   const im = (g, m, n) => { const o = new THREE.InstancedMesh(g, m, n); o.frustumCulled = false; o.userData.noSnow = true; o.name = 'manada'; root.add(o); return o; };
   const trunk = im(kit.reindeer_trunk, mats.body, N);
   const head = im(kit.reindeer_head, mats.head, N);
-  const lf = im(kit.reindeer_leg_f, mats.body, N * 2);
-  const lb = im(kit.reindeer_leg_b, mats.body, N * 2);
+  const leg = (k) => {
+    const g = kit[`reindeer_leg_${k}`].clone();
+    g.setAttribute('aBend', new THREE.InstancedBufferAttribute(new Float32Array(N * 4), 2).setUsage(THREE.DynamicDrawUsage));
+    return im(g, bendingLeg(mats.body, k), N * 2);
+  };
+  const lf = leg('f');
+  const lb = leg('b');
   const all = [trunk, head, lf, lb];
   const r = rand(97);
   const deer = Array.from({ length: N }, (_, i) => ({
-    ox: (r() - 0.5) * 24, oz: -i * 2.1 + (r() - 0.5) * 5, ph: r() * 6.3, s: 0.92 + r() * 0.3, y: 0, w: r() * 10,
+    ox: (r() - 0.5) * 24, oz: -i * 2.1 + (r() - 0.5) * 5, ph: r(), s: 0.92 + r() * 0.3, y: 0, w: r() * 10,
   }));
   const c = { x: 0, z: 0, yaw: 0, v: 0, on: false, p: 0 };
   const O = new THREE.Object3D();
   const H = new THREE.Object3D();
   const M = new THREE.Matrix4();
+  const P0 = new THREE.Matrix4().makeTranslation(-pivot.x, -pivot.y, -pivot.z);
+  const mix = {};
+  const leg3 = [0, 0, 0];
   const free = (x, z) => terrainHeight(x, z) < 0 && !lakeNear(x, z, 6) && Math.hypot(x, z) > 135;
   for (const m of all) m.visible = false;
   return {
@@ -1141,10 +1150,12 @@ function createHerd(root, kit, mats, hips, pivot, tier) {
       c.x += Math.sin(c.yaw) * c.v * dt;
       c.z += Math.cos(c.yaw) * c.v * dt;
       const run = Math.min(1, c.v / 9);
-      c.p += dt * (1.6 + c.v * 0.72) * Math.min(1, c.v);
+      gaitMix(c.v, mix);
+      const G = mix.gallop;
+      c.p = (c.p + (dt * c.v) / mix.cycle) % 1;
       const cs = Math.cos(c.yaw);
       const sn = Math.sin(c.yaw);
-      const amp = 0.16 + run * 0.6;
+      const amp = Math.min(1, c.v / 0.45);
       deer.forEach((q, i) => {
         const ox = q.ox + Math.sin(t * 0.21 + q.w) * 3;
         const oz = q.oz + 16 + Math.sin(t * 0.17 + q.w * 2) * 4;
@@ -1152,25 +1163,30 @@ function createHerd(root, kit, mats, hips, pivot, tier) {
         const z = c.z - ox * sn + oz * cs;
         const g = Math.max(0, terrainHeight(x, z));
         q.y += (g - q.y) * Math.min(1, dt * 5);
-        const w = c.p + q.ph;
-        O.position.set(x, q.y + Math.max(0, Math.sin(w)) * 0.2 * run, z);
-        O.rotation.set(Math.sin(w) * 0.09 * run, c.yaw + Math.sin(t * 0.3 + q.w) * 0.12, 0, 'YXZ');
+        const p = c.p + q.ph;
+        const w = p * Math.PI * 2;
+        O.position.set(x, q.y + (Math.max(0, Math.sin(w)) * 0.16 * G + Math.abs(Math.cos(w)) * 0.03 * mix.trot) * q.s, z);
+        O.rotation.set(Math.cos(w) * 0.09 * G, c.yaw + Math.sin(t * 0.3 + q.w) * 0.12, 0, 'YXZ');
         O.scale.setScalar(q.s);
         O.updateMatrix();
         trunk.setMatrixAt(i, O.matrix);
         H.position.copy(pivot);
-        H.rotation.set(run > 0.3 ? -0.2 + Math.sin(w + 1) * 0.08 : Math.sin(t * 0.21 + q.w) > 0.3 ? 0.75 : 0.05, 0, 0);
+        H.rotation.set(run > 0.3 ? -0.2 + Math.sin(w - 0.5) * 0.12 : (Math.sin(t * 0.21 + q.w) > 0.3 && c.v < 1.4 ? 1.1 : 0.05) + Math.sin(w * 2) * 0.05 * amp, 0, 0);
         H.updateMatrix();
-        M.copy(H.matrix).multiply(new THREE.Matrix4().makeTranslation(-pivot.x, -pivot.y, -pivot.z)).premultiply(O.matrix);
+        M.copy(H.matrix).multiply(P0).premultiply(O.matrix);
         head.setMatrixAt(i, M);
-        for (const [mesh, k, off] of [[lf, 'f', 0.12], [lb, 'b', 0]]) {
+        for (const [mesh, k, at] of [[lf, 'f', 0], [lb, 'b', 2]]) {
+          const bend = mesh.geometry.attributes.aBend;
           for (let e = 0; e < 2; e++) {
             const h = hips[k];
+            legPose(leg3, at + e, p, mix, amp);
             H.position.set((e ? 1 : -1) * h[0], h[1], h[2]);
-            H.rotation.set(Math.sin(w + off * 6.28 + e * (run > 0.4 ? 0.5 : Math.PI)) * amp + (k === 'f' ? -0.16 : 0.16) * run, 0, 0);
+            H.rotation.set(leg3[0], 0, 0);
             H.updateMatrix();
             mesh.setMatrixAt(i * 2 + e, M.multiplyMatrices(O.matrix, H.matrix));
+            bend.setXY(i * 2 + e, leg3[1], leg3[2]);
           }
+          bend.needsUpdate = true;
         }
       });
       for (const m of all) m.instanceMatrix.needsUpdate = true;

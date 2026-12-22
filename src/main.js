@@ -857,7 +857,7 @@ async function buildScene() {
     me.leashing = !!(walking && spirits.companion && spirits.companion.state === 'follow');
     const skating = controls.skating;
     if (me.mug && !me.sitting && !me.cup) me.holdMug(null);
-    me.update(dt, { speed: skating ? P.speed * 0.42 : P.speed, turn: P.turn, gliding: controls.gliding || (sleighing && sleighRide?.wings) || (skating && (P.speed > 2.4 || controls.spinning)) });
+    me.update(dt, { speed: P.speed, turn: P.turn, skating: !!skating, gliding: controls.gliding || (sleighing && sleighRide?.wings) || (skating && controls.spinning) });
     if (skating && xmas?.lake) skateTick(dt, P);
     else skateMarkD = 0;
     // Planeando: una estela de viento detrás tuyo.

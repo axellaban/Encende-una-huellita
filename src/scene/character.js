@@ -3,6 +3,7 @@
 // Muertos (cempasúchil, papel picado y calaveritas bordadas, corona de flores). Camina, mira, saluda, abraza y tira la
 // pelota. Todo hecho en código. Casi todo es una sola clase de material (`wool`) con el color en los vértices.
 import * as THREE from 'three';
+import { Spring } from './spring.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { glowTexture, lanternTexture } from './textures.js';
 
@@ -315,6 +316,7 @@ function hairGeo(style, tone, covered) {
     parts.push(tint(g, strand, { fuzz: 2 }), flower(0.046, 0, 0.07, -0.31, '#f2820f', V(0, 0.7, -0.7)));
   }
   const g = mergeGeometries(parts);
+  g.userData.tail = parts[0].attributes.position.count; // de acá en adelante, lo que cuelga (createCharacter le pone resortes)
   hairs.set(key, g);
   return g;
 }
@@ -417,17 +419,21 @@ function torsoGeo(wide) {
 // Lana gorda enrollada: anillo de tubo con sus puntos.
 const ring = (r, tubeR, y, z, sx = 1, sz = 1, tilt = 0) => new THREE.TorusGeometry(r, tubeR, SEG(9), SEG(36)).rotateX(Math.PI / 2 + tilt).scale(sx, 1, sz).translate(0, y, z);
 
-export function createCharacter({ hue = 30, hat = null, light = false, glow = 2.2, lite = false } = {}) {
+const THIGH = 0.2; // de la cadera a la rodilla
+const SHIN = 0.18; // de la rodilla al tobillo (la bota suma 0,08)
+const ELBOW = 0.15;
+const cl = (x, m) => Math.max(-m, Math.min(m, x));
+const bell = (p) => Math.sin(Math.PI * clamp01(p));
+export function createCharacter({ hue = 30, hat: wearHat = null, light = false, glow = 2.2, lite = false } = {}) {
   detail = lite ? 0.62 : 1;
   const G = sharedGeo();
   const W = wool();
-  const own = []; // geometrías con los colores de este personaje
   const rawHue = Math.max(0, Math.round(hue));
   const baseHue = ((rawHue % 360) + 360) % 360;
   const outfit = rawHue >= 360 ? Math.floor(rawHue / 360) % 4 : (Math.round(baseHue / 7) % 3 === 0 ? 1 : 0);
   // El peinado viaja escondido en el color (baseHue % 8: el bit 0 es el sombrero, los bits 1-2 el
   // peinado), así los demás te ven igual sin tocar el servidor.
-  const useHat = hat ?? Math.round(baseHue) % 2 === 1;
+  const useHat = wearHat ?? Math.round(baseHue) % 2 === 1;
   const hairStyle = Math.floor((Math.round(baseHue) % 8) / 2);
   const cream = col('#fbeed8');
   const base = hsl(baseHue, 0.56, 0.36);
@@ -439,61 +445,68 @@ export function createCharacter({ hue = 30, hat = null, light = false, glow = 2.
   if (far(wi) < 45) wi = (wi + 1) % WOOLS.length;
   if (far(wi) < 45) wi = (wi + 1) % WOOLS.length;
   const [w1, w2] = WOOLS[wi].map(col);
-  const mesh = (g, parent, mat = W, mine = true) => { if (mine) own.push(g); const m = new THREE.Mesh(g, mat); parent.add(m); return m; };
+  const mesh = (g, parent, mat) => { const m = new THREE.Mesh(g, mat); parent.add(m); return m; };
+  // Todo lo de lana, el pelo, los ojos y la boca van en UNA malla con huesos: las rodillas y los codos se doblan sin cortes y
+  // el gorro, la bufanda y las trenzas se hamacan. `put(pieza, hueso)`; `weigh(x, y, z, i)` reparte entre dos huesos: [a, b, k].
+  const bones = [];
+  const skin = [];
+  const bone = (parent, x = 0, y = 0, z = 0) => { const b = new THREE.Bone(); b.position.set(x, y, z); parent.add(b); bones.push(b); return b; };
+  const put = (geo, b, weigh = null) => { skin.push([geo, b, weigh]); return b; };
   const g = new THREE.Group();
   const body = new THREE.Group(); // todo lo que se mueve con el paso
   g.add(body);
 
-  const hips = new THREE.Group();
-  hips.position.y = 0.46;
-  body.add(hips);
+  const hips = bone(body, 0, 0.46, 0);
   // Piernas: pantalón de lana y botas con corderito.
   const pants = hsl(baseHue + 200, 0.24, 0.2);
   const boot = col(['#6b3f26', '#4b2c22', '#7d4a2a'][baseHue % 3]);
   const sole = col('#2c1b16');
   const legs = [-1, 1].map((sd) => {
-    const leg = new THREE.Group();
-    leg.position.set(sd * 0.092, 0, 0);
-    mesh(mergeGeometries([
-      tint(turned([[0.074, -0.3], [0.079, -0.24], [0.083, -0.12], [0.092, 0.02], [0.06, 0.07]], SEG(14), 8), pants, { knit: [22, 26] }),
+    const leg = bone(hips, sd * 0.092, 0, 0);
+    const shin = bone(leg, 0, -THIGH, 0);
+    const foot = bone(shin, 0, -SHIN, 0);
+    put(mergeGeometries([
+      tint(turned([[0.074, -0.3], [0.079, -0.24], [0.083, -0.12], [0.092, 0.02], [0.06, 0.07]], SEG(14), 14), pants, { knit: [22, 26] }),
       tint(turned([[0.076, -0.42], [0.08, -0.36], [0.081, -0.3], [0.084, -0.255]], SEG(16), 5), boot),
       tint(new THREE.TorusGeometry(0.079, 0.026, 8, SEG(18)).rotateX(Math.PI / 2).translate(0, -0.255, 0), cream, { fuzz: 2 }),
       tint(ball(0.082, 0.062, 0.128, 0, -0.392, 0.045, 16), (c, x, y, z) => c.copy(boot).multiplyScalar(z > 0.115 ? 1.22 : 1)),
       tint(turned([[0.0005, -0.46], [0.06, -0.4605], [0.082, -0.457], [0.088, -0.44], [0.084, -0.42]], SEG(18), 5).scale(1, 1, 1.5).translate(0, 0, 0.043), sole),
-    ]), leg);
-    hips.add(leg);
-    return leg;
+    ]), leg, (x, y) => (y > -0.3 ? [leg, shin, sm(-0.13, -0.25, y)] : [shin, foot, sm(-0.33, -0.385, y)]));
+    return { up: leg, lo: shin, foot };
   });
 
-  const torso = new THREE.Group();
-  hips.add(torso);
+  const torso = bone(hips);
   const wide = outfit === 0 || outfit === 2;
   const clothes = rimmed(M({ map: clothTexture(baseHue, outfit), side: THREE.DoubleSide }), 'c');
-  const tor = mesh(torsoGeo(wide), torso, clothes, false);
+  // El sarape o el buzo cuelga del cuello y se hamaca (los flecos van con él).
+  const skirt = bone(torso, 0, 0.45, 0);
+  const skirtK = wide ? 1 : 0.35;
+  const shoulderY = wide ? 0.375 : 0.385;
+  const tor = mesh(torsoGeo(wide), skirt, clothes);
+  tor.position.y = -0.45;
 
   // Brazos: manga tejida, puño y mitón (o manito) con pulgar.
   const sleeve = outfit === 3 ? cream : base;
   const skinCol = col('#f4dcc0');
   const mitt = xmasHats ? w1 : skinCol;
   const arms = [-1, 1].map((sd) => {
-    const arm = new THREE.Group();
-    arm.position.set(sd * (wide ? 0.205 : 0.212), wide ? 0.375 : 0.385, 0);
-    arm.rotation.z = sd * 0.12;
+    const arm = bone(torso, sd * (wide ? 0.205 : 0.212), wide ? 0.375 : 0.385, 0);
+    const fore = bone(arm, 0, -ELBOW, 0);
     const knitM = xmasHats ? { knit: [16, 12] } : {};
-    mesh(mergeGeometries([
+    put(mergeGeometries([
       tint(turned([[0.058, -0.285], [0.068, -0.262], [0.072, -0.2], [0.073, -0.1], [0.076, -0.01], [0.058, 0.05], [0.01, 0.07]], SEG(16), 34), (c, x, y) => { c.copy(y < -0.2 && y > -0.235 ? (outfit === 3 ? base : cream) : y < -0.165 && y > -0.19 ? col('#f3a02c') : sleeve); }, { knit: [20, 30] }),
       tint(new THREE.TorusGeometry(0.052, 0.019, 8, SEG(18)).rotateX(Math.PI / 2).scale(1, 1.25, 1).translate(0, -0.288, 0), xmasHats ? w2 : (outfit === 3 ? base : cream), xmasHats ? { fuzz: 2 } : { knit: [40, 2] }),
       tint(ball(0.05, 0.066, 0.045, 0, -0.352, 0.004, 14), mitt, knitM),
       tint(ball(0.02, 0.036, 0.02, 0, 0, 0, 10).rotateZ(sd * -0.75).translate(-sd * 0.046, -0.334, 0.018), mitt, knitM),
       ...(xmasHats ? [tint(ball(0.018, 0.018, 0.006, 0, -0.35, -0.043, 8), w2)] : []),
-    ]), arm);
-    torso.add(arm);
-    return arm;
+    ]), arm, (x, y) => [arm, fore, sm(-0.09, -0.2, y)]);
+    return { up: arm, lo: fore };
   });
 
   // Cuello: lo que abriga y lo que adorna.
   const neckParts = [];
-  const flap = new THREE.Group(); // la punta de la bufanda se hamaca al caminar
+  let flap = null; // la punta de la bufanda se hamaca al caminar
+  let flapTip = null;
   if (outfit !== 3 && outfit !== 1) {
     // Flecos de lana en el borde.
     const n = 56;
@@ -526,30 +539,46 @@ export function createCharacter({ hue = 30, hat = null, light = false, glow = 2.
     const L = 0.25;
     tail.push(tint(new THREE.BoxGeometry(0.088, L, 0.024, 6, 12, 1).translate(0, -L / 2, 0), (c, x, y) => c.copy(Math.floor((-y / L) * 9) % 4 === 2 ? w2 : w1), { knit: [9, 24] }));
     for (let i = 0; i < 7; i++) tail.push(tint(new THREE.CylinderGeometry(0.0058, 0.0045, 0.05, 5, 1, true).translate(-0.036 + i * 0.012, -L - 0.022, 0), w2, { fuzz: 2 }));
-    flap.position.set(0.085, 0.43, wide ? 0.172 : 0.165);
+    flap = bone(torso, 0.085, 0.43, wide ? 0.172 : 0.165);
     flap.rotation.set(-0.22, 0.32, 0.08, 'YXZ');
-    mesh(mergeGeometries(tail), flap);
-    torso.add(flap);
+    flapTip = bone(flap, 0, -0.12, 0);
+    put(mergeGeometries(tail), flap, (x, y) => [flap, flapTip, sm(-0.06, -0.19, y)]);
     neckParts.push(flower(0.04, 0.088, 0.455, 0.178, '#f2820f', V(0.4, 0.3, 1)));
   } else if (outfit !== 1) {
     // Collar de cempasúchil.
     for (let i = 0; i < 15; i++) { const a = (i / 15) * TAU; const f = Math.max(0, Math.cos(a)); neckParts.push(flower(0.034, Math.sin(a) * 0.158, 0.425 - f * 0.05, Math.cos(a) * 0.15 + f * 0.03, i % 3 ? '#f2820f' : '#f7b02a', V(Math.sin(a), 0.5, Math.cos(a)))); }
   }
-  mesh(mergeGeometries(neckParts), torso);
+  put(mergeGeometries(neckParts), torso, (x, y) => (y < 0.08 ? [skirt, torso, 0] : null));
 
-  const head = new THREE.Group();
-  head.position.y = 0.715;
-  torso.add(head);
-  const face = mesh(G.head, head, rimmed(M({ map: faceTexture(baseHue) }), 'c'), false);
+  const head = bone(torso, 0, 0.715, 0);
+  const face = mesh(G.head, head, rimmed(M({ map: faceTexture(baseHue) }), 'c'));
   const covered = xmasHats || useHat;
-  mesh(hairGeo(hairStyle, Math.round(baseHue) % 4, covered), head, W, false);
+  const hair = hairGeo(hairStyle, Math.round(baseHue) % 4, covered);
+  // Trenzas y cola de caballo: dos huesos con resorte.
+  let lock = null;
+  let lockTip = null;
+  if (hairStyle === 1 || hairStyle === 3) {
+    const pony = hairStyle === 3;
+    lock = bone(head, 0, pony ? 0.05 : -0.08, pony ? -0.29 : 0);
+    lockTip = bone(lock, 0, pony ? -0.17 : -0.2, pony ? -0.1 : 0.1);
+    const from = hair.userData.tail;
+    put(hair.clone(), head, (x, y, z, i) => (i < from ? null : pony ? [lock, lockTip, sm(0, -0.24, y)] : [lock, lockTip, sm(-0.2, -0.36, y)]));
+  } else put(hair.clone(), head);
 
   // Lo que lleva en la cabeza.
   const top = [];
+  const hat = []; // la punta del gorro: tres huesos encadenados
+  let hatW = null;
   if (xmasHats) {
     // Gorro de lana largo que se dobla y cae de costado; vuelta de corderito bordada y una flor de cempasúchil.
     const bend = (t) => V(0.23 * t * t * 1.05, 0.135 + 0.275 * t - 0.2 * t * t * t, -0.045 - 0.1 * t * t);
-    top.push(tint(grid(SEG(36), SEG(36), (u, v) => {
+    let from = head;
+    const last = V(0, 0, 0);
+    for (const t of [0.34, 0.6, 0.82]) { const p = bend(t); from = bone(from, p.x - last.x, p.y - last.y, p.z - last.z); last.copy(p); hat.push(from); }
+    const rows = SEG(36);
+    const along = (t) => (t < 0.47 ? [head, hat[0], sm(0.2, 0.47, t)] : t < 0.71 ? [hat[0], hat[1], sm(0.47, 0.71, t)] : [hat[1], hat[2], sm(0.71, 0.92, t)]);
+    hatW = (x, y, z, i) => { const n = (rows + 1) * (rows + 1); return i < n ? along(1 - Math.floor(i / (rows + 1)) / rows) : null; };
+    top.push(tint(grid(rows, rows, (u, v) => {
       const t = 1 - v;
       const a = (u - 0.5) * TAU;
       const c = bend(t);
@@ -567,7 +596,7 @@ export function createCharacter({ hue = 30, hat = null, light = false, glow = 2.
     const pom = new THREE.IcosahedronGeometry(0.072, 3);
     pom.setIndex([...Array(pom.attributes.position.count).keys()]);
     { const p = pom.attributes.position; for (let i = 0; i < p.count; i++) { const k = 1 + 0.12 * Math.sin(p.getX(i) * 190) * Math.sin(p.getY(i) * 170 + 1) * Math.sin(p.getZ(i) * 180 + 2); p.setXYZ(i, p.getX(i) * k + e.x + 0.02, p.getY(i) * k + e.y - 0.035, p.getZ(i) * k + e.z); } }
-    top.push(tint(pom, cream, { fuzz: 2 }));
+    put(tint(pom, cream, { fuzz: 2 }).translate(-last.x, -last.y, -last.z), hat[2]);
     const f = V(Math.sin(0.86) * 0.325, 0.16, Math.cos(0.86) * 0.31 - 0.022);
     top.push(flower(0.056, f.x, f.y, f.z, '#f2820f', V(0.75, 0.25, 0.7)));
     for (const s of [-1, 1]) top.push(tint(ball(0.036, 0.007, 0.017, 0, 0, 0, 8).rotateX(0.9).rotateZ(s * 0.4 + 0.3).rotateY(0.86).translate(f.x + s * 0.045 * 0.65, f.y - 0.04 + s * 0.006, f.z - s * 0.04 * 0.75 + 0.012), col('#2f7a48')));
@@ -588,7 +617,7 @@ export function createCharacter({ hue = 30, hat = null, light = false, glow = 2.
       top.push(tint(ball(0.034, 0.007, 0.015, 0, 0, 0, 7).rotateZ(0.5).rotateY(a + 0.2).translate(Math.sin(a + 0.24) * 0.275, 0.135, Math.cos(a + 0.24) * 0.268 - 0.03), col('#3a7d4a')));
     }
   }
-  mesh(mergeGeometries(top), head);
+  put(mergeGeometries(top), head, hatW);
 
   // Ojos húmedos con párpados del color del maquillaje.
   const lidCol = hsl(Math.round(baseHue / 30) * 30 + 140, 0.52, 0.25);
@@ -606,25 +635,46 @@ export function createCharacter({ hue = 30, hat = null, light = false, glow = 2.
     tint(ball(0.0048, 0.0048, 0.003, 0.0125, -0.0125, er * 0.9, 7), col('#ffffff'), { glow: 0.2 }),
   ]);
   const lidGeo = tint(new THREE.SphereGeometry(er * 1.07, SEG(20), 8, 0, TAU, 0, Math.PI * 0.56), lidCol);
-  own.push(eyeGeo, lidGeo);
-  const inkMat = new THREE.MeshBasicMaterial({ color: '#2a141c' });
+  const ink = col('#2a141c');
   const eyes = [-1, 1].map((sd) => {
     const at = faceAt(sd * EYE.x, EYE.y, -er * 0.52);
     const sock = new THREE.Group();
     sock.position.copy(at);
     sock.rotation.y = sd * 0.26;
     sock.scale.set(1, 1.08, 0.82);
-    const eye = mesh(eyeGeo, sock, W, false);
-    const lid = mesh(lidGeo, sock, W, false);
-    const arc = new THREE.Mesh(G.arc, inkMat);
-    arc.position.set(0, -0.006, er * 0.93);
-    arc.visible = false;
-    sock.add(arc);
     head.add(sock);
+    const eye = put(eyeGeo.clone(), bone(sock));
+    const lid = put(lidGeo.clone(), bone(sock));
+    const arc = put(tint(G.arc.clone(), ink), bone(sock, 0, -0.006, er * 0.93));
     return { eye, lid, arc };
   });
-  const mouth = mesh(G.mouth, head, W, false);
-  mouth.position.copy(G.mouthAt);
+  const mouth = put(G.mouth.clone(), bone(head, G.mouthAt.x, G.mouthAt.y, G.mouthAt.z));
+  // Se unen todas las piezas y cada vértice queda atado a su hueso (o repartido entre dos).
+  g.updateMatrixWorld(true);
+  const parts = skin.map(([geo, b, weigh]) => {
+    const n = geo.attributes.position.count;
+    const p = geo.attributes.position;
+    const si = new Uint8Array(n * 4);
+    const sw = new Float32Array(n * 4);
+    const self = bones.indexOf(b);
+    for (let i = 0; i < n; i++) {
+      const w = weigh ? weigh(p.getX(i), p.getY(i), p.getZ(i), i) : null;
+      si[i * 4] = w ? bones.indexOf(w[0]) : self;
+      si[i * 4 + 1] = w ? bones.indexOf(w[1]) : 0;
+      sw[i * 4] = w ? 1 - w[2] : 1;
+      sw[i * 4 + 1] = w ? w[2] : 0;
+    }
+    geo.setAttribute('skinIndex', new THREE.BufferAttribute(si, 4));
+    geo.setAttribute('skinWeight', new THREE.BufferAttribute(sw, 4));
+    return geo.applyMatrix4(b.matrixWorld);
+  });
+  const bodyGeo = mergeGeometries(parts);
+  for (const q of parts) q.dispose();
+  const knit = new THREE.SkinnedMesh(bodyGeo, W);
+  const skeleton = new THREE.Skeleton(bones);
+  g.add(knit);
+  knit.bind(skeleton, new THREE.Matrix4());
+  knit.boundingSphere = new THREE.Sphere(V(0, 0.75, 0), 1.35); // fija: con los brazos arriba o planeando también entra
   let happy = 0;
   let gk = 0; // cuánto está planeando (0..1, suave)
   let sk = 0; // cuánto está sentado descansando (0..1, suave)
@@ -634,14 +684,14 @@ export function createCharacter({ hue = 30, hat = null, light = false, glow = 2.
   let chill = 0;
   // Farolito en la mano izquierda: ilumina un poquito y hace que se te vea de noche.
   const lantern = new THREE.Group();
-  lantern.position.set(0, -0.38, 0.06);
+  lantern.position.set(0, -0.38 + ELBOW, 0.06);
   const lb = new THREE.Mesh(G.lantern, new THREE.MeshBasicMaterial({ map: lanternTexture(), color: new THREE.Color(1.55, 1.12, 0.68) }));
   lb.position.y = -0.1;
   const halo = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTexture(), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0.38, color: new THREE.Color(1, 0.75, 0.45) }));
   halo.scale.setScalar(0.7);
   halo.position.y = -0.1;
   lantern.add(lb, halo);
-  arms[1].add(lantern);
+  arms[1].lo.add(lantern);
   let lanternLight = null;
   if (light) {
     const l = new THREE.PointLight('#ffb36b', glow, 6, 1.8);
@@ -650,8 +700,6 @@ export function createCharacter({ hue = 30, hat = null, light = false, glow = 2.
     lanternLight = l;
   }
   let blinkT = 1 + Math.random() * 3;
-  let skyT = 8 + Math.random() * 10;
-  let sky = 0;
 
   // Sombra de contacto suave.
   const shadow = new THREE.Mesh(G.shadow, new THREE.MeshBasicMaterial({ map: glowTexture(), color: '#000', transparent: true, opacity: 0.6, depthWrite: false }));
@@ -661,19 +709,39 @@ export function createCharacter({ hue = 30, hat = null, light = false, glow = 2.
   g.traverse((o) => { if (o.isMesh) o.castShadow = true; });
   g.add(shadow);
 
-  let phase = 0;
+  let phase = Math.random() * TAU;
   let t = Math.random() * 10;
+  // Lo que da peso: resortes para el cuerpo y para cada cosa que cuelga.
+  const S = {
+    lean: new Spring(70, 10), bank: new Spring(60, 10), drop: new Spring(260, 19), shift: new Spring(16, 6.5), yaw: new Spring(38, 9.5), nod: new Spring(42, 10),
+    lanX: new Spring(46, 2.6), lanZ: new Spring(46, 2.6), flapX: new Spring(52, 5), flapZ: new Spring(48, 4.6), flapT: new Spring(40, 3.8),
+    hatX: new Spring(75, 6.5), hatZ: new Spring(75, 6.5), tipX: new Spring(46, 4.2), tipZ: new Spring(46, 4.2), lockX: new Spring(48, 5), lockZ: new Spring(48, 5), lockT: new Spring(36, 4),
+    skirtX: new Spring(80, 9), skirtZ: new Spring(80, 9),
+  };
+  const was = V(NaN, 0, 0); // dónde estaba el cuadro anterior: de ahí sale la aceleración de verdad (caminando, en el trineo, volando)
+  const vel = V(0, 0, 0);
+  const acc = V(0, 0, 0);
+  const qi = new THREE.Quaternion();
+  const tv = V(0, 0, 0);
+  let bobY = 0;
+  let bobV = 0;
+  let sideT = 2;
+  let side = 1;
+  let fid = null; // un gesto chiquito de cuando está quieto
+  let fidT = 5 + Math.random() * 7;
+  let skateK = 0;
   let act = null; // { kind, t, dur }
   let lookYaw = 0;
   let leashing = false;
   let glanceT = 2;
   let glance = 0;
+  let glanceUp = 0;
   return {
     group: g,
     head,
-    handWorld(v = new THREE.Vector3()) { return arms[0].localToWorld(v.set(0, -0.36, 0.02)); },
+    handWorld(v = new THREE.Vector3()) { return arms[0].lo.localToWorld(v.set(0, -0.36 + ELBOW, 0.02)); },
     // La mano que lleva la correa (la del farolito es la otra).
-    leashHand(v = new THREE.Vector3()) { return arms[0].localToWorld(v.set(0, -0.38, 0.03)); },
+    leashHand(v = new THREE.Vector3()) { return arms[0].lo.localToWorld(v.set(0, -0.38 + ELBOW, 0.03)); },
     // Con correa: el brazo un poco hacia adelante.
     set leashing(v) { leashing = v; },
     throw() { act = { kind: 'throw', t: 0, dur: 0.55 }; },
@@ -691,8 +759,8 @@ export function createCharacter({ hue = 30, hat = null, light = false, glow = 2.
       if (mug) { mug.parent?.remove(mug); mug.userData.dispose?.(); }
       mug = obj || null;
       if (mug) {
-        arms[0].add(mug);
-        mug.position.set(0.0, -0.4, 0.075);
+        arms[0].lo.add(mug);
+        mug.position.set(0.0, -0.4 + ELBOW, 0.075);
         mug.rotation.order = 'ZYX';
         sipT = 2.2;
       }
@@ -705,163 +773,331 @@ export function createCharacter({ hue = 30, hat = null, light = false, glow = 2.
     get busy() { return !!act; },
     // Con la cámara muy cerca (adentro del ascensor): el farolito sin halo ni luz, para no encandilar.
     set close(v) { halo.visible = !v; lb.material.color.setRGB(v ? 1.1 : 1.55, v ? 0.8 : 1.12, v ? 0.5 : 0.68); if (lanternLight) lanternLight.intensity = v ? 0 : glow; } /* a cero, no escondida: cambiar cuántas luces hay recompila todos los shaders */,
-    // `speed` en m/s; `turn` en rad/s.
-    update(dt, { speed = 0, turn = 0, gliding = false } = {}) {
+    // `speed` en m/s; `turn` en rad/s; `skating`: patinando.
+    update(dt, { speed = 0, turn = 0, gliding = false, skating = false } = {}) {
+      dt = Math.min(dt, 0.1);
+      const h = Math.min(dt, 0.04); // paso de los resortes: con pocos cuadros por segundo no se desarman
       t += dt;
       if (speed > 0.18 && sitting) sitting = false;
       gk += ((gliding ? 1 : 0) - gk) * Math.min(1, dt * 6);
       sk += (((sitting && !gliding) ? 1 : 0) - sk) * Math.min(1, dt * 7);
-      const k = Math.min(1, speed / 1.2);
-      phase += dt * (speed > 0.05 ? 3.2 + speed * 1.35 : 0);
-      const swing = Math.sin(phase) * (0.38 + 0.36 * Math.min(1, speed / 4)) * k;
-      const idleSway = Math.sin(t * 1.45) * 0.015 * (1 - k);
-      legs[0].rotation.x = swing;
-      legs[1].rotation.x = -swing;
-      arms[0].rotation.x = leashing ? -0.55 - swing * 0.22 : -swing * 0.92 + Math.sin(t * 1.7) * 0.03 * (1 - k);
-      arms[1].rotation.x = swing * 0.58 - 0.28 * (1 - k * 0.45);
-      // El farolito se balancea suave como un péndulo con cada paso y en los giros.
-      lantern.rotation.x = -swing * 0.32 + Math.sin(t * 2.4) * 0.04;
-      lantern.rotation.z = THREE.MathUtils.clamp(turn * 0.08, -0.25, 0.25) + Math.cos(t * 1.9) * 0.03;
-      body.position.y = Math.abs(Math.cos(phase)) * 0.048 * k + Math.sin(t * 2.1) * 0.007 * (1 - k);
-      body.position.x = idleSway;
-      // Un poquito de aplastar y estirar en cada paso, y la respiración cuando está quieto.
-      const squash = k * (Math.abs(Math.cos(phase)) - 0.5) * 0.055;
-      body.scale.set(1 - squash * 0.5, 1 + squash, 1 - squash * 0.5);
-      const breath = 1 + Math.sin(t * 2.2) * 0.014 * (1 - k * 0.5);
-      tor.scale.set(breath, breath, breath);
-      hips.rotation.y = Math.sin(phase) * 0.095 * k + idleSway * 1.5;
-      // Parpadeo.
+      skateK += ((skating ? 1 : 0) - skateK) * Math.min(1, dt * 5);
+
+      // Aceleración vista desde el cuerpo (adelante = z, izquierda = x).
+      if (dt > 1e-4) {
+        tv.copy(g.position).sub(was).divideScalar(dt);
+        if (!(tv.lengthSq() < 4900)) tv.set(0, 0, 0); // primer cuadro o un salto de lugar
+        tv.applyQuaternion(qi.copy(g.quaternion).invert());
+        const f = Math.min(1, dt * 12);
+        const ax = cl((tv.x - vel.x) * 12, 26);
+        const ay = cl((tv.y - vel.y) * 12, 26);
+        const az = cl((tv.z - vel.z) * 12, 26);
+        vel.lerp(tv, f);
+        acc.x += (ax - acc.x) * f;
+        acc.y += (ay - acc.y) * f;
+        acc.z += (az - acc.z) * f;
+        was.copy(g.position);
+      }
+      const wind = Math.tanh(Math.hypot(vel.x, vel.z) / 9); // viento en contra al ir rápido
+
+      // ---- paso: caminar → correr. Un ciclo son dos pasos; el largo del paso crece con la velocidad, así el pie no patina.
+      const k = sm(0.05, 0.9, speed) * (1 - sk);
+      const r = sm(2.1, 3.9, speed);
+      const stride = 0.4 + 0.115 * speed;
+      phase += ((Math.PI * speed) / stride) * dt * (1 - 0.62 * skateK);
+      if (phase > TAU * 100) phase -= TAU * 100;
+      const A = lerp(lerp(0.3, 0.52, clamp01(speed / 2)), 0.82, r) * k;
+      const legP = [[0, 0, 0], [0, 0, 0]];
+      for (let i = 0; i < 2; i++) {
+        const f = phase + i * Math.PI;
+        const sn = Math.sin(f);
+        const cs = Math.cos(f);
+        const lift = Math.max(0, Math.cos(f - 0.86 * Math.PI)); // la pierna que pasa hacia adelante
+        const give = Math.max(0, Math.cos(f - 5.0)); // cede al apoyar
+        const th = sn * A - (0.1 + 0.24 * r) * k * lift - 0.1 * r * k;
+        const kn = (lerp(0.85, 1.7, r) * lift * lift + lerp(0.16, 0.42, r) * give * give + 0.14 * r) * k + 0.03;
+        const on = sm(-0.35, 0.35, cs);
+        const toe = Math.max(0, Math.cos(f - 4.55));
+        legP[i][0] = th;
+        legP[i][1] = kn;
+        legP[i][2] = lerp(0.22 * k, -(th + kn) * 0.82, on) - 0.3 * toe * toe * k;
+      }
+
+      // ---- quieto: pasa el peso de una pierna a la otra y respira.
+      const still = (1 - k) * (1 - sk) * (1 - gk);
+      sideT -= dt;
+      if (sideT < 0) { sideT = 3.5 + Math.random() * 5; side = Math.random() < 0.25 ? 0 : -Math.sign(side || 1); }
+      const lean = S.shift.to(side, h) * still;
+      const breathe = Math.sin(t * 2.0);
+      for (let i = 0; i < 2; i++) {
+        const free = Math.max(0, i ? -lean : lean); // la pierna que descansa afloja la rodilla
+        legP[i][0] -= 0.13 * free;
+        legP[i][1] += 0.27 * free;
+        legP[i][2] -= 0.13 * free;
+      }
+
+      // ---- brazos, tronco y cabeza de base.
+      const sn = Math.sin(phase);
+      const cs = Math.cos(phase);
+      const aw = lerp(0.55, 0.85, r) * k;
+      const arm = [
+        { x: -sn * aw + 0.02 * breathe * still, z: -0.12 - 0.05 * r * k, e: 0.2 + 0.14 * k + 1.05 * r * k + 0.28 * k * Math.max(0, sn), t: 0 },
+        { x: sn * aw * 0.62 - 0.22 - 0.1 * k, z: 0.13 + 0.05 * k, e: 0.34 + 0.3 * k + 0.2 * r * k, t: 0 }, // la del farolito, más quieta
+      ];
+      if (leashing) { arm[0].x = -0.45 - 0.2 * k + sn * -0.12 * k; arm[0].e = 0.42; }
+      const p = { drop: 0, roll: -0.055 * cs * k - 0.05 * lean, hy: -sn * (0.1 + 0.06 * r) * k + 0.03 * lean, sx: -0.018 * cs * k * (1 - 0.5 * r) + 0.02 * lean, tx: 0.035 * k + 0.13 * r, ty: sn * (0.24 + 0.1 * r) * k, tz: 0.05 * cs * k + 0.045 * lean, hx: 0, hyaw: 0, hz: 0 };
+      if (skateK > 0.01) {
+        // Empujes largos: el cuerpo se inclina, un pie se desliza y el otro se estira al costado y atrás.
+        for (let i = 0; i < 2; i++) {
+          const f = phase + i * Math.PI;
+          const push = Math.max(0, Math.sin(f)) * k;
+          legP[i][0] = lerp(legP[i][0], 0.62 * push - 0.32 * k, skateK);
+          legP[i][1] = lerp(legP[i][1], 0.55 * k * (1 - push) + 0.12, skateK);
+          legP[i][2] = lerp(legP[i][2], -(0.62 * push - 0.32 * k) * 0.5 - 0.3 * (1 - push) * k, skateK);
+          arm[i].z = lerp(arm[i].z, (i ? 1 : -1) * (0.5 + 0.15 * Math.sin(phase)), skateK * k);
+          arm[i].x = lerp(arm[i].x, (i ? 1 : -1) * 0.5 * sn, skateK * k);
+        }
+        p.tx = lerp(p.tx, 0.3, skateK * k);
+        p.sx = lerp(p.sx, -0.05 * sn, skateK * k);
+        p.roll = lerp(p.roll, 0.1 * sn, skateK * k);
+      }
+
+      // ---- gestitos sueltos: mirar el cielo, hamacarse en los talones, frotarse las manos, estirarse.
+      fidT -= dt;
+      if (fidT < 0) {
+        fidT = 7 + Math.random() * 9;
+        if (still > 0.9 && !act && !leashing) { const kinds = xmasHats ? ['sky', 'rock', 'rub', 'reach'] : ['sky', 'rock', 'reach', 'sky']; const kind = kinds[Math.floor(Math.random() * kinds.length)]; fid = { kind, t: 0, dur: kind === 'reach' ? 2.4 : 2.8 }; }
+      }
+      if (fid) {
+        fid.t += dt;
+        const q = fid.t / fid.dur;
+        const e = sm(0, 0.22, q) * (1 - sm(0.76, 1, q)) * still * (act || leashing ? 0 : 1);
+        if (fid.kind === 'sky') { p.hx -= 0.36 * e; p.tx -= 0.07 * e; } else if (fid.kind === 'rock') {
+          const w = Math.sin(fid.t * 4.4) * e;
+          p.tx += 0.07 * w;
+          legP[0][2] += 0.2 * w; legP[1][2] += 0.2 * w;
+          arm[0].x = lerp(arm[0].x, 0.5, e); arm[0].z = lerp(arm[0].z, 0.1, e); arm[0].e = lerp(arm[0].e, 0.1, e);
+          p.hz += 0.09 * w;
+        } else if (fid.kind === 'rub') {
+          const w = Math.sin(fid.t * 15) * 0.1;
+          arm[0].x = lerp(arm[0].x, -0.62 + w, e); arm[0].z = lerp(arm[0].z, 0.3, e); arm[0].e = lerp(arm[0].e, 1.25, e);
+          arm[1].x = lerp(arm[1].x, -0.62 - w, e); arm[1].z = lerp(arm[1].z, -0.3, e); arm[1].e = lerp(arm[1].e, 1.1, e);
+          p.hx += 0.14 * e;
+        } else {
+          arm[0].x = lerp(arm[0].x, -2.85, e); arm[0].z = lerp(arm[0].z, 0.12, e); arm[0].e = lerp(arm[0].e, 0.25, e);
+          p.tx -= 0.1 * e; p.tz += 0.09 * e; p.hx -= 0.16 * e;
+          legP[0][2] += 0.3 * e; legP[1][2] += 0.3 * e;
+        }
+        if (q >= 1) fid = null;
+      }
+
+      // ---- gestos: cada uno toma impulso, llega y afloja (entra y sale suave).
+      if (act) {
+        act.t += dt;
+        const q = Math.min(1, act.t / act.dur);
+        const e = sm(0, Math.min(0.4, 0.2 / act.dur), q) * (1 - sm(1 - Math.min(0.4, 0.28 / act.dur), 1, q));
+        const over = (a, x, z, el, w = e) => { a.x = lerp(a.x, x, w); a.z = lerp(a.z, z, w); a.e = lerp(a.e, el, w); };
+        const crouch = (v) => { for (const l of legP) { l[0] = lerp(l[0], -0.95, v); l[1] = lerp(l[1], 1.75, v); l[2] = lerp(l[2], -0.8, v); } };
+        if (act.kind === 'throw') {
+          // Atrás con todo el cuerpo, latigazo y el brazo sigue de largo.
+          const back = sm(0, 0.22, q) * (1 - sm(0.24, 0.42, q));
+          const fwd = sm(0.24, 0.42, q) * (1 - sm(0.55, 1, q));
+          over(arm[0], lerp(-2.5, -0.5, sm(0.24, 0.5, q)), -0.25, lerp(1.5, 0.12, sm(0.24, 0.4, q)));
+          arm[1].x = lerp(arm[1].x, lerp(-1.0, 0.35, sm(0.24, 0.5, q)), e * 0.8);
+          p.ty += 0.55 * -back + 0.55 * fwd;
+          p.tx += -0.16 * back + 0.26 * fwd;
+          p.hy += -0.2 * back + 0.2 * fwd;
+          legP[0][1] += 0.35 * back; legP[0][0] += 0.2 * fwd; legP[1][0] -= 0.3 * fwd; legP[1][1] += 0.3 * fwd;
+        } else if (act.kind === 'pet') {
+          crouch(e);
+          const w = Math.sin(act.t * 6.5);
+          over(arm[0], -1.0 + w * 0.1, -0.1 + w * 0.2, 0.35);
+          over(arm[1], -0.35, 0.2, 0.8);
+          p.tx += 0.42 * e; p.hx += 0.12 * e; p.hz += 0.12 * e; p.hyaw += 0.1 * w * e;
+        } else if (act.kind === 'offer') {
+          over(arm[0], -1.2, 0.16, 0.5);
+          over(arm[1], -1.2, -0.16, 0.5);
+          p.tx += 0.24 * e; p.hx += 0.2 * e;
+          for (const l of legP) { l[0] -= 0.16 * e; l[1] += 0.32 * e; l[2] -= 0.16 * e; }
+        } else if (act.kind === 'hug') {
+          const w = Math.sin(act.t * 3.6) * e;
+          over(arm[0], -0.95, 0.42, 1.55);
+          over(arm[1], -0.85, -0.42, 1.45);
+          p.tz += 0.09 * w; p.sx += 0.02 * w; p.hz += 0.13 * w; p.hx += 0.16 * e; p.tx += 0.05 * e;
+        } else if (act.kind === 'wave') {
+          // Se empina, levanta el brazo y saluda desde el codo.
+          const w = Math.sin(act.t * 11);
+          over(arm[0], -2.75, -0.5 + w * 0.1, 0.25);
+          arm[0].t = lerp(0, -0.25 + w * 0.55, e);
+          p.tz += 0.09 * e; p.hz -= 0.12 * e; p.hx -= 0.08 * e;
+          const hop = bell(q / 0.3) * 0.22;
+          legP[0][2] += hop; legP[1][2] += hop;
+        }
+        if (q >= 1) act = null;
+      }
+
+      // Con frío, quieto: se abraza y tirita a ratitos.
+      if (chill > 0.01 && !act && !fid && !leashing && k < 0.2 && sk < 0.1 && gk < 0.1) {
+        const c = chill * (1 - k / 0.2);
+        const shake = Math.sin(t * 38) * Math.max(0, Math.sin(t * 1.1)) * 0.022 * c;
+        arm[0].x = lerp(arm[0].x, -0.7, c); arm[0].z = lerp(arm[0].z, 0.4, c) + shake; arm[0].e = lerp(arm[0].e, 1.35, c);
+        arm[1].x = lerp(arm[1].x, -0.6, c * 0.7); arm[1].z = lerp(arm[1].z, -0.2, c * 0.7); arm[1].e = lerp(arm[1].e, 1.1, c * 0.7);
+        p.tx += 0.09 * c; p.sx += shake * 0.35; p.hx += 0.1 * c; p.hz += shake * 1.5;
+        for (const l of legP) { l[0] -= 0.12 * c; l[1] += 0.24 * c; l[2] -= 0.12 * c; }
+      }
+      // Planeando: brazos bien abiertos, el cuerpo hacia adelante y las piernas atrás, una más floja que la otra.
+      if (gk > 0.01) {
+        const w = Math.sin(t * 5) * 0.06;
+        for (const [i, sd] of [[0, -1], [1, 1]]) {
+          arm[i].z = lerp(arm[i].z, sd * (1.42 + w) - cl(turn * 0.12, 0.3), gk);
+          arm[i].x = lerp(arm[i].x, -0.2, gk);
+          arm[i].e = lerp(arm[i].e, 0.18 - w, gk);
+          legP[i][0] = lerp(legP[i][0], 0.42 + (i ? 0.12 : -0.05) + Math.sin(t * 3.1 + i * 2) * 0.09, gk);
+          legP[i][1] = lerp(legP[i][1], 0.4 + (i ? 0.25 : 0) + Math.sin(t * 3.1 + i * 2 - 0.8) * 0.12, gk);
+          legP[i][2] = lerp(legP[i][2], 0.45, gk);
+        }
+        p.tx = lerp(p.tx, 0.32, gk); p.hx = lerp(p.hx, -0.24, gk); p.ty *= 1 - gk; p.hy *= 1 - gk;
+        happy = Math.max(happy, 0.5 * gk);
+      }
+      // Sentado: rodillas dobladas, las piernas se hamacan apenas, las manos sobre la falda.
+      let sip = 0;
+      if (sk > 0.01) {
+        for (let i = 0; i < 2; i++) {
+          const w = Math.sin(t * 1.5 + i * 2.6);
+          legP[i][0] = lerp(legP[i][0], -1.42, sk);
+          legP[i][1] = lerp(legP[i][1], 1.22 + w * 0.14, sk);
+          legP[i][2] = lerp(legP[i][2], 0.1 - w * 0.06, sk);
+          arm[i].x = lerp(arm[i].x, -0.5, sk);
+          arm[i].z = lerp(arm[i].z, i ? 0.04 : -0.04, sk);
+          arm[i].e = lerp(arm[i].e, 0.75, sk);
+        }
+        p.tx = lerp(p.tx, -0.08 + 0.015 * breathe, sk); p.sx *= 1 - sk; p.roll *= 1 - sk; p.tz *= 1 - sk * 0.7;
+        happy = Math.max(happy, 0.35 * sk);
+        // Con la taza: la sostiene con las dos manos y cada tanto toma un sorbito.
+        if (mug) {
+          sipT -= dt;
+          if (sipT < -1.8) sipT = 4.5 + Math.random() * 3;
+          sip = sipT < 0 ? sm(0, 0.35, -sipT / 1.8) * (1 - sm(0.7, 1, -sipT / 1.8)) : 0;
+          arm[0].x = lerp(arm[0].x, -0.62 - 0.62 * sip, sk); arm[0].z = lerp(arm[0].z, 0.2 + 0.08 * sip, sk); arm[0].e = lerp(arm[0].e, 1.15 + 0.35 * sip, sk);
+          arm[1].x = lerp(arm[1].x, -0.6 - 0.3 * sip, sk); arm[1].z = lerp(arm[1].z, -0.26, sk); arm[1].e = lerp(arm[1].e, 1.1 + 0.2 * sip, sk);
+          p.hx = lerp(p.hx, 0.06 - 0.2 * sip, sk);
+          happy = Math.max(happy, 0.6 * sk + 0.8 * sip);
+        }
+      }
+
+      // ---- a los huesos. La altura de la cadera sale de las piernas: el pie que apoya queda en el piso.
+      const reach = (l) => THIGH * Math.cos(l[0]) + SHIN * Math.cos(l[0] + l[1]) + 0.08;
+      const a = reach(legP[0]);
+      const b = reach(legP[1]);
+      const tall = 0.5 * (a + b + Math.sqrt((a - b) * (a - b) + 0.0012));
+      const flight = 0.075 * r * k * sn * sn * (1 - skateK); // al correr, un instante en el aire
+      const ground = (tall - 0.474 + flight) * (1 - gk);
+      hips.position.y = lerp(0.46, 0.34, sk);
+      hips.position.z = 0.08 * sk;
+      const y0 = S.drop.to(0, h, cl(acc.y * -0.0016, 0.03) - Math.abs(cl(acc.z, 14)) * 0.0011 * (1 - sk) * (1 - gk));
+      body.position.y = lerp(ground, 0, sk) + 0.004 * breathe * (1 - k) + cl(y0, 0.06);
+      body.position.x = p.sx;
+      for (let i = 0; i < 2; i++) {
+        const l = legs[i];
+        l.up.rotation.x = legP[i][0];
+        l.up.rotation.z = -p.sx * 1.6 - p.roll + (i ? 1 : -1) * 0.012 + (i ? 1 : -1) * 0.34 * skateK * k * Math.max(0, Math.sin(phase + i * Math.PI)) + (i ? -1 : 1) * 0.04 * r * k;
+        l.lo.rotation.x = legP[i][1];
+        l.foot.rotation.x = legP[i][2];
+        const A0 = arm[i];
+        const q = arms[i];
+        q.up.rotation.x = A0.x;
+        q.up.rotation.z = A0.z;
+        q.lo.rotation.x = -A0.e;
+        q.lo.rotation.z = A0.t;
+        // Los hombros suben con el aire y acompañan el brazo levantado.
+        q.up.position.y = shoulderY + 0.004 * breathe + 0.02 * sm(1.6, 2.8, -A0.x);
+      }
+      // Se inclina al arrancar, se tira atrás al frenar y se vuelca hacia adentro en las curvas.
+      const heave = S.lean.to(cl(acc.z * 0.022, 0.24) * (1 - sk * 0.6), h);
+      const bank = S.bank.to(cl(-turn * (0.03 + speed * 0.022), 0.22) * (1 - gk) + cl(-turn * 0.22, 0.45) * gk, h);
+      body.rotation.z = bank;
+      hips.rotation.set(0, p.hy, p.roll);
+      torso.rotation.set(p.tx + heave, p.ty - p.hy, p.tz - p.roll - bank * 0.25);
+      const br = 1 + breathe * 0.013 * (1 - k * 0.5);
+      tor.scale.set(br, 1 + breathe * 0.004, br);
+
+      // ---- cabeza: mira adonde va a doblar antes que el cuerpo, y se mantiene quieta mientras el cuerpo se mueve.
+      glanceT -= dt;
+      if (glanceT < 0) {
+        glanceT = 1.8 + Math.random() * 4;
+        glance = Math.random() < 0.3 ? 0 : (Math.random() - 0.5) * 1.3;
+        glanceUp = (Math.random() - 0.6) * 0.22;
+        if (Math.random() < 0.4 && blinkT > 0.2) blinkT = 0.16; // al mover la mirada, parpadea
+      }
+      const free = clamp01(1 - speed / 0.5);
+      lookYaw = S.yaw.to(glance * free + cl(turn * 0.2, 0.5) * (1 - free * 0.6), h);
+      const nod = S.nod.to(p.hx + glanceUp * free - 0.05 * r, h);
+      head.rotation.set(nod - (p.tx + heave) * 0.72, lookYaw + p.hyaw - p.ty * 0.85, p.hz + Math.sin(t * 1.3) * 0.02 - lookYaw * 0.07 - (p.tz - bank * 0.25) * 0.7 - bank * 0.6);
+
+      // ---- cara.
       blinkT -= dt;
       const closed = blinkT < 0.13 ? 1 - Math.abs(blinkT - 0.065) / 0.065 : 0;
       if (blinkT < 0) blinkT = 1.8 + Math.random() * 4;
-      // Contento: se le cierran los ojitos (∩) y se le ensancha la sonrisa.
       happy = Math.max(0, happy - dt);
       const hk = Math.min(1, happy / 0.25);
       const lidK = Math.max(closed, hk);
       for (const e of eyes) {
         e.lid.rotation.x = lerp(-0.5, 1.5, lidK);
-        e.arc.visible = hk > 0.6;
-        e.eye.visible = lidK < 0.92;
-        e.eye.rotation.y = lookYaw * 0.35;
+        e.arc.scale.setScalar(hk > 0.6 ? 1 : 0.001);
+        e.eye.scale.setScalar(lidK < 0.92 ? 1 : 0.001);
+        // Los ojos llegan primero, la cabeza después.
+        e.eye.rotation.y = cl((glance * free - lookYaw) * 0.8 + lookYaw * 0.3, 0.42);
+        e.eye.rotation.x = cl(-glanceUp * free * 0.8, 0.2);
       }
       mouth.scale.set(1 + 0.22 * hk, 1 + 0.45 * hk, 1);
       mouth.position.y = G.mouthAt.y + 0.005 * hk;
-      // La punta de la bufanda se hamaca con el paso y queda atrás al correr.
-      flap.rotation.x = -0.22 - Math.abs(swing) * 0.35 - 0.12 * k + Math.sin(t * 1.9) * 0.025;
-      flap.rotation.z = 0.08 + Math.sin(phase) * 0.12 * k + THREE.MathUtils.clamp(turn * 0.05, -0.2, 0.2);
-      // De vez en cuando, quieto, mira el cielo.
-      skyT -= dt;
-      if (skyT < 0) { skyT = 9 + Math.random() * 12; if (k < 0.1) sky = 2.2; }
-      sky = Math.max(0, sky - dt);
-      torso.rotation.y = swing * 0.18;
-      torso.rotation.x = 0.06 * Math.min(1, speed / 4);
-      body.rotation.z = THREE.MathUtils.clamp(-turn * speed * 0.02, -0.15, 0.15);
-      // Mira a los costados cuando está quieto.
-      glanceT -= dt;
-      if (glanceT < 0) { glanceT = 2 + Math.random() * 4; glance = (Math.random() - 0.5) * 1.2; }
-      lookYaw += ((speed > 0.3 ? 0 : glance) - lookYaw) * Math.min(1, dt * 3);
-      head.rotation.y = lookYaw;
-      head.rotation.z = Math.sin(t * 1.3) * 0.03 + lookYaw * 0.08;
-      head.rotation.x = -Math.sin(Math.min(1, sky / 2.2) * Math.PI) * 0.32;
-      if (act) {
-        act.t += dt;
-        const p = Math.min(1, act.t / act.dur);
-        if (act.kind === 'throw') {
-          const a = p < 0.4 ? -2.6 * (p / 0.4) : -2.6 + 3.2 * ((p - 0.4) / 0.6);
-          arms[0].rotation.x = a;
-          torso.rotation.y = (p < 0.4 ? -0.3 : 0.25) * Math.sin(Math.PI * p);
-        } else if (act.kind === 'pet') {
-          const e = Math.sin(Math.PI * p);
-          torso.rotation.x = 0.55 * e;
-          hips.position.y = 0.46 - 0.14 * e;
-          legs[0].rotation.x = legs[1].rotation.x = -0.5 * e;
-          arms[0].rotation.x = -1.1 * e;
-          arms[0].rotation.z = -0.12 + Math.sin(act.t * 7) * 0.18 * e;
-          head.rotation.x = 0.3 * e;
-        } else if (act.kind === 'offer') {
-          const e = Math.sin(Math.PI * Math.min(1, p * 1.25));
-          arms[0].rotation.x = arms[1].rotation.x = -1.35 * e;
-          arms[0].rotation.z = -0.12 + 0.25 * e;
-          arms[1].rotation.z = 0.12 - 0.25 * e;
-          torso.rotation.x = 0.18 * e;
-          head.rotation.x = 0.22 * e;
-        } else if (act.kind === 'hug') {
-          const e = Math.sin(Math.PI * Math.min(1, p * 1.1));
-          arms[0].rotation.x = arms[1].rotation.x = -1.05 * e;
-          arms[0].rotation.z = -0.12 + 1.0 * e;
-          arms[1].rotation.z = 0.12 - 1.0 * e;
-          body.rotation.z = Math.sin(act.t * 4) * 0.08 * e;
-          head.rotation.x = 0.18 * e;
-          head.rotation.z = Math.sin(act.t * 4) * 0.1 * e;
-        } else if (act.kind === 'wave') {
-          arms[0].rotation.x = -2.7;
-          arms[0].rotation.z = -0.4 + Math.sin(act.t * 12) * 0.35;
-        }
-        if (p >= 1) { act = null; arms[0].rotation.z = -0.12; arms[1].rotation.z = 0.12; hips.position.y = 0.46; head.rotation.x = 0; }
-      } else { arms[0].rotation.z = -0.12; arms[1].rotation.z = 0.12; }
-      // Con frío, quieto: se abraza y tirita a ratitos.
-      if (chill > 0.01 && !act && !leashing && k < 0.2 && sk < 0.1 && gk < 0.1) {
-        const c = chill * (1 - k / 0.2);
-        const shake = Math.sin(t * 38) * Math.max(0, Math.sin(t * 1.1)) * 0.022 * c;
-        arms[0].rotation.x = lerp(arms[0].rotation.x, -0.95, c);
-        arms[0].rotation.z = lerp(-0.12, 0.62, c) + shake;
-        arms[1].rotation.x = lerp(arms[1].rotation.x, -0.8, c * 0.6);
-        torso.rotation.x += 0.09 * c;
-        body.position.x += shake * 0.35;
-        head.rotation.x += 0.1 * c;
-        head.rotation.z += shake * 1.5;
+
+      // ---- todo lo que cuelga: farolito, sarape, bufanda, trenzas y la punta del gorro.
+      const by = body.position.y;
+      const nv = dt > 1e-4 ? cl((by - bobY) / dt, 3) : 0;
+      const jolt = cl(nv - bobV, 0.8); // el sacudón de cada paso
+      bobY = by;
+      bobV = nv;
+      const fx = cl(acc.z * -0.03, 0.55); // se quedan atrás al arrancar y siguen de largo al frenar
+      const fz = cl(acc.x * 0.03, 0.4) + cl(turn * 0.07, 0.32);
+      const gust = Math.sin(t * 1.7) * 0.5 + Math.sin(t * 0.63 + 2) * 0.5;
+      const idle = 0.03 * gust;
+      const J = jolt * 0.9;
+      lantern.rotation.x = S.lanX.to(-fx * 1.1 + 0.4 * wind * gk, h, J * 0.8) - arms[1].up.rotation.x - arms[1].lo.rotation.x - torso.rotation.x;
+      lantern.rotation.z = S.lanZ.to(fz * 1.2 + idle, h, J * 0.35 * Math.sign(cs)) - arms[1].up.rotation.z;
+      skirt.rotation.x = S.skirtX.to(-fx * 0.35 + 0.16 * wind * k, h, J * 0.25) * skirtK - 0.4 * p.tx * skirtK * (1 - gk);
+      skirt.rotation.z = S.skirtZ.to(-fz * 0.3 - p.roll * 0.6, h) * skirtK;
+      if (flap) {
+        flap.rotation.x = -0.2 - Math.max(-0.12, S.flapX.to(-fx * 0.8 + 0.1 * k + idle, h, J * 1.1) + torso.rotation.x * 0.9);
+        flap.rotation.z = 0.08 + S.flapZ.to(-fz * 0.9 + 0.12 * cs * k + wind * 0.35, h);
+        flapTip.rotation.x = -S.flapT.to(-fx * 0.6 + S.flapX.v * 0.05, h, J * 0.9) * 0.8;
+        flapTip.rotation.z = S.flapZ.v * 0.05;
       }
-      // Planeando: brazos bien abiertos (el sarape hace de alas), el cuerpo hacia adelante, las piernas
-      // atrás y se inclina en las curvas.
-      if (gk > 0.01) {
-        const flap = Math.sin(t * 5) * 0.06;
-        arms[0].rotation.z = THREE.MathUtils.lerp(arms[0].rotation.z, -1.45 - flap, gk);
-        arms[1].rotation.z = THREE.MathUtils.lerp(arms[1].rotation.z, 1.45 + flap, gk);
-        arms[0].rotation.x = THREE.MathUtils.lerp(arms[0].rotation.x, -0.2, gk);
-        arms[1].rotation.x = THREE.MathUtils.lerp(arms[1].rotation.x, -0.2, gk);
-        legs[0].rotation.x = THREE.MathUtils.lerp(legs[0].rotation.x, 0.35 + flap, gk);
-        legs[1].rotation.x = THREE.MathUtils.lerp(legs[1].rotation.x, 0.5 - flap, gk);
-        torso.rotation.x = THREE.MathUtils.lerp(torso.rotation.x, 0.32, gk);
-        body.rotation.z = THREE.MathUtils.lerp(body.rotation.z, THREE.MathUtils.clamp(-turn * 0.22, -0.45, 0.45), gk);
-        head.rotation.x = THREE.MathUtils.lerp(head.rotation.x, -0.2, gk);
-        happy = Math.max(happy, 0.5 * gk);
+      if (lock) {
+        lock.rotation.x = S.lockX.to(-fx * 0.6 + wind * 0.55 * k + 0.7 * wind * gk, h, J * 0.8) - nod * 0.4;
+        lock.rotation.z = S.lockZ.to(-fz * 0.8 - 0.1 * cs * k + idle * 0.5, h);
+        lockTip.rotation.x = S.lockT.to(lock.rotation.x * 0.5 + S.lockX.v * 0.06, h, J * 0.7);
+        lockTip.rotation.z = S.lockZ.v * 0.06;
       }
-      // Sentado descansando en un sillón o banquito: piernas flexionadas hacia adelante, manos relajadas y sonrisa tranquila.
-      if (sk > 0.01) {
-        const kick = Math.sin(t * 1.6) * 0.06;
-        hips.position.y = THREE.MathUtils.lerp(hips.position.y, 0.34, sk);
-        hips.position.z = THREE.MathUtils.lerp(0, 0.08, sk);
-        legs[0].rotation.x = THREE.MathUtils.lerp(legs[0].rotation.x, -1.38 + kick, sk);
-        legs[1].rotation.x = THREE.MathUtils.lerp(legs[1].rotation.x, -1.38 - kick, sk);
-        torso.rotation.x = THREE.MathUtils.lerp(torso.rotation.x, -0.1, sk);
-        arms[0].rotation.x = THREE.MathUtils.lerp(arms[0].rotation.x, -0.48, sk);
-        arms[1].rotation.x = THREE.MathUtils.lerp(arms[1].rotation.x, -0.42, sk);
-        arms[0].rotation.z = THREE.MathUtils.lerp(arms[0].rotation.z, -0.18, sk);
-        arms[1].rotation.z = THREE.MathUtils.lerp(arms[1].rotation.z, 0.18, sk);
-        happy = Math.max(happy, 0.35 * sk);
-        // Con la taza: la sostiene adelante con las dos manos cerca y cada tanto toma un sorbito (la cabeza se inclina).
-        if (mug) {
-          sipT -= dt;
-          if (sipT < -1.6) sipT = 4.5 + Math.random() * 3;
-          const sip = sipT < 0 ? Math.sin((-sipT / 1.6) * Math.PI) : 0;
-          arms[0].rotation.x = THREE.MathUtils.lerp(arms[0].rotation.x, -1.05 - 0.95 * sip, sk);
-          arms[0].rotation.z = THREE.MathUtils.lerp(arms[0].rotation.z, 0.32 + 0.12 * sip, sk);
-          arms[1].rotation.x = THREE.MathUtils.lerp(arms[1].rotation.x, -0.95 - 0.2 * sip, sk);
-          arms[1].rotation.z = THREE.MathUtils.lerp(arms[1].rotation.z, -0.36, sk);
-          head.rotation.x = THREE.MathUtils.lerp(head.rotation.x, -0.22 * sip + 0.05, sk);
-          // La taza queda derecha aunque el brazo gire; al tomar, se inclina hacia la boca.
-          mug.rotation.set(-arms[0].rotation.x - torso.rotation.x - 0.55 * sip, 0, -arms[0].rotation.z);
-          happy = Math.max(happy, 0.6 * sk + 0.8 * sip);
-        }
-      } else {
-        hips.position.z = 0;
+      if (hat.length) {
+        const hx = S.hatX.to(-fx * 0.5 + wind * 0.32, h, -J * 0.75);
+        const hz = S.hatZ.to(-fz * 0.7 + idle * 0.7 - lookYaw * 0.06, h, -J * 0.5);
+        const tx = S.tipX.to(hx * 0.9 + S.hatX.v * 0.05, h, -J * 0.5);
+        const tz = S.tipZ.to(hz * 0.9 + S.hatZ.v * 0.05, h, -J * 0.6);
+        hat[0].rotation.set(-cl(hx, 0.4) * 0.45, 0, cl(hz, 0.4) * 0.45);
+        hat[1].rotation.set(-cl(tx, 0.6) * 0.7, 0, cl(tz, 0.6) * 0.7);
+        hat[2].rotation.set(-cl(tx, 0.7), 0, cl(tz, 0.7) + cl(S.tipZ.v * 0.04, 0.3));
       }
+      // La taza queda derecha aunque el brazo gire; al tomar, se inclina hacia la boca.
+      if (mug) mug.rotation.set(-arms[0].up.rotation.x - arms[0].lo.rotation.x - torso.rotation.x - 0.55 * sip, 0, -arms[0].up.rotation.z);
+      // La sombra se afloja cuando el cuerpo se despega.
+      shadow.scale.setScalar(1 - cl(flight * 1.6, 0.2));
     },
     dispose() {
-      for (const o of own) o.dispose();
+      bodyGeo.dispose();
+      skeleton.dispose();
       clothes.dispose();
       face.material.dispose();
-      inkMat.dispose();
       lb.material.dispose();
       halo.material.dispose();
       shadow.material.dispose();

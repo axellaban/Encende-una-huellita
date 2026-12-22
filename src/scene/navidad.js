@@ -9,6 +9,7 @@
 // Los colores de las piezas vienen pintados en los vértices (con la oclusión de Cycles ya multiplicada):
 // cada pieza es un solo material, sin texturas.
 import * as THREE from 'three';
+import { createDeer } from './deer.js';
 import {
   uTime, HALL_CENTER, HALL_RADIUS, ROOM_R, ROOM_WALL_H, ROOM_ARCS, CORRIDOR, corridorFrame, CORRIDOR_DEG, PLAZA, LAMP_SPOTS,
   setTerrainY, PATH_HALF, PATH_START, BRIDGE, WIND_DIR, ELEVATOR_POSITIONS, LIFT_DEGS, LIFT_WIDTH, groundY, onPath, inFeature, inWater, insideHall, nearCreek, MEADOW, MEADOW_R, ICE_LAKE, setIceOver } from './world.js';
@@ -499,7 +500,7 @@ const snowyGround = (x, z) => Math.hypot(x - ICE_LAKE.x, z - ICE_LAKE.z) > ICE_L
 // cámara) y la estela con cero puntos para dibujar.
 const MOON = new THREE.Vector3(-150, 150, -300); // donde está la luna en world.js
 function createSkySleigh(scene, kit, tier, glowTex, pivot, hips, reduced) {
-  if (!kit?.sleigh || !kit.reindeer_head || !(kit.reindeer_trunk || kit.reindeer_body)) return null;
+  if (!kit?.sleigh || !kit.reindeer_head || !kit.reindeer_trunk || !kit.reindeer_leg_f) return null;
   const dark = new THREE.MeshBasicMaterial({ color: '#0c0912', fog: false });
   const g = new THREE.Group();
   g.name = 'trineo-del-cielo';
@@ -518,29 +519,11 @@ function createSkySleigh(scene, kit, tier, glowTex, pivot, hips, reduced) {
   const reins = [];
   for (let p = 0; p < pairs; p++) {
     for (const side of [-1, 1]) {
-      const r = new THREE.Group();
+      const d = createDeer({ kit, mat: dark, hips, pivot });
+      const r = d.g;
       r.position.set(side * 0.55, 0.15, 2.7 + p * 2.0);
-      let legs = [];
-      if (kit.reindeer_trunk && kit.reindeer_leg_f && kit.reindeer_leg_b) {
-        add(kit.reindeer_trunk, r);
-        legs = [['b', -1, 0], ['f', -1, 0.12], ['b', 1, 0.06], ['f', 1, 0.18]].map(([k, s, off]) => {
-          const hip = new THREE.Group();
-          const h = hips[k];
-          hip.position.set(s * h[0], h[1], h[2]);
-          add(k === 'f' ? kit.reindeer_leg_f : kit.reindeer_leg_b, hip);
-          r.add(hip);
-          return { hip, off, front: k === 'f' };
-        });
-      } else {
-        add(kit.reindeer_body, r);
-      }
-      const neck = new THREE.Group();
-      neck.position.copy(pivot);
-      add(kit.reindeer_head, neck).position.copy(pivot).negate();
-      neck.rotation.x = -0.25; // la cabeza en alto, mirando adelante
-      r.add(neck);
       g.add(r);
-      team.push({ r, legs, neck, ph: Math.random() * 6 });
+      team.push(d);
       reins.push(0, 1.05, 1.1, r.position.x, 1.25, r.position.z + 0.35);
     }
   }
@@ -650,13 +633,7 @@ function createSkySleigh(scene, kit, tier, glowTex, pivot, hips, reduced) {
       g.rotation.z = Math.sin(t * 0.9) * 0.05;
       g.updateMatrixWorld();
       // Galope en el aire: patas de adelante y de atrás se abren y se juntan; el lomo sube y baja.
-      for (const d of team) {
-        const w = t * 7.5 + d.ph;
-        d.r.position.y = 0.15 + Math.sin(w) * 0.06;
-        d.r.rotation.x = Math.sin(w) * 0.06;
-        for (const l of d.legs) l.hip.rotation.x = (l.front ? -0.55 : 0.6) + Math.sin(w + l.off * 6.28) * 0.45;
-        d.neck.rotation.x = -0.25 + Math.sin(w + 1) * 0.06;
-      }
+      for (const d of team) d.update(dt, { fly: 1 });
       lamp.material.opacity = 0.8 + 0.2 * Math.sin(t * 9);
       // Chispitas: detrás de los patines y de las patas del primer par.
       if (trail) {
@@ -1900,7 +1877,23 @@ export function createNavidad(scene, { kit, tier, colliders, ground, pixelRatio 
     const spots = [];
     const [sx, sz] = findClear(colliders, -8.6, 16.5, 2.2);
     spots.push([sx, sz, 2.2]);
+    const deerHips = kit.reindeer_trunk?.userData.extra?.hips || { f: [0.15, 0.96, 0.38], b: [0.135, 1.0, -0.44] };
+    const jointed = !!(kit.reindeer_trunk && kit.reindeer_leg_f && kit.reindeer_leg_b);
+    // Los que están de pie se mueven enteros (deer.js); los echados sólo respiran y giran la cabeza.
+    const standing = (x, z, heading) => {
+      const rig = createDeer({ kit, mat: bodyMat, hips: deerHips, pivot });
+      rig.g.position.set(x, 0, z);
+      rig.g.rotation.y = heading;
+      root.add(rig.g);
+      const d = { g: rig.g, rig, rest: false, t: Math.random() * 10, graze: 0, look: 0, shake: 0, idx: reindeer.length };
+      rig.hit.userData.kind = 'reindeer';
+      rig.hit.userData.reindeer = d;
+      pickables.push(rig.hit);
+      reindeer.push(d);
+      return d;
+    };
     const place = (x, z, heading, rest) => {
+      if (!rest && jointed) { colliders.circles.push({ x, z, r: 0.62, ground: true, low: true }); return standing(x, z, heading); }
       const g = new THREE.Group();
       g.position.set(x, 0, z);
       g.rotation.y = heading;
@@ -2071,41 +2064,24 @@ export function createNavidad(scene, { kit, tier, colliders, ground, pixelRatio 
 
     // Renos que pasean: el tronco sin patas y cuatro patas que se balancean desde la cadera. Dan vueltas
     // despacito alrededor de un claro, paran a pastar y se quedan quietos (mirándote) si te acercás.
-    if (kit.reindeer_trunk && kit.reindeer_leg_f && kit.reindeer_leg_b) {
-      const hips = kit.reindeer_trunk.userData.extra?.hips || { f: [0.15, 0.96, 0.38], b: [0.135, 1.0, -0.44] };
+    if (jointed) {
       for (const [cx, cz, r, dir] of [[13, 19, 3.2, 1], [-14, 5, 2.8, -1]]) {
         const [wx, wz] = findClear(colliders, cx, cz, r + 1.1);
-        const g = new THREE.Group();
-        const trunk = new THREE.Mesh(kit.reindeer_trunk, bodyMat);
-        g.add(trunk);
-        // Patas en el orden de la marcha (trasera izq., delantera izq., trasera der., delantera der.).
-        const legs = [['b', -1, 0], ['f', -1, 0.25], ['b', 1, 0.5], ['f', 1, 0.75]].map(([k, side, off]) => {
-          const hip = new THREE.Group();
-          const h = hips[k];
-          hip.position.set(side * h[0], h[1], h[2]);
-          hip.add(new THREE.Mesh(k === 'f' ? kit.reindeer_leg_f : kit.reindeer_leg_b, bodyMat));
-          g.add(hip);
-          return { hip, off, front: k === 'f', side, h, last: off };
-        });
-        const neck = new THREE.Group();
-        neck.position.copy(pivot);
-        const head = new THREE.Mesh(kit.reindeer_head, headMat);
-        head.position.copy(pivot).negate();
-        neck.add(head);
-        g.add(neck);
-        trunk.userData.kind = 'reindeer';
-        head.userData.kind = 'reindeer';
-        root.add(g);
         const col = { x: wx, z: wz, r: 0.6, ground: true };
         colliders.circles.push(col);
-        const d = {
-          g, neck, body: trunk, rest: false, t: Math.random() * 10, graze: 0, look: 0, shake: 0, idx: reindeer.length,
-          walk: { cx: wx, cz: wz, r, dir, a: Math.random() * Math.PI * 2, v: 0, p: 0, moving: true, timer: 4 + Math.random() * 4, legs, col },
+        const d = standing(wx, wz, 0);
+        d.walk = { cx: wx, cz: wz, r, dir, a: Math.random() * Math.PI * 2, v: 0, moving: true, timer: 4 + Math.random() * 4, col };
+        // Cada pezuña que se apoya deja su marca.
+        d.rig.onStep = (leg) => {
+          if (!prints) return;
+          const c = Math.cos(d.g.rotation.y);
+          const sn = Math.sin(d.g.rotation.y);
+          const lx = leg.side * leg.h[0];
+          const lz = leg.h[2] + 0.28;
+          const px = d.g.position.x + lx * c + lz * sn;
+          const pz = d.g.position.z - lx * sn + lz * c;
+          if (snowyGround(px, pz)) prints.add(px, pz, d.g.rotation.y, 0, 0.2);
         };
-        trunk.userData.reindeer = d;
-        head.userData.reindeer = d;
-        pickables.push(trunk, head);
-        reindeer.push(d);
       }
     }
   }
@@ -2346,31 +2322,11 @@ export function createNavidad(scene, { kit, tier, colliders, ground, pixelRatio 
     w.a += (w.v * dt / w.r) * w.dir;
     const x = w.cx + Math.sin(w.a) * w.r;
     const z = w.cz + Math.cos(w.a) * w.r;
-    d.g.position.set(x, Math.abs(Math.sin(w.p * Math.PI * 2)) * 0.025 * Math.min(1, w.v / 0.5), z);
+    d.g.position.set(x, 0, z);
     d.g.rotation.y = Math.atan2(Math.cos(w.a) * w.dir, -Math.sin(w.a) * w.dir);
     w.col.x = x;
     w.col.z = z;
-    // Un ciclo de marcha cada 0,95 m; cuanto más rápido, más abren las patas.
-    w.p += (w.v * dt) / 0.95;
-    const amp = 0.42 * Math.min(1, w.v / 0.5);
-    const c = Math.cos(d.g.rotation.y);
-    const sn = Math.sin(d.g.rotation.y);
-    for (const l of w.legs) {
-      const ph = w.p + l.off;
-      const s = Math.sin(ph * Math.PI * 2);
-      l.hip.rotation.x = s * amp * (l.front ? 0.9 : 1);
-      // La pata se apoya al final de su paso para adelante (seno en -1): ahí deja la pezuña marcada en la nieve.
-      const land = Math.floor(ph - 0.75) !== Math.floor(l.last - 0.75);
-      l.last = ph;
-      if (land && amp > 0.2 && prints) {
-        const lx = l.side * l.h[0];
-        const lz = l.h[2] + Math.sin(amp) * l.h[1] * 0.8;
-        const px = x + lx * c + lz * sn;
-        const pz = z - lx * sn + lz * c;
-        if (snowyGround(px, pz)) prints.add(px, pz, d.g.rotation.y, 0, 0.2);
-      }
-    }
-    // (El lomo sube y baja dos veces por ciclo, arriba.) Parado, pasta como los demás.
+    // Parado, pasta como los demás.
     d.graze = w.moving ? 0 : 1;
   }
   function updateReindeer(dt, t, player) {
@@ -2378,7 +2334,7 @@ export function createNavidad(scene, { kit, tier, colliders, ground, pixelRatio 
       d.t += dt;
       if (d.walk) walkStep(d, dt, player);
       // Respira.
-      d.body.scale.set(1, 1 + Math.sin(d.t * 1.7) * 0.008, 1);
+      if (!d.rig) d.body.scale.set(1, 1 + Math.sin(d.t * 1.7) * 0.008, 1);
       // ¿Hay alguien cerca? Levanta la cabeza y te mira.
       let wantLook = 0;
       if (player) {
@@ -2395,11 +2351,16 @@ export function createNavidad(scene, { kit, tier, colliders, ground, pixelRatio 
       const grazing = !d.rest && !near && d.graze > 0 && Math.sin(d.t * 0.23 + d.idx) > -0.2;
       const pitchTarget = grazing ? 1.05 + Math.sin(d.t * 2.4) * 0.05 : near ? -0.12 : Math.sin(d.t * 0.4 + d.idx) * 0.08;
       const yawTarget = near ? wantLook : Math.sin(d.t * 0.17 + d.idx * 2) * 0.5;
+      // Sacudón cuando lo tocás.
+      d.shake = Math.max(0, d.shake - dt);
+      if (d.rig) {
+        const v = d.walk ? d.walk.v : 0;
+        d.rig.update(dt, { speed: v, turn: d.walk ? (v / d.walk.r) * d.walk.dir : 0, look: yawTarget, nod: grazing ? 0 : pitchTarget, graze: grazing ? 1 : 0, shake: d.shake });
+        continue;
+      }
       const k = 1 - Math.exp(-dt * 2.2);
       d.neck.rotation.x += (pitchTarget - d.neck.rotation.x) * k;
       d.look += (yawTarget - d.look) * k;
-      // Sacudón cuando lo tocás.
-      d.shake = Math.max(0, d.shake - dt);
       const sh = d.shake > 0 ? Math.sin(d.shake * 38) * d.shake * 0.5 : 0;
       d.neck.rotation.y = d.look + sh;
       d.neck.rotation.z = sh * 0.6;

@@ -4,6 +4,7 @@
 //
 // Convención: la mascota mira hacia +Z; `group.rotation.y` es su rumbo (adelante = (sin h, 0, cos h)).
 import * as THREE from 'three';
+import { Spring } from './spring.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { glowTexture } from './textures.js';
 import { FURS } from '../../server/looks.js';
@@ -778,7 +779,7 @@ const GAITS = {
 
 // Pose: números que se mezclan entre locomoción y acciones.
 const POSE_KEYS = ['hipsY', 'hipsPitch', 'hipsRoll', 'chestPitch', 'chestRoll', 'neckPitch', 'neckYaw', 'headPitch', 'headYaw', 'headRoll',
-  'tailCarry', 'tailCurl', 'tailAmp', 'tailFreq', 'rootY', 'rootPitch', 'earPerk', 'tongue'];
+  'tailCarry', 'tailCurl', 'tailAmp', 'tailFreq', 'rootY', 'rootPitch', 'earPerk', 'tongue', 'bend'];
 function newPose() {
   const p = { legs: new Float32Array(12) };
   for (const k of POSE_KEYS) p[k] = 0;
@@ -801,6 +802,7 @@ function createAnimator(pet) {
   const cat = look.kind === 'gato';
   for (const b of [B.neck, B.head]) b.rotation.order = 'YXZ';
   B.hips.rotation.order = 'YXZ';
+  B.chest.rotation.order = 'YXZ';
   const REST = { fu: 0.04, fl: -0.06, hu: -0.32, hl: 0.66 };
   let phase = 0;
   let t = 0;
@@ -812,16 +814,26 @@ function createAnimator(pet) {
   let glanceT = 2;
   const glance = { yaw: 0, pitch: 0 };
   const ears = [{ a: 0, v: 0 }, { a: 0, v: 0 }];
+  // Lo que le da peso: el cuerpo se agacha y rebota, se curva al doblar, y la cola y las orejas llegan tarde.
+  const S = {
+    yaw: new Spring(cat ? 60 : 85, cat ? 14 : 15), nod: new Spring(70, 14), bend: new Spring(50, 11), pitch: new Spring(80, 10), susp: new Spring(210, 17),
+    earX: new Spring(70, 7), tail: B.tail.map((_, i) => new Spring(60 - i * 7, 6 - i * 0.5)), tailX: B.tail.map((_, i) => new Spring(66 - i * 7, 6.4 - i * 0.5)),
+  };
+  let was = null; // velocidad del cuadro anterior
+  let acc = 0;
+  let idleT = 3 + Math.random() * 6;
+  let tipT = 2; // la puntita de la cola del gato
   let lastHeadY = null;
   let lastHeadVy = 0;
   const w = { sit: 0, lie: 0, bow: 0, rear: 0, sniff: 0, carry: 0, tilt: 0 };
-  const shot = { shake: -1, roll: -1, jump: -1, jumpH: 0.5, jumpD: 0.6, spinDir: 1 };
+  const shot = { shake: -1, roll: -1, jump: -1, jumpH: 0.5, jumpD: 0.6, spinDir: 1, paw: -1, stretch: -1, scratch: -1, pre: 0 };
   const P = newPose();
   const Q = newPose();
   const tmp = new THREE.Vector3();
   const stepCbs = [];
   const lastP = [0, 0, 0, 0];
   const tl = new Float32Array(12);
+  let scratchK = 0;
 
   function legsFor(out, g, ph, amp) {
     for (let i = 0; i < 4; i++) {
@@ -838,7 +850,7 @@ function createAnimator(pet) {
       const l = (front ? REST.fl : REST.hl) + g.B * bend * amp * (front ? 1 : 0.75);
       out[i * 3] = u;
       out[i * 3 + 1] = l;
-      out[i * 3 + 2] = -(u + l) * (front ? 0.85 : 1) + 0.35 * bend * amp;
+      out[i * 3 + 2] = -(u + l) * (front ? 0.85 : 1) + (0.35 + 0.35 * g.A) * bend * amp;
     }
   }
 
@@ -893,6 +905,7 @@ function createAnimator(pet) {
     P.chestRoll = -P.hipsRoll * 0.6;
     P.neckPitch = -0.15 + flex * 0.6 * amp - pitch * 0.5;
     P.headPitch = 0.1 + Math.sin(TAU * phase * 2) * 0.03 * amp;
+    P.bend = S.bend.to(clampN(st.turn * (0.1 + 0.05 * amp), 0.42), dt); // el lomo se curva hacia adentro de la vuelta
     P.neckYaw = clampN(st.turn * 0.12, 0.4);
     P.headYaw = 0;
     P.headRoll = 0;
@@ -903,6 +916,7 @@ function createAnimator(pet) {
     P.tailCurl = look.tail === 'curl' ? 0.35 : cat ? -0.12 : -0.1;
     P.tailAmp = cat ? 0.12 + ex * 0.1 : 0.22 + ex * 0.55;
     P.tailFreq = cat ? 2 : 6 + ex * 9 + wg.gallop * 3;
+    if (cat) P.tailAmp *= 0.6 + 0.7 * Math.sin(t * 0.55 + look.seed * 9) ** 2;
     if (st.wag && !cat) {
       // Paseando con su familia: cola arriba y moviéndose de lado a lado.
       P.tailCarry = Math.max(P.tailCarry, 0.95);
@@ -931,6 +945,9 @@ function createAnimator(pet) {
       lp = clampN(-Math.atan2(tmp.y - hy, Math.hypot(tmp.x, tmp.z - hz)), 0.7);
       if (Math.abs(Math.atan2(tmp.x, tmp.z)) > 2.3) ly *= 0.3;
     }
+    // La mirada llega con un resorte: gira rápido, se pasa un poquito y se queda.
+    ly = S.yaw.to(ly, dt);
+    lp = S.nod.to(lp, dt);
     P.neckYaw += ly * 0.45;
     P.headYaw += ly * 0.55;
     P.neckPitch += lp * 0.4;
@@ -950,6 +967,7 @@ function createAnimator(pet) {
       Q.chestPitch = 0.05;
       Q.hipsRoll = 0;
       Q.chestRoll = 0;
+      Q.bend = P.bend * 0.3;
       for (const i of [0, 1]) set(i, -hp - 0.05, 0, 0.0);
       for (const i of [2, 3]) set(i, -0.73, 2.3, -(hp - 0.73 + 2.3));
       Q.neckPitch = P.neckPitch + 0.45;
@@ -1019,10 +1037,75 @@ function createAnimator(pet) {
     return Q;
   }
 
+  // Baja el cuerpo `c` metros doblando las patas (las manos y los pies quedan donde están).
+  function crouch(c) {
+    if (Math.abs(c) < 1e-4) return;
+    const L = P.legs;
+    const q = (2 * c) / (H * s);
+    P.hipsY -= c;
+    for (let i = 0; i < 4; i++) {
+      const th = i < 2 ? 0.05 : 0.33;
+      const a = Math.sqrt(Math.max(0, th * th + q)) - th;
+      L[i * 3] -= a;
+      L[i * 3 + 1] += a * 2;
+      L[i * 3 + 2] -= a;
+    }
+  }
+  // Gestitos de cuando está quieto: levantar una pata, desperezarse, rascarse sentado.
+  function idles(st) {
+    const L = P.legs;
+    scratchK = 0;
+    const quiet = st.speed < 0.05 && shot.jump < 0 && shot.roll < 0 && shot.shake < 0 && !bunny;
+    const want = st.want || {};
+    const busy = want.lie || want.bow || want.rear || want.sniff || want.carry || want.tilt;
+    idleT -= st.dt;
+    if (idleT < 0) {
+      idleT = 6 + Math.random() * 10;
+      if (quiet && !busy) {
+        if (want.sit) { if (w.sit > 0.97 && Math.random() < 0.6) shot.scratch = 0; } else if (Math.random() < 0.45) shot.stretch = 0; else shot.paw = 0;
+      }
+    }
+    if (!quiet || busy) { for (const n of ['paw', 'stretch', 'scratch']) if (shot[n] >= 0) shot[n] = -1; return; }
+    const env = (x, d) => smooth(clamp01(x / 0.3)) * smooth(clamp01((d - x) / 0.35));
+    if (shot.paw >= 0) {
+      // Una manito en el aire, atento.
+      const e = env(shot.paw, 2.1);
+      L[0] = lerp(L[0], -0.8, e); L[1] = lerp(L[1], 1.35, e); L[2] = lerp(L[2], 0.55 + Math.sin(t * 5) * 0.08, e);
+      P.hipsRoll -= 0.05 * e; P.chestRoll -= 0.05 * e; P.earPerk = lerp(P.earPerk, 1, e); P.headRoll += 0.1 * e;
+      shot.paw += st.dt; if (shot.paw > 2.1) shot.paw = -1;
+    }
+    if (shot.stretch >= 0) {
+      // Primero la cola arriba y las manos bien adelante; después se incorpora.
+      const e = env(shot.stretch, 1.9);
+      copyPose(Q, actionPose('bow'));
+      Q.neckPitch = -0.55; Q.headPitch = -0.3; Q.tailAmp = 0.15; Q.tailFreq = 4; Q.hipsY = (H + 0.02) * s;
+      mixPose(P, Q, e);
+      shot.stretch += st.dt; if (shot.stretch > 1.9) shot.stretch = -1;
+    }
+    if (shot.scratch >= 0) {
+      const e = env(shot.scratch, 2.0) * w.sit;
+      const f = Math.sin(t * 34);
+      L[6] = lerp(L[6], -1.7 + f * 0.1, e); L[7] = lerp(L[7], 0.45 + f * 0.28, e); L[8] = lerp(L[8], 0.5, e);
+      scratchK = e;
+      P.headRoll += 0.5 * e; P.neckYaw += 0.3 * e; P.neckPitch += 0.22 * e; P.chestRoll += 0.1 * e; P.hipsRoll += (0.1 + f * 0.012) * e;
+      ears[0].v += f * 0.35 * e;
+      shot.scratch += st.dt; if (shot.scratch > 2.0) shot.scratch = -1;
+    }
+  }
+
   function apply(st) {
     const L = P.legs;
+    // Frenar o arrancar: se le va el cuerpo, y el lomo baja un poquito.
+    if (was === null) was = st.speed;
+    acc += (clampN((st.speed - was) / Math.max(1e-3, st.dt), 14) - acc) * Math.min(1, st.dt * 14);
+    was = st.speed;
+    const heave = S.pitch.to(clampN(acc * -0.018, 0.13), st.dt);
+    const low = S.susp.to(clampN(Math.abs(acc) * 0.004, 0.035), st.dt);
+    idles(st);
+    if (shot.pre > 0) shot.pre = Math.max(0, shot.pre - st.dt);
+    if (w.lie < 0.3 && w.sit < 0.5 && w.rear < 0.3 && shot.roll < 0) crouch(clampN(low, 0.09) * s + 0.07 * s * Math.sin(Math.PI * clamp01(shot.pre / 0.14)));
     // Acciones de un solo golpe.
-    if (shot.jump >= 0) {
+    if (shot.jump >= 0 && shot.pre <= 0) {
       const k = clamp01(shot.jump / shot.jumpD);
       const air = 4 * k * (1 - k);
       P.rootY += air * shot.jumpH * s;
@@ -1071,11 +1154,13 @@ function createAnimator(pet) {
     }
     // A los huesos.
     B.root.position.y = P.rootY;
-    B.root.rotation.x = P.rootPitch;
+    B.root.rotation.x = P.rootPitch + heave * (1 - w.lie);
     B.root.rotation.z = st.bank || 0;
     B.hips.position.y = P.hipsY;
-    B.hips.rotation.set(P.hipsPitch, 0, P.hipsRoll);
-    B.chest.rotation.set(P.chestPitch, 0, P.chestRoll);
+    // La cola contenta mueve toda la cadera, y el pecho compensa.
+    const wagHips = cat || bunny ? 0 : Math.sin(t * P.tailFreq + 0.5) * 0.1 * clamp01((P.tailAmp - 0.35) * 1.8);
+    B.hips.rotation.set(P.hipsPitch, -P.bend * 0.45 + wagHips, P.hipsRoll);
+    B.chest.rotation.set(P.chestPitch, P.bend - wagHips * 1.3, P.chestRoll);
     const br = 1 + Math.sin(t * (2.2 + fatigue * 7)) * (0.012 + fatigue * 0.02);
     B.chest.scale.set(br, br, 1);
     B.neck.rotation.set(P.neckPitch, P.neckYaw, 0);
@@ -1083,32 +1168,40 @@ function createAnimator(pet) {
     for (let i = 0; i < 4; i++) {
       const lg = B.legs[i];
       lg.up.rotation.x = L[i * 3];
+      lg.up.rotation.z = i === 2 ? scratchK * (lg.up.position.x > 0 ? 0.42 : -0.42) : 0;
       lg.lo.rotation.x = L[i * 3 + 1];
       lg.paw.rotation.x = L[i * 3 + 2];
     }
-    // Cola con retraso suave en onda (como un látigo flexible) entre segmentos.
+    // Cola: el meneo recorre los segmentos como un látigo, y encima cada uno llega tarde a las vueltas, los saltos y las frenadas.
+    const hy = pet.headWorld(tmp).y;
+    const vy = lastHeadY === null ? 0 : clampN((hy - lastHeadY) / Math.max(1e-3, st.dt), 6);
+    const ay = lastHeadY === null ? 0 : clampN((vy - lastHeadVy) / Math.max(1e-3, st.dt), 60);
+    lastHeadVy = vy;
+    lastHeadY = hy;
+    tipT -= st.dt;
+    if (tipT < -0.5) tipT = 1.5 + Math.random() * 4;
+    const tip = cat && tipT < 0 ? Math.sin((-tipT / 0.5) * TAU) * 0.55 : 0;
+    const nT = B.tail.length;
     B.tail.forEach((b, i) => {
       const a = P.tailAmp * (0.55 + i * 0.18);
-      const wave = Math.sin(t * P.tailFreq - i * 0.68);
-      b.rotation.x = (i === 0 ? P.tailCarry : P.tailCurl) + Math.cos(t * P.tailFreq * 0.5 - i * 0.5) * 0.04 * P.tailAmp;
-      b.rotation.y = wave * a + (st.turn || 0) * -0.12 * (i + 1) * 0.3;
+      const wave = Math.sin(t * P.tailFreq - i * (cat ? 0.95 : 0.68));
+      const far = (i + 1) / nT;
+      const y = S.tail[i].to(clampN((st.turn || 0) * -0.13, 0.5) * far, st.dt);
+      const x = S.tailX[i].to(clampN(acc * -0.02, 0.3) * far, st.dt, clampN(vy, 2) * -0.05 * far);
+      b.rotation.x = (i === 0 ? P.tailCarry : P.tailCurl) + Math.cos(t * P.tailFreq * 0.5 - i * 0.5) * 0.04 * P.tailAmp + x;
+      b.rotation.y = wave * a + y + tip * far * far;
       b.rotation.z = wave * a * 0.22;
     });
     // Orejas con resorte (rebotan al trotar y al sacudirse).
-    const hy = pet.headWorld(tmp).y;
-    if (lastHeadY !== null) {
-      const vy = (hy - lastHeadY) / Math.max(1e-3, st.dt);
-      const ay = (vy - lastHeadVy) / Math.max(1e-3, st.dt);
-      lastHeadVy = vy;
-      for (const e of ears) {
-        e.v += (-60 * e.a - 7 * e.v - ay * 0.05) * st.dt;
-        e.a = clampN(e.a + e.v * st.dt, 0.9);
-      }
+    for (const e of ears) {
+      e.v += (-60 * e.a - 7 * e.v - ay * 0.05) * Math.min(st.dt, 0.04);
+      e.a = clampN(e.a + e.v * Math.min(st.dt, 0.04), 0.9);
     }
-    lastHeadY = hy;
+    // Corriendo, el viento las tira para atrás; al frenar se van para adelante.
+    const back = S.earX.to(clampN(st.speed / (4.5 * s), 1) * 0.42 + clampN(acc * 0.03, 0.4), st.dt);
     const down = look.ears === 'down';
-    B.earL.rotation.set(down ? 0 : -0.25 * P.earPerk, 0, (down ? 0.18 - P.earPerk * 0.12 : -0.05) + ears[0].a * (down ? 1 : 0.35));
-    B.earR.rotation.set(down ? 0 : -0.25 * P.earPerk, 0, (down ? -0.18 + P.earPerk * 0.12 : 0.05) - ears[1].a * (down ? 1 : 0.35));
+    B.earL.rotation.set((down ? 0 : -0.25 * P.earPerk) - back * (down ? 1 : 0.8), 0, (down ? 0.18 - P.earPerk * 0.12 : -0.05) + ears[0].a * (down ? 1 : 0.35));
+    B.earR.rotation.set((down ? 0 : -0.25 * P.earPerk) - back * (down ? 1 : 0.8), 0, (down ? -0.18 + P.earPerk * 0.12 : 0.05) - ears[1].a * (down ? 1 : 0.35));
     // De vez en cuando sacude una oreja, como si escuchara algo.
     flickT -= st.dt;
     if (flickT < 0) { flickT = 2.5 + Math.random() * 6; ears[Math.random() < 0.5 ? 0 : 1].v += (Math.random() < 0.5 ? -1 : 1) * 5; }
@@ -1133,9 +1226,10 @@ function createAnimator(pet) {
     get jumping() { return shot.jump >= 0; },
     onStep(fn) { stepCbs.push(fn); },
     trigger(name, o = {}) {
-      if (name === 'jump') { shot.jump = 0; shot.jumpH = o.h ?? 0.5; shot.jumpD = o.d ?? 0.6; }
+      if (name === 'jump') { shot.jump = 0; shot.jumpH = o.h ?? 0.5; shot.jumpD = o.d ?? 0.6; shot.pre = (was || 0) < 0.6 ? 0.14 : 0; }
       if (name === 'roll') { shot.roll = 0; shot.spinDir = Math.random() < 0.5 ? 1 : -1; }
       if (name === 'shake') shot.shake = 0;
+      if (name === 'paw' || name === 'stretch' || name === 'scratch') shot[name] = 0;
     },
     // `st`: { speed, turn, look, excite, bank, want: { sit, lie, bow, rear, sniff, carry, tilt } }
     update(dt, st) {
@@ -1144,12 +1238,16 @@ function createAnimator(pet) {
       base(dt, st);
       const want = st.want || {};
       for (const k in w) {
-        const rate = k === 'lie' || k === 'sit' ? 3.2 : 6;
-        w[k] += ((want[k] ? 1 : 0) - w[k]) * Math.min(1, dt * rate);
+        // A ritmo parejo; la curva suave de `smooth` le pone el arranque y la llegada.
+        const rate = k === 'lie' ? 1.7 : k === 'sit' ? 2.3 : 4;
+        const to = want[k] ? 1 : 0;
+        const b4 = w[k];
+        w[k] = to > b4 ? Math.min(1, b4 + dt * rate) : Math.max(0, b4 - dt * rate);
+        if ((k === 'sit' || k === 'lie') && b4 < 0.9 && w[k] >= 0.9) S.susp.v += 0.35; // se deja caer
         if (w[k] > 0.002) mixPose(P, actionPose(k), smooth(w[k]));
       }
       apply(st);
-      if (shot.jump >= 0) { shot.jump += dt; if (shot.jump > shot.jumpD) shot.jump = -1; }
+      if (shot.jump >= 0 && shot.pre <= 0) { shot.jump += dt; if (shot.jump > shot.jumpD) { shot.jump = -1; S.susp.v += 0.75 * Math.min(1, shot.jumpH * 2); } } // al caer, las patas amortiguan
       if (shot.roll >= 0) { shot.roll += dt; if (shot.roll > 2.6) shot.roll = -1; }
       if (shot.shake >= 0) { shot.shake += dt; if (shot.shake > 0.9) shot.shake = -1; }
     },
