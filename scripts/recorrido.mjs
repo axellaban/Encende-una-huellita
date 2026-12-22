@@ -261,11 +261,14 @@ async function full(b, tag, dev) {
   await wait(p, 800);
   check(tag, 'llamar', await toastIs(p, /vení/));
   // Acariciarla: cierra los ojos de gusto, la cámara se arrima a su cara y vuelve sola.
+  // Venía de buscar la pelota: sin GPU eso va en cámara lenta, así que se espera sin dibujar.
+  await p.evaluate(() => { const r = window.__huellita.renderer; window.__draw = r.render; r.render = () => {}; });
   await p.waitForFunction(() => { const H = window.__huellita; const c = H.spirits.companion; return c && c.pos.distanceTo(H.controls.player.pos) < 2.2 && !H.controls.player.moving && document.querySelector('#act-btn').dataset.kind === 'pet'; }, null, { timeout: 60000 * SLOW }).catch(() => {});
+  const petBtn = await p.evaluate(() => { window.__huellita.renderer.render = window.__draw; return document.querySelector('#act-btn').dataset.kind; });
   await tap(p, tag, '#act-btn', 'acariciar');
   const eyes = await p.waitForFunction(() => window.__huellita.spirits.companion?.pet.anim.face === 'mimo' && window.__huellita.controls.mode === 'focus', null, { timeout: 30000 * SLOW }).then(() => true, () => false);
   const back = await p.waitForFunction(() => window.__huellita.controls.mode === 'follow', null, { timeout: 40000 * SLOW }).then(() => true, () => false);
-  check(tag, 'acariciar: ojitos cerrados, y la cámara va y vuelve', eyes && back, `cara ${eyes}, vuelve ${back}`);
+  check(tag, 'acariciar: ojitos cerrados, y la cámara va y vuelve', eyes && back, `botón ${petBtn}, cara ${eyes}, vuelve ${back}`);
   // Las cositas: olfatea, escarba, te la trae y queda guardada en la canasta.
   await p.waitForFunction(() => window.__huellita.spirits.companion?.state === 'follow', null, { timeout: 30000 * SLOW }).catch(() => {});
   // Sin GPU cada cuadro tarda y la escena va en cámara lenta: mientras se espera, no se dibuja (el jardín sigue andando).
