@@ -263,7 +263,8 @@ async function full(b, tag, dev) {
   // Las cositas: olfatea, escarba, te la trae y queda guardada en la canasta.
   await p.waitForFunction(() => window.__huellita.spirits.companion?.state === 'follow', null, { timeout: 30000 * SLOW }).catch(() => {});
   await p.evaluate(() => window.__huellita.findNow());
-  const gave = await p.waitForFunction(() => Object.keys(JSON.parse(localStorage.getItem('huellita.cositas') || '{}')).length > 0, null, { timeout: 70000 * SLOW }).then(() => true, () => false);
+  // Antes de salir a buscar puede ponerse a jugar o revolcarse, y sin GPU eso va en cámara lenta.
+  const gave = await p.waitForFunction(() => Object.keys(JSON.parse(localStorage.getItem('huellita.cositas') || '{}')).length > 0, null, { timeout: 180000 * SLOW }).then(() => true, () => false);
   check(tag, 'tu mascota te trae una cosita', gave, await p.evaluate(() => { const c = window.__huellita.spirits.companion; return `${c?.state} ${c?.d.phase ?? ''}`; }));
   await tap(p, tag, '#walk-stop', 'terminar el paseo');
   await wait(p, 1200);

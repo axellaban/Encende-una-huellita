@@ -97,4 +97,3 @@ if (q.has('t')) {
   renderer.setAnimationLoop(() => { step(Math.min(0.05, clock.getDelta())); composer.render(); });
 }
 window.__lab = { scene, camera, THREE, composer, renderer };
-scene.traverse((o) => { if (o.isSkinnedMesh) console.log('malla', o.geometry.attributes.position.count, 'vértices', (o.geometry.index?.count || 0) / 3, 'tri'); });
