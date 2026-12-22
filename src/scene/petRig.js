@@ -208,6 +208,7 @@ function noise3(x, y, z) {
   return q0 + (p2 + (p3 - p2) * fy - q0) * fz;
 }
 
+const LID_SOFT = new THREE.Color('#a58a78');
 export function createPet(look) {
   const s = look.size;
   const kind = SHAPES[look.build] ? look.build : SHAPES[look.kind] ? look.kind : 'perro';
@@ -568,6 +569,9 @@ export function createPet(look) {
         const row = Math.floor(i++ / 19);
         paint(c, x, eyeAt[1] + eyeR * 1.75, 0.42 + FZ, 0, 0.2, 0.2, 1, 0, 0).multiplyScalar(0.86);
         if (pat === 'sable') c.copy(F).multiplyScalar(0.62); // sin la manchita clara de la ceja
+        // En un pelaje negro, el párpado va un tono más claro: si no, con los ojos cerrados no se ve la pestaña.
+        const lum = c.r * 0.3 + c.g * 0.6 + c.b * 0.1;
+        if (lum < 0.09) c.lerp(LID_SOFT, (0.09 - lum) * 2.3);
         if (row === (top ? 9 : 0)) c.lerp(ink, 0.55);
       }, 0, 0.002);
       // La pestaña: una línea finita en el borde. Con los ojos cerrados es lo que los dibuja («^» o «‿»).
