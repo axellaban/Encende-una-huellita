@@ -45,8 +45,10 @@ export function createCozy(scene, tier, colliders, ground = scene, kit = null) {
   // ---------- camino de pétalos de cempasúchil (guía hasta la ofrenda) ----------
   {
     const n = tierCount(tier, 900);
+    const petalMat = new THREE.MeshLambertMaterial({ emissive: '#7a2c00', emissiveIntensity: 0.6, side: THREE.DoubleSide });
+    petalMat.userData.snowAmt = 0.05; // sobre la nieve, los pétalos siguen naranjas: marcan el camino
     const petal = new THREE.CircleGeometry(0.045, 5).rotateX(-Math.PI / 2);
-    const mesh = new THREE.InstancedMesh(petal, new THREE.MeshLambertMaterial({ emissive: '#7a2c00', emissiveIntensity: 0.6, side: THREE.DoubleSide }), n);
+    const mesh = new THREE.InstancedMesh(petal, petalMat, n);
     const m = new THREE.Object3D();
     const cols = [PALETTE.cempasuchil, PALETTE.naranja, PALETTE.amarillo].map((c) => new THREE.Color(c));
     for (let i = 0; i < n; i++) {
@@ -73,11 +75,12 @@ export function createCozy(scene, tier, colliders, ground = scene, kit = null) {
   }
 
   // ---------- papel picado cruzando el camino ----------
+  // La última queda lejos del salón: pegada a la entrada tapaba el retrato de la ofrenda.
   // Van altas (con sus postes) para que la cámara en tercera persona pase por debajo.
   {
     const poleMat = new THREE.MeshLambertMaterial({ map: woodTexture('#5a3a28') });
     const poleGeo = new THREE.CylinderGeometry(0.045, 0.06, 4.4, 7);
-    for (const [z, seed] of [[31.2, 4], [14.0, 9], [8.8, 13], [3.6, 2]]) {
+    for (const [z, seed] of [[31.2, 4], [14.0, 9], [8.8, 13]]) {
       const b = picadoBanner(new THREE.Vector3(-2.75, 4.3, z), new THREE.Vector3(2.75, 4.3, z - 0.2), { sag: 0.42, flags: 11, size: 0.4, seed });
       ground.add(b);
       animated.push((t) => b.userData.flutter(t));
@@ -92,7 +95,8 @@ export function createCozy(scene, tier, colliders, ground = scene, kit = null) {
         }
         ground.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), new THREE.LineBasicMaterial({ color: '#2a1d16' })));
         const TINTS = [[2.2, 0.9, 1.3], [2.2, 1.3, 0.5], [0.8, 1.8, 1.6], [2.2, 1.7, 0.6], [1.3, 0.9, 2.0]];
-        for (const [j, k] of [0.22, 0.5, 0.78].entries()) {
+        // (dos, a los costados: uno en el medio tapaba la ofrenda de Luca al caminar hacia el salón)
+        for (const [j, k] of [0.2, 0.8].entries()) {
           const hang = new THREE.Group();
           hang.position.lerpVectors(a, bb, k).add(new THREE.Vector3(0, -Math.sin(k * Math.PI) * 0.45, 0));
           const string = new THREE.Mesh(new THREE.CylinderGeometry(0.006, 0.006, 0.26, 4), new THREE.MeshBasicMaterial({ color: '#2a1d16' }));

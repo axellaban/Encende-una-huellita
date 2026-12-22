@@ -5,7 +5,7 @@
 // con las puertas cerradas y, al llegar, se abren en el piso nuevo.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { ELEVATOR_POS, ELEVATOR_POSITIONS, LIFT_DEGS, LIFT_WIDTH, ROOM_WALL_H } from './world.js';
+import { ELEVATOR_POS, ELEVATOR_POSITIONS, LIFT_DEGS, LIFT_WIDTH, ROOM_WALL_H, lampGlass } from './world.js';
 import { labelTexture, glowTexture, woodTexture } from './textures.js';
 import { talaveraTexture, marigoldCluster } from './muertos.js';
 
@@ -137,7 +137,7 @@ export function createElevator(scene, colliders, rnd, kit = null) {
   const outerMat = new THREE.MeshLambertMaterial({ color: '#c9663a', emissive: '#2a0e06' });
   const corniceMat = new THREE.MeshLambertMaterial({ color: '#b5482a', emissive: '#2a0e06' });
   const btnMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(2.6, 1.5, 0.5) });
-  const lampBoxMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(3, 1.9, 0.8) });
+  const lampBoxMat = lampGlass();
   const potMat = new THREE.MeshLambertMaterial({ map: talaveraTexture() });
   const gold = new THREE.MeshLambertMaterial({ color: '#cfae78', emissive: '#3a240c', emissiveIntensity: 0.5 });
   const woodIn = new THREE.MeshLambertMaterial({ color: '#7a4a2c', emissive: '#2a1206' });

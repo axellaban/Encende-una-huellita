@@ -270,10 +270,11 @@ export function createControls(camera, dom, colliders, { reduced = false } = {})
       const along = cx * ux + cz * uz;
       if (along < 0.4 || along > len + 0.5) continue;
       const perp = Math.abs(cx * uz - cz * ux);
-      const rad = c.r + 0.22;
+      // `cam`: lo que tapa la vista es más ancho que lo que frena al caminar (las ramas del árbol de Navidad).
+      const rad = (c.cam ?? c.r) + 0.22;
       if (perp < rad) {
         const hitAt = along - Math.sqrt(rad * rad - perp * perp);
-        best = Math.min(best, Math.max(1.0, (hitAt / len) * d - 0.1));
+        best = Math.min(best, Math.max(c.cam ? 2.6 : 1.0, (hitAt / len) * d - 0.1));
       }
     }
     if (colliders.up) {
@@ -427,8 +428,9 @@ export function createControls(camera, dom, colliders, { reduced = false } = {})
       fly = null;
       yaw = player.heading + Math.PI;
       pitch = DEFAULT_PITCH;
-      dist = distTarget = camDist = defaultDist();
+      dist = distTarget = defaultDist();
       pivot.set(player.pos.x, HEAD, player.pos.z);
+      camDist = clearDistance(pivot, yaw, pitch, dist); // sin esto, al aparecer cerca del árbol la cámara nacía adentro
       followPose(camera.position, lookAt);
       camera.lookAt(lookAt);
     },

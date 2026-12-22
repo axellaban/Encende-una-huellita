@@ -215,10 +215,13 @@ function peakShape(rnd) {
   const la = rnd() * Math.PI * 2;
   return {
     r(a, t) {
-      const warp = 0.35 * Math.sin(a * 2 + s1 + t * 2.5);
-      const ridges = 0.15 * Math.sin(a * ridge + s0 + warp) + 0.07 * Math.sin(a * (ridge * 2 + 1) + s2 + t * 5) + 0.035 * Math.sin(a * 13 + s3 + t * 9);
-      const spur = 0.1 * Math.abs(Math.cos((a * ridge + s0 + warp) * 0.5)) ** 8;
-      return (1 - t) ** 0.85 * (1 + (ridges + spur) * (1 - t * 0.35));
+      // Filos de verdad: crestas agudas que bajan torcidas desde la cumbre, con valles redondos entre medio, y un perfil
+      // cóncavo (empinado arriba, tendido abajo) con escalones. Antes eran conos de lados rectos.
+      const warp = 0.55 * Math.sin(a * 2 + s1 + t * 2.2) + 0.3 * Math.sin(a * 3 + s2 - t * 3.1);
+      const crest = 1 - Math.abs(Math.sin((a * ridge + s0 + warp) * 0.5));
+      const minor = 1 - Math.abs(Math.sin((a * (ridge * 2 + 1) + s3 + warp * 1.6) * 0.5));
+      const step = 0.045 * Math.sin(t * 8.5 + s2 + 1.6 * Math.sin(a * 2 + s3)) * Math.min(1, (1 - t) * 3) * Math.min(1, t * 6);
+      return Math.max(0, (1 - t) ** 1.22 + step) * (0.76 + 0.34 * crest * crest + 0.14 * minor * (1 - t * 0.5) + 0.03 * Math.sin(a * 13 + s3 + t * 9));
     },
     // La cumbre corrida un poco hacia un costado (ninguna montaña es un cono derecho).
     c(t) { return [Math.cos(la) * lean * t * t, Math.sin(la) * lean * t * t]; },
@@ -296,7 +299,7 @@ const FRAG = /* glsl */ `
     vec3 q = vW * 0.11 + seed;
     vec3 bump = vec3(n3(q) - 0.5, 0.0, n3(q + 17.3) - 0.5) + 0.5 * vec3(n3(q * 3.1) - 0.5, 0.0, n3(q * 3.1 + 9.1) - 0.5);
     vec3 n = normalize(vN + vec3(0.0, 1e-4, 0.0));
-    n = normalize(n + bump * 0.55 * (1.0 - smoothstep(150.0, 420.0, d)) * (1.0 - 0.6 * hill));
+    n = normalize(n + bump * (0.32 + 0.3 * (1.0 - smoothstep(150.0, 420.0, d))) * (1.0 - 0.6 * hill));
     float g = n3(vW * 0.045 + seed);
     float g2 = n3(vW * 0.33 + seed);
     float g3 = n3(vW * 1.7);
@@ -322,7 +325,9 @@ const FRAG = /* glsl */ `
     c = mix(c, sn, snow * (1.0 - forest * 0.75));
     // Luz de la luna y el cielo.
     float moon = max(dot(n, uMoon), 0.0);
-    c *= 0.24 + 0.78 * moon + 0.08 * max(n.y, 0.0);
+    // Relleno frío del lado de la persona: desde el jardín las montañas se ven a contraluz y quedaban planas.
+    float fill = max(dot(n, vec3(0.78, 0.28, 0.56)), 0.0);
+    c *= 0.15 + 0.8 * moon + 0.46 * fill * fill + 0.06 * max(n.y, 0.0);
     // La aurora tiñe de verde las laderas que miran al norte.
     float north = clamp(-n.z, 0.0, 1.0);
     c += vec3(0.04, 0.17, 0.12) * north * (0.55 + 0.45 * sin(uTime * 0.2 + vW.x * 0.004)) * (0.25 + snow) * 0.8;
@@ -332,7 +337,7 @@ const FRAG = /* glsl */ `
     float fogF = 1.0 - exp(-uDen * uDen * d * d);
     float alt = clamp(vW.y / 130.0, 0.0, 1.0);
     fogF *= mix(1.0, 0.32, alt * alt * (3.0 - 2.0 * alt));
-    fogF = max(fogF, smoothstep(140.0, uView, d) * 0.62);
+    fogF = max(fogF, smoothstep(200.0, uView, d) * 0.55);
     // Al borde de lo que existe, ya son niebla (no se nota cuando aparecen).
     fogF = max(fogF, smoothstep(uView - 170.0, uView - 15.0, d));
     c = mix(c, uFog, clamp(fogF, 0.0, 1.0));
@@ -364,8 +369,8 @@ export function createMountains(root, { tier, fog, moon }) {
   };
   const mat = new THREE.ShaderMaterial({ vertexShader: VERT, fragmentShader: FRAG, uniforms: U, fog: false });
   mat.userData.noSnow = true;
-  const peakNear = PEAK_SHAPES.map((s) => pool(build(s, low ? 40 : 56, low ? 16 : 22), mat, low ? 6 : 10));
-  const peakFar = PEAK_SHAPES.map((s) => pool(build(s, low ? 18 : 24, low ? 7 : 9), mat, low ? 26 : 36));
+  const peakNear = PEAK_SHAPES.map((s) => pool(build(s, low ? 48 : 76, low ? 16 : 24), mat, low ? 6 : 10));
+  const peakFar = PEAK_SHAPES.map((s) => pool(build(s, low ? 22 : 34, low ? 8 : 11), mat, low ? 26 : 36));
   const hillNear = HILL_SHAPES.map((s) => pool(build(s, low ? 22 : 30, low ? 6 : 8), mat, low ? 16 : 24));
   const hillFar = HILL_SHAPES.map((s) => pool(build(s, 12, 4), mat, low ? 60 : 90));
   const all = [...peakNear, ...peakFar, ...hillNear, ...hillFar];

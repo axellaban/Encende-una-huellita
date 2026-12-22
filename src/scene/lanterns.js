@@ -1,6 +1,7 @@
 // Farolitos de papel que suben al cielo cada vez que alguien enciende una vela,
 // unos cuantos que ya flotan a lo lejos, y destellos al encender.
 import * as THREE from 'three';
+import { peek } from './peek.js';
 import { glowTexture, lanternTexture, bubbleTexture, flameTexture } from './textures.js';
 
 // El farolito de papel: cuerpo redondeado, aros y tapita de madera, papel calado iluminado desde
@@ -48,14 +49,14 @@ export function paperLantern({ scale = 1, tint = [2.2, 1.3, 0.6], glow = 1.4 } =
   if (xmasTints) tint = xmasTint(tint);
   const K = kit();
   const g = new THREE.Group();
-  const wood = new THREE.MeshBasicMaterial({ color: '#3a2418', transparent: true });
-  const body = new THREE.Mesh(K.body, new THREE.MeshBasicMaterial({ map: lanternTexture(), side: THREE.DoubleSide, transparent: true, color: new THREE.Color(tint[0] * 0.52, tint[1] * 0.52, tint[2] * 0.52) }));
+  const wood = peek(new THREE.MeshBasicMaterial({ color: '#3a2418', transparent: true }), { hang: true });
+  const body = new THREE.Mesh(K.body, peek(new THREE.MeshBasicMaterial({ map: lanternTexture(), side: THREE.DoubleSide, transparent: true, color: new THREE.Color(tint[0] * 0.52, tint[1] * 0.52, tint[2] * 0.52) }), { hang: true }));
   const top = new THREE.Mesh(K.ring, wood);
   top.position.y = 0.18;
   const bot = new THREE.Mesh(K.ring, wood);
   bot.position.y = -0.18;
   const cap = new THREE.Mesh(K.cap, wood);
-  const tassel = new THREE.Mesh(K.tassel, new THREE.MeshBasicMaterial({ color: new THREE.Color(1.5, 0.35, 0.5), transparent: true }));
+  const tassel = new THREE.Mesh(K.tassel, peek(new THREE.MeshBasicMaterial({ color: new THREE.Color(1.5, 0.35, 0.5), transparent: true }), { hang: true }));
   const flame = new THREE.Sprite(new THREE.SpriteMaterial({ map: flameTexture(), color: new THREE.Color(2.2, 1.6, 0.9), blending: THREE.AdditiveBlending, transparent: true, depthWrite: false }));
   flame.scale.set(0.06, 0.11, 1);
   flame.position.y = -0.06;
@@ -104,6 +105,7 @@ export function createLanterns(scene, tier) {
   const sparkMat = new THREE.PointsMaterial({ map: glowTexture(), size: 0.16, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, color: new THREE.Color(2.6, 1.2, 0.3) });
 
   return {
+    get count() { return live.length; },
     // Un farolito que sale desde `from` y sube al cielo.
     release(from, { label = null, scale = 1 } = {}) {
       if (live.length > 30) {
@@ -118,6 +120,7 @@ export function createLanterns(scene, tier) {
         sp.scale.set(0.32 * t.userData.aspect, 0.32, 1);
         sp.position.y = 0.55;
         l.add(sp);
+        l.userData.label = sp.material;
       }
       Object.assign(l.userData, { t: 0, seed: Math.random() * 10, vx: (Math.random() - 0.5) * 0.25, vz: (Math.random() - 0.5) * 0.25 });
       scene.add(l);
@@ -152,6 +155,7 @@ export function createLanterns(scene, tier) {
         flickerLantern(l, t);
         if (u.t > 55) {
           scene.remove(l);
+          if (u.label) { u.label.map.dispose(); u.label.dispose(); }
           live.splice(i, 1);
         }
       }

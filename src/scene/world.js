@@ -1,10 +1,11 @@
 // El jardín: cielo con luna y estrellas, colinas, pasto con viento, flores, árboles, cerco de ligustros,
 // camino con balizas, faroles, bancos y luciérnagas. Todo procedural (sin modelos ni imágenes externas).
 import * as THREE from 'three';
-import { mergeGeometries, mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { grassTexture, stoneTexture, woodTexture, floorTexture, glowTexture, blobShadowTexture, moonTexture } from './textures.js';
 import { marigoldGeometry, marigoldMaterial, buildPueblo, PALETTE } from './muertos.js';
 import { paperLantern, flickerLantern } from './lanterns.js';
+import { createTreePool, ahuehuete, crownGeometry, leafMaterial, tuftGeometry, tuftMaterial, uFrost } from './flora.js';
 
 // Plano del jardín (en metros). Todo lo demás se ubica a partir de estos números.
 export const HALL_CENTER = new THREE.Vector3(0, 0, -16);
@@ -159,7 +160,7 @@ export function rand(seed) {
 // ondulación más rápida encima. Devuelve 0..1 en cada punto del suelo; el pasto, las copas, los setos y el aire
 // (scene/air.js) lo leen, así que una ráfaga se ve pasar de una cosa a la otra.
 export const WIND_DIR = new THREE.Vector2(0.82, 0.57);
-const WIND_GLSL = `float windGust(vec2 p, float t){
+export const WIND_GLSL = `float windGust(vec2 p, float t){
   float w = dot(p, vec2(0.82, 0.57));
   float front = sin(w * 0.11 - t * 0.5) * 0.5 + 0.5;
   front = front * front * (3.0 - 2.0 * front);
@@ -294,6 +295,51 @@ function floorGlowMesh(items, y = 0.035) {
   return mesh;
 }
 
+// El vidrio de los faroles: antes era un cubo de color HDR que se quemaba en blanco. Ahora se ve la llama adentro, el
+// vidrio ámbar que se oscurece hacia los bordes y los herrajes negros de cada cara. Titila apenas, cada uno a su ritmo.
+let lampGlassMat = null;
+export function lampGlass() {
+  lampGlassMat ??= new THREE.ShaderMaterial({
+    uniforms: THREE.UniformsUtils.merge([THREE.UniformsLib.fog, {}]),
+    fog: true,
+    vertexShader: `uniform float uTime; varying vec2 vU; varying float vF;
+      #include <fog_pars_vertex>
+      void main(){
+        vU = uv;
+        vec4 w = vec4(position, 1.0);
+        #ifdef USE_INSTANCING
+          w = instanceMatrix * w;
+        #endif
+        w = modelMatrix * w;
+        float id = floor(w.x * 0.5) * 3.7 + floor(w.z * 0.5) * 1.9;
+        vF = 0.93 + 0.07 * sin(uTime * 7.0 + id) * sin(uTime * 3.1 + id * 2.0);
+        vec4 mvPosition = viewMatrix * w;
+        gl_Position = projectionMatrix * mvPosition;
+        #include <fog_vertex>
+      }`,
+    fragmentShader: `varying vec2 vU; varying float vF;
+      #include <fog_pars_fragment>
+      void main(){
+        vec2 q = vec2((vU.x - 0.5) * 0.8, vU.y - 0.36);
+        // Gota de luz: ancha abajo y en punta arriba.
+        float r = length(vec2(q.x * (1.3 + max(q.y, 0.0) * 3.0), q.y * 0.62));
+        float core = 1.0 - smoothstep(0.03, 0.15, r);
+        float glow = exp(-r * 5.2);
+        vec3 c = vec3(0.5, 0.17, 0.035) + vec3(1.5, 0.66, 0.17) * glow + vec3(1.5, 1.25, 0.7) * core;
+        vec2 e = min(vU, 1.0 - vU);
+        float bar = max(1.0 - smoothstep(0.07, 0.1, e.x), 1.0 - smoothstep(0.055, 0.08, e.y));
+        bar = max(bar, (1.0 - smoothstep(0.012, 0.03, abs(vU.y - 0.68))) * 0.9);
+        c = mix(c * vF, vec3(0.022, 0.016, 0.014), bar);
+        gl_FragColor = vec4(c, 1.0);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+        #include <fog_fragment>
+      }`,
+  });
+  lampGlassMat.uniforms.uTime = uTime;
+  return lampGlassMat;
+}
+
 // Ultra: haces de luz que bajan de cada farol (conos aditivos que se desvanecen hacia el piso y hacia los bordes,
 // con un temblor de polvo). Un material compartido; `y0` es el nivel del piso.
 let lampBeamMat = null;
@@ -327,143 +373,6 @@ function lampBeam(x, z, y0) {
   cone.frustumCulled = false;
   cone.renderOrder = 3;
   return cone;
-}
-
-// Ultra: la copa deja de ser sólo matas lisas; alrededor de cada una se reparten hojitas (tarjetas con recorte) que
-// forman el borde irregular y se agitan con las ráfagas. `blobs`: [{ blob: geometría de la mata ya en su lugar, col }].
-function leafCardTexture() {
-  const c = document.createElement('canvas');
-  c.width = c.height = 128;
-  const g = c.getContext('2d');
-  const rr = rand(4242);
-  for (let i = 0; i < 9; i++) {
-    const a = rr() * Math.PI * 2;
-    const d = 8 + rr() * 34;
-    const x = 64 + Math.cos(a) * d;
-    const y = 64 + Math.sin(a) * d;
-    const len = 15 + rr() * 11;
-    const wid = 9 + rr() * 6;
-    const rot = a + (rr() - 0.5) * 1.4;
-    const l = 175 + Math.floor(rr() * 80);
-    g.save();
-    g.translate(x, y);
-    g.rotate(rot);
-    g.fillStyle = `rgb(${l},${l},${l})`;
-    g.beginPath();
-    g.moveTo(-len, 0);
-    g.quadraticCurveTo(-len * 0.1, -wid * 1.3, len, 0);
-    g.quadraticCurveTo(-len * 0.1, wid * 1.3, -len, 0);
-    g.fill();
-    g.strokeStyle = `rgba(80,80,80,0.55)`;
-    g.lineWidth = 1.2;
-    g.beginPath();
-    g.moveTo(-len, 0);
-    g.lineTo(len * 0.85, 0);
-    g.stroke();
-    g.restore();
-  }
-  const t = new THREE.CanvasTexture(c);
-  t.colorSpace = THREE.SRGBColorSpace;
-  t.anisotropy = 4;
-  return t;
-}
-
-function buildLeafCards(blobs, r) {
-  const PER = 64;
-  const mat = withWind(new THREE.MeshLambertMaterial({ map: leafCardTexture(), alphaTest: 0.5, side: THREE.DoubleSide }), 'leaf-cards',
-    `vec3 ip = vec3(0.0);
-     #ifdef USE_INSTANCING
-       ip = instanceMatrix[3].xyz;
-     #endif
-     float G = windGust(ip.xz, uTime);
-     float fl = (0.35 + G * 1.4);
-     transformed.x += sin(uTime * 3.3 + ip.x * 5.0 + ip.z * 3.0) * 0.045 * fl;
-     transformed.y += cos(uTime * 2.7 + ip.z * 4.0 + ip.x * 2.0) * 0.04 * fl;`);
-  const w0 = mat.onBeforeCompile;
-  mat.onBeforeCompile = (sh) => {
-    w0(sh);
-    sh.fragmentShader = sh.fragmentShader
-      .replace('#include <color_fragment>', '#include <color_fragment>\n  diffuseColor.rgb *= 0.66;')
-      .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
-  vec3 Nl = normalize(normal);
-  float rimK = 1.0 - clamp(abs(dot(Nl, normalize(vViewPosition))), 0.0, 1.0);
-  totalEmissiveRadiance += vec3(0.14, 0.42, 0.92) * rimK * rimK * 0.5 + diffuseColor.rgb * 0.16;`);
-  };
-  mat.customProgramCacheKey = () => 'leaf-cards-1';
-  const quad = new THREE.PlaneGeometry(1, 1);
-  const mesh = new THREE.InstancedMesh(quad, mat, blobs.length * PER);
-  const o = new THREE.Object3D();
-  const col = new THREE.Color();
-  const n = new THREE.Vector3();
-  const q = new THREE.Quaternion();
-  const roll = new THREE.Quaternion();
-  const zAxis = new THREE.Vector3(0, 0, 1);
-  const box = new THREE.Box3();
-  let idx = 0;
-  for (const { blob, col: hex } of blobs) {
-    blob.computeBoundingBox();
-    box.copy(blob.boundingBox);
-    const c = box.getCenter(new THREE.Vector3());
-    const sz = box.getSize(new THREE.Vector3());
-    const rx = sz.x / 2;
-    const ry = sz.y / 2;
-    const rz = sz.z / 2;
-    for (let i = 0; i < PER; i++) {
-      // Dirección al azar sobre la esfera, con un sesgo a quedar arriba y a los costados (abajo casi no hay luz).
-      const u = r() * 2 - 1;
-      const th = r() * Math.PI * 2;
-      const rad = Math.sqrt(1 - u * u);
-      n.set(rad * Math.cos(th), u * 0.9 - 0.1, rad * Math.sin(th)).normalize();
-      const k = 0.94 + r() * 0.2;
-      o.position.set(c.x + n.x * rx * k, c.y + n.y * ry * k, c.z + n.z * rz * k);
-      q.setFromUnitVectors(zAxis, n);
-      roll.setFromAxisAngle(zAxis, r() * Math.PI * 2);
-      o.quaternion.copy(q).multiply(roll);
-      o.scale.setScalar(0.85 + r() * 0.7);
-      o.updateMatrix();
-      mesh.setMatrixAt(idx, o.matrix);
-      col.set(hex).offsetHSL((r() - 0.5) * 0.03, 0.04, (r() - 0.35) * 0.1);
-      mesh.setColorAt(idx, col);
-      idx++;
-    }
-  }
-  mesh.instanceMatrix.needsUpdate = true;
-  mesh.instanceColor.needsUpdate = true;
-  mesh.frustumCulled = false;
-  return mesh;
-}
-
-// Una piedra/mata low-poly con vértices desplazados (sin grietas entre caras).
-// El icosaedro unido (mergeVertices, lo caro) es el mismo para cada nivel de detalle: se arma una vez con
-// radio 1 y se copia escalado (son cientos de matas y copas de árboles al entrar).
-const lumpyBase = new Map();
-function lumpy(radius, detail, r, amount = 0.18) {
-  let base = lumpyBase.get(detail);
-  if (!base) {
-    base = new THREE.IcosahedronGeometry(1, detail);
-    base.deleteAttribute('normal');
-    base.deleteAttribute('uv');
-    base = mergeVertices(base);
-    lumpyBase.set(detail, base);
-  }
-  let g = base.clone();
-  const p = g.attributes.position;
-  for (let i = 0; i < p.count; i++) {
-    const k = radius * (1 + (r() - 0.5) * amount * 2);
-    p.setXYZ(i, p.getX(i) * k, p.getY(i) * k * 0.92, p.getZ(i) * k);
-  }
-  g = g.toNonIndexed();
-  g.computeVertexNormals();
-  return g;
-}
-
-function paint(geo, color) {
-  const c = new THREE.Color(color);
-  const n = geo.attributes.position.count;
-  const arr = new Float32Array(n * 3);
-  for (let i = 0; i < n; i++) c.toArray(arr, i * 3);
-  geo.setAttribute('color', new THREE.BufferAttribute(arr, 3));
-  return geo;
 }
 
 // Donde empieza el camino (justo afuera del piso del salón).
@@ -768,7 +677,7 @@ export function buildWorld(scene, tier, kit = null) {
   }
 
   // Luna.
-  const moon = new THREE.Sprite(new THREE.SpriteMaterial({ map: moonTexture(), fog: false, depthWrite: false, transparent: true, color: new THREE.Color(1.6, 1.55, 1.45) }));
+  const moon = new THREE.Sprite(new THREE.SpriteMaterial({ map: moonTexture(), fog: false, depthWrite: false, transparent: true, color: new THREE.Color(1.12, 1.1, 1.05) }));
   moon.position.set(-150, 150, -300);
   moon.scale.setScalar(70);
   moon.renderOrder = -8;
@@ -804,6 +713,7 @@ export function buildWorld(scene, tier, kit = null) {
   };
   const ground = new THREE.Mesh(new THREE.CircleGeometry(220, 64), groundMat);
   groundMat.userData.snowCover = 1.0;
+  groundMat.userData.snowGround = true;
   ground.rotation.x = -Math.PI / 2;
   ground.name = 'ground';
   groundRoot.add(ground);
@@ -845,7 +755,8 @@ export function buildWorld(scene, tier, kit = null) {
     const len = z1 - z0;
     tex.repeat.set(1, len / 4);
     const mesh = new THREE.Mesh(new THREE.PlaneGeometry(PATH_HALF * 2, len), new THREE.MeshLambertMaterial({ map: tex, color }));
-    mesh.material.userData.snowCover = 0.22; // camino pisado: poca nieve
+    // Navidad: camino barrido (nieve en las juntas y amontonada contra los bordes).
+    mesh.material.userData.snowPath = `smoothstep(0.95, 1.6, abs(vSnowW.x)) * 0.55 - 0.06`;
     mesh.rotation.x = -Math.PI / 2;
     mesh.position.set(0, 0.012, (z0 + z1) / 2);
     mesh.name = 'ground';
@@ -869,7 +780,7 @@ export function buildWorld(scene, tier, kit = null) {
       new THREE.MeshLambertMaterial({ map: pTex, color: '#e6d6c3' }),
     );
     plazaFloor.position.set(PLAZA.x, 0.016, PLAZA.z);
-    plazaFloor.material.userData.snowCover = 0.3; // Navidad: la plazoleta, barrida
+    plazaFloor.material.userData.snowPath = `smoothstep(${(PLAZA.r - 1.3).toFixed(2)}, ${PLAZA.r.toFixed(2)}, distance(vSnowW.xz, vec2(${PLAZA.x.toFixed(1)}, ${PLAZA.z.toFixed(1)}))) * 0.5 - 0.06`; // Navidad: barrida
     plazaFloor.name = 'ground';
     groundRoot.add(plazaFloor);
     walkable.push(plazaFloor);
@@ -953,114 +864,9 @@ export function buildWorld(scene, tier, kit = null) {
 
   // ---------- pasto con viento (matitas de varias hojas curvas con puntas luminosas) ----------
   {
-    const makeBlade = (w, hScale, leanX, leanZ, rotY) => {
-      const g = new THREE.BufferGeometry();
-      g.setAttribute('position', new THREE.Float32BufferAttribute([
-        -w, 0, 0, w, 0, 0,
-        -w * 0.78, 0.35 * hScale, leanZ * 0.25, w * 0.78, 0.35 * hScale, leanZ * 0.25,
-        -w * 0.44, 0.72 * hScale, leanZ * 0.65, w * 0.44, 0.72 * hScale, leanZ * 0.65,
-        leanX, 1.05 * hScale, leanZ,
-      ], 3));
-      g.setAttribute('normal', new THREE.Float32BufferAttribute(new Array(7).fill([0, 1, 0]).flat(), 3));
-      const base = new THREE.Color('#21361a');
-      const mid = new THREE.Color('#4f7a38');
-      const tip = new THREE.Color('#c2df82');
-      const cols = [];
-      [0, 0, 0.35, 0.35, 0.72, 0.72, 1].forEach((h) => {
-        const c = h < 0.5 ? base.clone().lerp(mid, h * 2) : mid.clone().lerp(tip, (h - 0.5) * 2);
-        c.toArray(cols, cols.length);
-      });
-      g.setAttribute('color', new THREE.Float32BufferAttribute(cols, 3));
-      g.setIndex([0, 1, 2, 2, 1, 3, 2, 3, 4, 4, 3, 5, 4, 5, 6]);
-      g.rotateY(rotY);
-      return g.toNonIndexed();
-    };
-    // Ultra: hojas con 5 filas (curvas de verdad, punta fina) en vez de 3 y un campo de viento compartido.
-    const makeBladeHD = (w, hScale, leanX, leanZ, rotY, rows = 5) => {
-      const pos = [];
-      const cols = [];
-      const base = new THREE.Color('#1a2e15');
-      const mid = new THREE.Color('#4f7a38');
-      const tip = new THREE.Color('#d2e88e');
-      for (let k = 0; k < rows; k++) {
-        const t = k / (rows - 1);
-        const hw = w * (1 - 0.9 * Math.pow(t, 1.5));
-        const lz = leanZ * t * t;
-        const lx = leanX * t * t;
-        const y = t * 1.05 * hScale;
-        if (k === rows - 1) pos.push(lx, y, lz);
-        else pos.push(lx - hw, y, lz, lx + hw, y, lz);
-        const c = t < 0.5 ? base.clone().lerp(mid, t * 2) : mid.clone().lerp(tip, (t - 0.5) * 2);
-        c.toArray(cols, cols.length);
-        if (k < rows - 1) c.toArray(cols, cols.length);
-      }
-      const idx = [];
-      for (let k = 0; k < rows - 2; k++) idx.push(k * 2, k * 2 + 1, k * 2 + 2, k * 2 + 2, k * 2 + 1, k * 2 + 3);
-      const last = (rows - 2) * 2;
-      idx.push(last, last + 1, last + 2);
-      const g = new THREE.BufferGeometry();
-      g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-      g.setAttribute('normal', new THREE.Float32BufferAttribute(new Array(pos.length / 3).fill([0, 1, 0]).flat(), 3));
-      g.setAttribute('color', new THREE.Float32BufferAttribute(cols, 3));
-      g.setIndex(idx);
-      g.rotateY(rotY);
-      return g.toNonIndexed();
-    };
-    const geo = tier.ultra
-      ? mergeGeometries([
-        makeBladeHD(0.05, 1.0, 0.02, 0.1, 0),
-        makeBladeHD(0.042, 0.82, -0.06, 0.14, 1.15),
-        makeBladeHD(0.042, 0.9, 0.06, -0.12, -1.05),
-        makeBladeHD(0.036, 0.62, 0.02, 0.09, 2.3, 4),
-      ])
-      : mergeGeometries([
-        makeBlade(0.052, 1.0, 0.0, 0.08, 0),
-        makeBlade(0.044, 0.84, -0.05, 0.11, 1.15),
-        makeBlade(0.044, 0.88, 0.05, -0.1, -1.05),
-      ]);
-    const grassGlsl = tier.ultra
-      ? `vec3 ip = vec3(0.0);
-       #ifdef USE_INSTANCING
-         ip = instanceMatrix[3].xyz;
-       #endif
-       float h = clamp(position.y, 0.0, 1.2);
-       float G = windGust(ip.xz, uTime);
-       // Las ráfagas inclinan el pasto hacia donde sopla; cada mata vibra un poco distinto.
-       float bend = (0.12 + G * 1.05 + sin(uTime * 3.1 + ip.x * 1.1 - ip.z * 0.85) * 0.07 * (0.3 + G)) * h * h;
-       transformed.x += bend * 0.26 * 0.82;
-       transformed.z += bend * 0.26 * 0.57;
-       transformed.y -= abs(bend) * 0.06 * h;
-       float camD = distance(ip.xz, cameraPosition.xz);
-       transformed *= mix(0.22, 1.0, smoothstep(1.1, 4.0, camD));`
-      : null;
-    const mat = withWind(new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide }), 'grass-tuft',
-      grassGlsl ?? `vec3 ip = vec3(0.0);
-       #ifdef USE_INSTANCING
-         ip = instanceMatrix[3].xyz;
-       #endif
-       float h = clamp(position.y, 0.0, 1.2);
-       // Ráfagas suaves que viajan por el prado como olas.
-       float gust = sin(uTime * 1.45 + ip.x * 0.26 + ip.z * 0.19) * 0.62
-                  + sin(uTime * 3.1 + ip.x * 1.1 - ip.z * 0.85) * 0.24 + 0.32;
-       float bend = gust * h * h;
-       transformed.x += bend * 0.24;
-       transformed.z += bend * 0.12;
-       transformed.y -= abs(bend) * 0.04 * h;
-       // Cerca de la cámara (tercera persona) las hojas se achican para no tapar la vista.
-       float camD = distance(ip.xz, cameraPosition.xz);
-       transformed *= mix(0.22, 1.0, smoothstep(1.1, 4.0, camD));`);
-    mat.userData.ultra = !!tier.ultra;
-    const grassWind = mat.onBeforeCompile;
-    mat.onBeforeCompile = (sh) => {
-      grassWind(sh);
-      sh.vertexShader = `varying float vGrassH;\n${sh.vertexShader}`.replace('#include <color_vertex>', '#include <color_vertex>\n  vGrassH = clamp(position.y, 0.0, 1.0);');
-      sh.fragmentShader = `varying float vGrassH;\n${sh.fragmentShader}`.replace(
-        '#include <emissivemap_fragment>',
-        `#include <emissivemap_fragment>
-         totalEmissiveRadiance += diffuseColor.rgb * (vGrassH * vGrassH * 0.22);`,
-      );
-    };
-    mat.customProgramCacheKey = () => (tier.ultra ? 'grass-tuft-u1' : 'grass-tuft-2');
+    // El color de la base es el del suelo (la textura del pasto por su tinte): la mata nace del suelo.
+    const geo = tuftGeometry(tier);
+    const mat = tuftMaterial(new THREE.Color('#4a6a3a').multiply(groundMat.color));
     const count = tier.grass;
     const grass = new THREE.InstancedMesh(geo, mat, count);
     const m = new THREE.Object3D();
@@ -1074,13 +880,13 @@ export function buildWorld(scene, tier, kit = null) {
       const z = Math.cos(a) * rad - 2;
       if (onPath(x, z, 0.2) || insideHall(x, z, 0.1) || nearCreek(x, z) || inFeature(x, z) || Math.hypot(x, z) > GARDEN_RADIUS - 0.4) continue;
       m.position.set(x, 0, z);
-      m.rotation.set((r() - 0.5) * 0.3, r() * Math.PI * 2, (r() - 0.5) * 0.3);
-      const s = 0.22 + r() * 0.38;
-      m.scale.set(1 + r(), s, 1);
+      m.rotation.set((r() - 0.5) * 0.16, r() * Math.PI * 2, (r() - 0.5) * 0.16);
+      const s = 0.26 + r() * 0.3;
+      m.scale.set(0.8 + r() * 0.6, s, 0.8 + r() * 0.6);
       m.updateMatrix();
       grass.setMatrixAt(placed, m.matrix);
-      if (outside(x, z)) tint.setHSL(0.36 + r() * 0.06, 0.12 + r() * 0.08, 0.22 + r() * 0.1);
-      else tint.setHSL(0.22 + r() * 0.08, 0.35 + r() * 0.2, 0.45 + r() * 0.2);
+      if (outside(x, z)) tint.setHSL(0.2 + r() * 0.07, 0.34 + r() * 0.14, 0.24 + r() * 0.1);
+      else tint.setHSL(0.2 + r() * 0.09, 0.46 + r() * 0.18, 0.3 + r() * 0.13);
       grass.setColorAt(placed, tint);
       placed++;
     }
@@ -1130,13 +936,12 @@ export function buildWorld(scene, tier, kit = null) {
 
   // ---------- árboles ----------
   {
-    const trunkParts = [];
-    const leafParts = [];
-    const crownBlobs = []; // Ultra: de cada mata de la copa sale una nube de hojitas sueltas
-    const greens = ['#3d5a33', '#4b6b3b', '#56733f', '#35502f'];
-    const blossoms = ['#e7a7bd', '#f0bfcf', '#d98fac'];
+    const greens = ['#5f8a4c', '#6f9a56', '#7ea45a', '#557f49'].map((c) => new THREE.Color(c));
+    const blossoms = ['#e08fae', '#eaa6bf', '#d47c9e'].map((c) => new THREE.Color(c));
     // Jacarandás en flor: copas lila.
-    const jacaranda = ['#9b72d6', '#a884e0', '#8a63c9', '#b597ea'];
+    const jacaranda = ['#8f63d2', '#9d76dc', '#7f56c2'].map((c) => new THREE.Color(c));
+    const pool = createTreePool(groundRoot, tier, 64);
+    pool.begin();
     let placed = 0;
     for (let i = 0; i < 1200 && placed < 64; i++) {
       const a = r() * Math.PI * 2;
@@ -1150,118 +955,44 @@ export function buildWorld(scene, tier, kit = null) {
       if (inFeature(x, z, 2.5)) continue;
       if (Math.hypot(x, z) > GARDEN_RADIUS - 2.5 || nearCreek(x, z, 1.5)) continue;
       if (colliders.circles.some((c) => Math.hypot(c.x - x, c.z - z) < 4)) continue;
-      const blossom = r() < 0.32;
-      const h = 2.3 + r() * 1.9;
-      const trunk = new THREE.CylinderGeometry(0.13, 0.34, h, tier.ultra ? 16 : 8, tier.ultra ? 9 : 1);
-      if (tier.ultra) {
-        // Corteza: surcos verticales que se retuercen con la altura, más gruesos en la base y con nudos.
-        const tp = trunk.attributes.position;
-        const ph = r() * 6.28;
-        for (let i = 0; i < tp.count; i++) {
-          const px = tp.getX(i);
-          const pz = tp.getZ(i);
-          const a = Math.atan2(pz, px);
-          const yy = tp.getY(i) + h / 2;
-          const ridge = 1 + 0.085 * Math.sin(a * 9 + yy * 1.3 + ph) + 0.04 * Math.sin(a * 17 - yy * 2.6 + ph * 2) + 0.05 * Math.exp(-yy * 1.6);
-          tp.setXYZ(i, px * ridge, tp.getY(i), pz * ridge);
-        }
-        trunk.computeVertexNormals();
-      }
-      trunk.translate(x, h / 2, z);
-      trunkParts.push(trunk);
-      // Raíces visibles en la base del tronco.
-      for (let rt = 0; rt < 3; rt++) {
-        const ra = (rt / 3) * Math.PI * 2 + r() * 0.5;
-        const rootG = new THREE.CylinderGeometry(0.04, 0.14, 0.65, 5);
-        rootG.rotateZ(0.55);
-        rootG.rotateY(ra);
-        rootG.translate(x + Math.sin(ra) * 0.24, 0.22, z + Math.cos(ra) * 0.24);
-        trunkParts.push(rootG);
-      }
-      for (let b = 0; b < 3; b++) {
-        const br = new THREE.CylinderGeometry(0.045, 0.11, 1.35, 6);
-        br.translate(0, 0.65, 0);
-        br.rotateZ((b === 0 ? 1 : b === 1 ? -1 : 0.6) * (0.55 + r() * 0.3));
-        br.rotateY((b / 3) * Math.PI * 2 + r() * 0.5);
-        br.translate(x, h * 0.68, z);
-        trunkParts.push(br);
-      }
-      const blobsN = 6 + Math.floor(r() * 4);
-      for (let k = 0; k < blobsN; k++) {
-        const s = 0.95 + r() * 0.95;
-        let g = lumpy(s, tier.ultra ? 2 : 1, r, 0.15);
-        if (tier.ultra) {
-          // Copa redondeada: normales suaves (sin las facetas planas de Alta).
-          g.deleteAttribute('normal');
-          g = mergeVertices(g);
-          g.computeVertexNormals();
-          g = g.toNonIndexed();
-        }
-        g.scale(1.12, 0.82 + r() * 0.22, 1.12);
-        g.translate(x + (r() - 0.5) * 2.1, h + 0.25 + r() * 1.45, z + (r() - 0.5) * 2.1);
-        const pal = blossom ? (placed % 2 ? jacaranda : blossoms) : greens;
-        const col = pal[Math.floor(r() * pal.length)];
-        leafParts.push(paint(g, col));
-        if (tier.ultra) crownBlobs.push({ col, blob: g });
-      }
+      const blossom = r() < 0.34;
+      const kind = blossom ? (placed % 2 ? 1 : 0) : r() < 0.4 ? 2 : 0;
+      const pal = blossom ? (placed % 2 ? jacaranda : blossoms) : greens;
+      const s = 0.82 + r() * 0.5;
+      pool.add(x, z, r() * Math.PI * 2, s, kind, pal[Math.floor(r() * pal.length)]);
       colliders.circles.push({ x, z, r: 0.5, ground: true });
-      addBlob(x, z, 4.2);
+      addBlob(x, z, 3.4 * s);
       placed++;
     }
-    const trunks = new THREE.Mesh(mergeGeometries(trunkParts.map((g) => g.toNonIndexed())), new THREE.MeshLambertMaterial({ color: '#38251a', emissive: '#120a06', flatShading: !tier.ultra }));
-    groundRoot.add(trunks);
-    const leafMat = withWind(new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: !tier.ultra }), 'leaves',
-      `float k = max(0.0, position.y - 1.8);
-       float sway = sin(uTime * 1.05 + position.x * 0.28 + position.z * 0.18);
-       float flutter = sin(uTime * 2.8 + position.x * 1.4 - position.z * 1.2) * 0.015;
-       ${tier.ultra ? 'sway += windGust(position.xz, uTime) * 1.6; flutter *= 1.0 + windGust(position.xz, uTime) * 2.0;' : ''}
-       transformed.x += (sway * 0.048 + flutter) * k;
-       transformed.z += cos(uTime * 0.85 + position.z * 0.24) * 0.036 * k;
-       transformed.y += sin(uTime * 1.9 + position.x * 0.6) * 0.012 * k;`);
-    // De noche las copas reciben luz azul de luna por arriba y reflejo cálido de los faroles por abajo.
-    const wind = leafMat.onBeforeCompile;
-    leafMat.onBeforeCompile = (sh) => {
-      wind(sh);
-      sh.fragmentShader = sh.fragmentShader
-        .replace('#include <color_fragment>', '#include <color_fragment>\n  diffuseColor.rgb *= 0.68;')
-        .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
-  vec3 Nl = normalize(normal);
-  float rimK = 1.0 - clamp(abs(dot(Nl, normalize(vViewPosition))), 0.0, 1.0);
-  float warmUnder = clamp(-Nl.y, 0.0, 1.0);
-  totalEmissiveRadiance += vec3(0.14, 0.42, 0.92) * rimK * rimK * 0.72
-                         + diffuseColor.rgb * warmUnder * 0.22
-                         + vec3(0.28, 0.14, 0.05) * warmUnder * 0.24;`);
-    };
-    leafMat.customProgramCacheKey = () => (tier.ultra ? 'leaves-silueta-u1' : 'leaves-silueta-2');
-    const leaves = new THREE.Mesh(mergeGeometries(leafParts), leafMat);
-    groundRoot.add(leaves);
-    if (tier.ultra && crownBlobs.length) groundRoot.add(buildLeafCards(crownBlobs, r));
+    pool.end();
   }
 
   // Setos abiertos con senderos hacia el valle infinito (permiten salir a caminar sin límite en todas direcciones).
   {
-    const parts = [];
+    const lobes = [];
     const n = Math.round(GARDEN_RADIUS * 2.2);
     for (let i = 0; i < n; i++) {
       const a = (i / n) * Math.PI * 2 + r() * 0.02;
       // Dejamos amplios claros abiertos hacia los 8 rumbos para salir al mundo abierto.
       if (Math.cos(a * 4) > -0.15) continue;
       const rad = GARDEN_RADIUS + 1.2 + r() * 0.6;
-      const g = lumpy(1.0 + r() * 0.45, 1, r, 0.2);
-      g.scale(1, 1.05 + r() * 0.4, 1);
-      g.translate(Math.sin(a) * rad, 0.75 + r() * 0.25, Math.cos(a) * rad);
-      parts.push(paint(g, ['#2f4a2b', '#38552f', '#2a4226'][i % 3]));
+      const k = 0.85 + r() * 0.4;
+      lobes.push([Math.sin(a) * rad, 0.7 + r() * 0.2, Math.cos(a) * rad, k, k * (0.95 + r() * 0.3), k]);
     }
-    if (parts.length) {
-      const hedge = new THREE.Mesh(mergeGeometries(parts), withWind(new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true }), 'hedge',
-        'transformed.x += sin(uTime * 0.6 + position.z * 0.1) * 0.03 * max(0.0, position.y - 1.0);'));
+    if (lobes.length) {
+      const mat = leafMaterial().clone();
+      mat.onBeforeCompile = leafMaterial().onBeforeCompile;
+      mat.customProgramCacheKey = leafMaterial().customProgramCacheKey;
+      mat.color.set('#4d7340');
+      const hedge = new THREE.Mesh(crownGeometry({ lobes, cards: lobes.length * (tier.ultra ? 20 : tier.bloom ? 12 : 8), size: 0.95, seed: 55 }), mat);
+      hedge.name = 'setos';
       groundRoot.add(hedge);
     }
   }
 
   // ---------- faroles ----------
   const poleMat = new THREE.MeshLambertMaterial({ color: '#1d1a1c' });
-  const glassMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(3.4, 2.0, 0.9) });
+  const glassMat = lampGlass();
   const lampSpots = LAMP_SPOTS;
   const lampParts = [];
   const hallLampParts = [];
@@ -1288,8 +1019,8 @@ export function buildWorld(scene, tier, kit = null) {
     const glass = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.34, 0.26), glassMat);
     glass.position.set(x, 3.27, z);
     into.add(glass);
-    const glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTexture(), blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, opacity: tier.bloom ? 0.35 : 0.75 }));
-    glow.scale.setScalar(tier.bloom ? 1.4 : 2);
+    const glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTexture(), color: '#ffb066', blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, opacity: tier.bloom ? 0.42 : 0.7 }));
+    glow.scale.setScalar(2.1);
     glow.position.set(x, 3.27, z);
     into.add(glow);
     colliders.circles.push({ x, z, r: 0.25, ground: i < PATH_LAMPS });
@@ -1302,6 +1033,11 @@ export function buildWorld(scene, tier, kit = null) {
       into.add(l);
     }
   });
+  // Charcos de luz cálida al pie de cada farol, en todos los niveles (un dibujo por grupo).
+  if (!tier.ultra) {
+    groundRoot.add(floorGlowMesh(lampSpots.slice(0, PATH_LAMPS).map(([x, z]) => [x, z, 3.27, false])));
+    scene.add(floorGlowMesh(lampSpots.slice(PATH_LAMPS).map(([x, z]) => [x, z, 3.27, false]), 0.19));
+  }
   if (tier.ultra) {
     // Charcos de luz y estelas de reflejo: los del camino van con el suelo exterior, los del salón quedan siempre.
     groundRoot.add(floorGlowMesh(lampSpots.slice(0, PATH_LAMPS).map(([x, z]) => [x, z, 3.27, false])));
@@ -1328,7 +1064,7 @@ export function buildWorld(scene, tier, kit = null) {
       }
     }
     groundRoot.add(new THREE.Mesh(mergeGeometries(posts.map((g) => g.toNonIndexed())), poleMat));
-    const tops = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.065, 0.065, 0.08, 10), new THREE.MeshBasicMaterial({ color: new THREE.Color(2.9, 1.5, 0.6) }), posts.length);
+    const tops = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.065, 0.065, 0.08, 10), new THREE.MeshBasicMaterial({ color: new THREE.Color(1.9, 0.92, 0.3) }), posts.length);
     const m = new THREE.Object3D();
     let i = 0;
     for (let z = PATH_START; z < SPAWN.z + 4; z += 3.2) {
@@ -1472,45 +1208,9 @@ export function buildWorld(scene, tier, kit = null) {
   {
     const AX = -24;
     const AZ = 8;
-    const parts = [];
-    const trunk = new THREE.CylinderGeometry(0.55, 1.1, 6.5, 9, 3);
-    const tp = trunk.attributes.position;
-    for (let i = 0; i < tp.count; i++) {
-      const y = tp.getY(i);
-      const k = 1 + Math.sin(y * 2.1 + Math.atan2(tp.getZ(i), tp.getX(i)) * 3) * 0.12;
-      tp.setXYZ(i, tp.getX(i) * k, y, tp.getZ(i) * k);
-    }
-    trunk.computeVertexNormals();
-    trunk.translate(AX, 3.25, AZ);
-    parts.push(trunk.toNonIndexed());
-    // Raíces que asoman.
-    for (let i = 0; i < 6; i++) {
-      const a = (i / 6) * Math.PI * 2 + 0.3;
-      const root = new THREE.CylinderGeometry(0.08, 0.32, 2.2, 6);
-      root.rotateZ(Math.PI / 2 - 0.25);
-      root.rotateY(-a);
-      root.translate(AX + Math.cos(a) * 1.1, 0.2, AZ + Math.sin(a) * 1.1);
-      parts.push(root.toNonIndexed());
-    }
-    groundRoot.add(new THREE.Mesh(mergeGeometries(parts.map((g) => { g.deleteAttribute('uv'); return g; })), new THREE.MeshLambertMaterial({ color: '#4a3527', flatShading: true })));
-    // Copa ancha y caída, en capas.
-    const crown = [];
-    const cg = ['#2f4a2c', '#36552f', '#2a4228', '#3d5c34'];
-    for (let i = 0; i < 26; i++) {
-      const a = r() * Math.PI * 2;
-      const d = Math.sqrt(r()) * 4.2;
-      const s = 1.4 + r() * 1.2;
-      const g = new THREE.IcosahedronGeometry(s, 1); // ya viene sin índice
-      g.deleteAttribute('uv');
-      g.scale(1.2, 0.75 + (d / 4.2) * 0.6, 1.2);
-      g.translate(AX + Math.cos(a) * d, 7.4 - (d / 4.2) * 2.2 + r() * 0.8, AZ + Math.sin(a) * d);
-      const c = new THREE.Color(cg[i % cg.length]);
-      const arr = new Float32Array(g.attributes.position.count * 3);
-      for (let v = 0; v < g.attributes.position.count; v++) c.toArray(arr, v * 3);
-      g.setAttribute('color', new THREE.BufferAttribute(arr, 3));
-      crown.push(g);
-    }
-    groundRoot.add(new THREE.Mesh(mergeGeometries(crown), new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true })));
+    const tree = ahuehuete(tier);
+    tree.position.set(AX, 0, AZ);
+    groundRoot.add(tree);
     colliders.circles.push({ x: AX, z: AZ, r: 1.3, ground: true });
     // Farolitos colgando de las ramas (el ahuehuete se ve desde lejos de noche).
     const TINTS = [[2.2, 0.9, 1.3], [2.2, 1.3, 0.5], [0.8, 1.8, 1.6], [2.2, 1.7, 0.6], [1.3, 0.9, 2.0]];
@@ -1648,110 +1348,60 @@ export function buildWorld(scene, tier, kit = null) {
     const CHUNK = 32;
     const RAD = 2; // ventana activa de 5x5 celdas (160x160 m) alrededor de tu personaje
     const MAX_TREES = 130;
-    const MAX_CROWNS = 390;
-    const MAX_GRASS = tier.grass >= 20000 ? 1800 : 1000;
+    const MAX_GRASS = tier.ultra ? 6000 : tier.bloom ? 4200 : 1800;
     const MAX_FLOWERS = 650;
     const MAX_WATER = 260;
     const MAX_STONES = 220;
     const MAX_LAMPS = 32;
 
-    // Geometría de tronco con raíces y ramas para un árbol instanciado.
-    const trunkBase = new THREE.CylinderGeometry(0.14, 0.34, 3.0, 8);
-    trunkBase.translate(0, 1.5, 0);
-    const br1 = new THREE.CylinderGeometry(0.05, 0.11, 1.3, 6).translate(0, 0.65, 0).rotateZ(0.6).translate(0, 2.1, 0);
-    const br2 = new THREE.CylinderGeometry(0.05, 0.11, 1.3, 6).translate(0, 0.65, 0).rotateZ(-0.55).rotateY(2.1).translate(0, 2.0, 0);
-    const rt1 = new THREE.CylinderGeometry(0.04, 0.14, 0.6, 5).rotateZ(0.55).translate(0.22, 0.2, 0);
-    const rt2 = new THREE.CylinderGeometry(0.04, 0.14, 0.6, 5).rotateZ(-0.55).translate(-0.22, 0.2, 0);
-    const trunkUnitGeo = mergeGeometries([trunkBase, br1, br2, rt1, rt2].map((g) => g.toNonIndexed()));
-    const openTrunks = new THREE.InstancedMesh(trunkUnitGeo, new THREE.MeshLambertMaterial({ color: '#38251a', emissive: '#120a06', flatShading: true }), MAX_TREES);
-    openTrunks.frustumCulled = false;
-
-    let crownUnitGeo = lumpy(1.35, tier.ultra ? 2 : 1, rand(99), 0.15);
-    if (tier.ultra) {
-      crownUnitGeo.deleteAttribute('normal');
-      crownUnitGeo = mergeVertices(crownUnitGeo);
-      crownUnitGeo.computeVertexNormals();
-    }
-    const crownMat = withWind(new THREE.MeshLambertMaterial({ flatShading: !tier.ultra }), 'open-leaves',
-      `float k = max(0.0, position.y + 1.0);
-       ${tier.ultra ? 'vec3 ipc = instanceMatrix[3].xyz; k *= 0.7 + windGust(ipc.xz, uTime) * 1.8;' : ''}
-       transformed.x += sin(uTime * 1.1 + position.x * 0.4 + position.z * 0.3) * 0.045 * k;
-       transformed.z += cos(uTime * 0.9 + position.z * 0.35) * 0.035 * k;`);
-    const cw = crownMat.onBeforeCompile;
-    crownMat.onBeforeCompile = (sh) => {
-      cw(sh);
-      sh.fragmentShader = sh.fragmentShader.replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
-        vec3 Nl = normalize(normal);
-        float rimK = 1.0 - clamp(abs(dot(Nl, normalize(vViewPosition))), 0.0, 1.0);
-        float warmU = clamp(-Nl.y, 0.0, 1.0);
-        totalEmissiveRadiance += vec3(0.14, 0.42, 0.92) * rimK * rimK * 0.65 + diffuseColor.rgb * warmU * 0.24;`);
-    };
-    crownMat.customProgramCacheKey = () => (tier.ultra ? 'open-leaves-u1' : 'open-leaves-1');
-    const openCrowns = new THREE.InstancedMesh(crownUnitGeo, crownMat, MAX_CROWNS);
-    openCrowns.frustumCulled = false;
-
-    // Pasto y flores instanciados para el valle infinito.
-    const bladeG = (w, hS, lX, lZ, rY) => {
-      const g = new THREE.BufferGeometry();
-      g.setAttribute('position', new THREE.Float32BufferAttribute([
-        -w, 0, 0, w, 0, 0,
-        -w * 0.78, 0.35 * hS, lZ * 0.25, w * 0.78, 0.35 * hS, lZ * 0.25,
-        -w * 0.44, 0.72 * hS, lZ * 0.65, w * 0.44, 0.72 * hS, lZ * 0.65,
-        lX, 1.05 * hS, lZ,
-      ], 3));
-      g.setAttribute('normal', new THREE.Float32BufferAttribute(new Array(7).fill([0, 1, 0]).flat(), 3));
-      const base = new THREE.Color('#21361a');
-      const mid = new THREE.Color('#4f7a38');
-      const tip = new THREE.Color('#c2df82');
-      const cols = [];
-      [0, 0, 0.35, 0.35, 0.72, 0.72, 1].forEach((h) => (h < 0.5 ? base.clone().lerp(mid, h * 2) : mid.clone().lerp(tip, (h - 0.5) * 2)).toArray(cols, cols.length));
-      g.setAttribute('color', new THREE.Float32BufferAttribute(cols, 3));
-      g.setIndex([0, 1, 2, 2, 1, 3, 2, 3, 4, 4, 3, 5, 4, 5, 6]);
-      g.rotateY(rY);
-      return g.toNonIndexed();
-    };
-    const openGrass = new THREE.InstancedMesh(
-      mergeGeometries([bladeG(0.052, 1, 0, 0.08, 0), bladeG(0.044, 0.85, -0.05, 0.1, 1.1), bladeG(0.044, 0.88, 0.05, -0.1, -1.0)]),
-      withWind(new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide }), tier.ultra ? 'open-grass-u' : 'open-grass',
-        tier.ultra
-          ? `vec3 ip = instanceMatrix[3].xyz;
-         float h = clamp(position.y, 0.0, 1.2);
-         float G = windGust(ip.xz, uTime);
-         float bend = (0.12 + G * 1.05 + sin(uTime * 3.1 + ip.x * 1.1 - ip.z * 0.85) * 0.07 * (0.3 + G)) * h * h;
-         transformed.x += bend * 0.26 * 0.82; transformed.z += bend * 0.26 * 0.57;`
-          : `vec3 ip = instanceMatrix[3].xyz;
-         float h = clamp(position.y, 0.0, 1.2);
-         float bend = (sin(uTime * 1.45 + ip.x * 0.26 + ip.z * 0.19) * 0.6 + 0.3) * h * h;
-         transformed.x += bend * 0.22; transformed.z += bend * 0.11;`),
-      MAX_GRASS,
-    );
+    const openTrees = createTreePool(groundRoot, tier, MAX_TREES);
+    const openGrass = new THREE.InstancedMesh(tuftGeometry(tier), tuftMaterial(), MAX_GRASS);
     openGrass.frustumCulled = false;
+    openGrass.name = 'pasto-abierto';
 
     const openFlowers = new THREE.InstancedMesh(marigoldGeometry(0.08, '#ffffff', rand(77)), marigoldMaterial(), MAX_FLOWERS);
     openFlowers.frustumCulled = false;
 
     // Discos de agua bioluminiscente para los arroyos serpenteantes y lagunitas del camino.
     const waterDiscGeo = new THREE.CircleGeometry(1, 24).rotateX(-Math.PI / 2);
-    const waterDiscMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(0.08, 0.45, 0.72), transparent: true, opacity: 0.9, depthWrite: false });
+    // (opaca: los discos se pisan entre sí y, con transparencia, se veían las uniones como una fila de rayitas)
+    const waterDiscMat = new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, depthWrite: false });
     waterDiscMat.onBeforeCompile = (sh) => {
       sh.uniforms.uTime = uTime;
+      sh.uniforms.uFrost = uFrost;
       sh.vertexShader = `varying vec3 vWPos;\n${sh.vertexShader}`.replace('#include <project_vertex>', 'vec4 wp = modelMatrix * vec4(transformed, 1.0);\n#ifdef USE_INSTANCING\n  wp = modelMatrix * instanceMatrix * vec4(transformed, 1.0);\n#endif\n  vWPos = wp.xyz;\n#include <project_vertex>');
-      sh.fragmentShader = `uniform float uTime;\nvarying vec3 vWPos;\n${sh.fragmentShader}`.replace(
-        '#include <color_fragment>',
-        `#include <color_fragment>
-         float w1 = sin(vWPos.x * 1.8 + vWPos.z * 1.4 - uTime * 2.2) * 0.5 + 0.5;
-         float w2 = cos(vWPos.x * 3.1 - vWPos.z * 2.7 + uTime * 1.7) * 0.5 + 0.5;
-         float bio = smoothstep(0.65, 0.98, w1 * w2);
-         ${tier.ultra ? `// Ultra: arruguitas que el viento empuja y destellos que titilan.
-         float w3 = sin(dot(vWPos.xz, vec2(0.82, 0.57)) * 5.0 - uTime * 1.6 + sin(vWPos.z * 3.0) * 1.5) * 0.5 + 0.5;
-         bio = max(bio, smoothstep(0.86, 1.0, w3) * 0.5);
-         vec2 gl = floor(vWPos.xz * 7.0);
-         float gh = fract(sin(dot(gl, vec2(12.9898, 78.233))) * 43758.5453);
-         bio += step(0.97, gh) * (0.5 + 0.5 * sin(uTime * 3.0 + gh * 90.0)) * 0.6;` : ''}
-         diffuseColor.rgb = mix(vec3(0.03, 0.16, 0.28), vec3(0.18, 1.15, 1.75), bio * 0.75 + 0.12);`,
-      );
+      sh.fragmentShader = `uniform float uTime; uniform float uFrost;
+        varying vec3 vWPos;
+        float owH(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+        float owN(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+          return mix(mix(owH(i), owH(i + vec2(1, 0)), f.x), mix(owH(i + vec2(0, 1)), owH(i + vec2(1, 1)), f.x), f.y); }
+        ${sh.fragmentShader}`.replace('#include <color_fragment>', `#include <color_fragment>
+        {
+          vec2 q = vWPos.xz;
+          // Dos capas de olitas que corren para lados distintos.
+          float a = owN(q * 0.9 + vec2(uTime * 0.32, -uTime * 0.21));
+          float b = owN(q * 2.6 - vec2(uTime * 0.44, uTime * 0.37) + 5.0);
+          float lines = pow(1.0 - abs(a - b), 9.0); // hilos de luz donde se cruzan
+          vec3 V = normalize(cameraPosition - vWPos);
+          float fr = pow(1.0 - clamp(V.y, 0.0, 1.0), 3.0);
+          vec3 sky = mix(vec3(0.16, 0.07, 0.2), vec3(0.09, 0.14, 0.27), uFrost);
+          vec3 c = mix(mix(vec3(0.012, 0.045, 0.085), vec3(0.018, 0.075, 0.12), a), sky, fr * 0.75);
+          c += vec3(0.05, 0.42, 0.62) * lines * mix(0.75, 0.3, uFrost);
+          float gh = owH(floor(q * 5.0));
+          c += vec3(0.2, 0.9, 1.3) * step(0.975, gh) * max(0.0, sin(uTime * 2.4 + gh * 90.0)) * (1.0 - smoothstep(0.1, 0.4, length(fract(q * 5.0) - 0.5))) * mix(0.8, 0.35, uFrost);
+          // Navidad: casi todo congelado, con canales de agua oscura, grietas y nieve soplada.
+          if (uFrost > 0.5) {
+            float k = owN(q * 0.28 + 3.0) * 0.65 + owN(q * 1.1) * 0.35;
+            float ice = smoothstep(0.4, 0.43, k);
+            float crack = 1.0 - smoothstep(0.0, 0.05, abs(owN(q * 1.7 + 9.0) - 0.5));
+            vec3 ic = mix(vec3(0.1, 0.18, 0.29), vec3(0.18, 0.28, 0.42), owN(q * 0.8)) + vec3(0.14, 0.18, 0.22) * crack * 0.7 + sky * fr * 0.5;
+            ic = mix(ic, vec3(0.4, 0.46, 0.62), smoothstep(0.52, 0.8, owN(q * 0.7 + 14.0)));
+            c = mix(c, ic, ice);
+          }
+          diffuseColor.rgb = c;
+        }`);
     };
-    waterDiscMat.customProgramCacheKey = () => (tier.ultra ? 'open-water-bio-u1' : 'open-water-bio-1');
+    waterDiscMat.customProgramCacheKey = () => 'agua-abierta-2';
     const openWater = new THREE.InstancedMesh(waterDiscGeo, waterDiscMat, MAX_WATER);
     openWater.frustumCulled = false;
     openWater.renderOrder = 1;
@@ -1868,22 +1518,22 @@ export function buildWorld(scene, tier, kit = null) {
       new THREE.ConeGeometry(0.16, 0.42, 6).translate(0.08, 0.26, 0.06),
       new THREE.ConeGeometry(0.16, 0.42, 6).translate(-0.08, 0.26, -0.05),
     ].map((g) => g.toNonIndexed()));
-    const openFires = new THREE.InstancedMesh(fireCoreGeo, new THREE.MeshBasicMaterial({ color: new THREE.Color(2.6, 1.35, 0.45) }), MAX_CAMPS);
+    const openFires = new THREE.InstancedMesh(fireCoreGeo, new THREE.MeshBasicMaterial({ color: new THREE.Color(2.1, 0.85, 0.2) }), MAX_CAMPS);
     openCamps.frustumCulled = false;
     openFires.frustumCulled = false;
 
-    groundRoot.add(openTrunks, openCrowns, openGrass, openFlowers, openWater, openStones, openLamps, openLampHeads, openBridges, openCamps, openFires);
+    groundRoot.add(openGrass, openFlowers, openWater, openStones, openLamps, openLampHeads, openBridges, openCamps, openFires);
 
     const dummy = new THREE.Object3D();
     const colTmp = new THREE.Color();
-    const crownCols = ['#3d5a33', '#4b6b3b', '#56733f', '#9b72d6', '#a884e0', '#e7a7bd', '#f0bfcf'].map((c) => new THREE.Color(c));
+    const crownCols = ['#5f8a4c', '#6f9a56', '#7ea45a', '#8f63d2', '#9d76dc', '#e08fae', '#eaa6bf'].map((c) => new THREE.Color(c));
     const flowerCols = [PALETTE.cempasuchil, PALETTE.naranja, PALETTE.amarillo, '#d6246e', '#ff9a1f'].map((c) => new THREE.Color(c));
     let curCx = null;
     let curCz = null;
 
     function rebuildOpenChunks(cx0, cz0) {
       let nT = 0;
-      let nC = 0;
+      openTrees.begin();
       let nG = 0;
       let nF = 0;
       let nW = 0;
@@ -2021,23 +1671,11 @@ export function buildWorld(scene, tier, kit = null) {
             if (Math.hypot(tx, tz) < GARDEN_RADIUS + 3 || inWater(tx, tz) || reserved(tx, tz)) continue;
             if (pond && Math.hypot(tx - pond.x, tz - pond.z) < pond.r + 2.2) continue;
             const sc = 0.85 + cr() * 0.55;
-            dummy.position.set(tx, 0, tz);
-            dummy.rotation.set(0, cr() * Math.PI * 2, 0);
-            dummy.scale.setScalar(sc);
-            dummy.updateMatrix();
-            openTrunks.setMatrixAt(nT++, dummy.matrix);
-            colliders.openCircles.push({ x: tx, z: tz, r: 0.48 * sc });
+            const yaw = cr() * Math.PI * 2;
             const blossomKind = cr() < 0.38 ? (cr() < 0.5 ? 3 : 5) : 0;
-            for (let c = 0; c < 3 && nC < MAX_CROWNS; c++) {
-              dummy.position.set(tx + (cr() - 0.5) * 1.6 * sc, (2.65 + c * 0.45 + cr() * 0.35) * sc, tz + (cr() - 0.5) * 1.6 * sc);
-              dummy.rotation.set(0, cr() * 6, 0);
-              dummy.scale.set((0.95 + cr() * 0.45) * sc, (0.75 + cr() * 0.25) * sc, (0.95 + cr() * 0.45) * sc);
-              dummy.updateMatrix();
-              openCrowns.setMatrixAt(nC, dummy.matrix);
-              const cIdx = blossomKind ? blossomKind + (c % 2) : (c % 3);
-              openCrowns.setColorAt(nC, crownCols[cIdx]);
-              nC++;
-            }
+            openTrees.add(tx, tz, yaw, sc, blossomKind === 3 ? 1 : blossomKind ? 0 : cr() < 0.4 ? 2 : 0, crownCols[blossomKind ? blossomKind + (t % 2) : t % 3]);
+            nT++;
+            colliders.openCircles.push({ x: tx, z: tz, r: 0.48 * sc });
           }
 
           // Matitas de pasto en la celda.
@@ -2048,10 +1686,10 @@ export function buildWorld(scene, tier, kit = null) {
             if (Math.hypot(gx, gz) < GARDEN_RADIUS + 0.5 || inWater(gx, gz)) continue;
             dummy.position.set(gx, 0, gz);
             dummy.rotation.set((cr() - 0.5) * 0.2, cr() * Math.PI * 2, (cr() - 0.5) * 0.2);
-            dummy.scale.set(1 + cr() * 0.8, 0.25 + cr() * 0.42, 1);
+            dummy.scale.set(0.9 + cr() * 0.7, 0.28 + cr() * 0.34, 0.9 + cr() * 0.7);
             dummy.updateMatrix();
             openGrass.setMatrixAt(nG, dummy.matrix);
-            colTmp.setHSL(0.23 + cr() * 0.08, 0.38 + cr() * 0.2, 0.46 + cr() * 0.18);
+            colTmp.setHSL(0.21 + cr() * 0.08, 0.44 + cr() * 0.18, 0.29 + cr() * 0.13);
             openGrass.setColorAt(nG, colTmp);
             nG++;
           }
@@ -2076,8 +1714,7 @@ export function buildWorld(scene, tier, kit = null) {
         }
       }
 
-      openTrunks.count = nT;
-      openCrowns.count = nC;
+      openTrees.end();
       openGrass.count = nG;
       openFlowers.count = nF;
       openWater.count = nW;
@@ -2087,9 +1724,6 @@ export function buildWorld(scene, tier, kit = null) {
       openBridges.count = nB;
       openCamps.count = nCp;
       openFires.count = nCp;
-      openTrunks.instanceMatrix.needsUpdate = true;
-      openCrowns.instanceMatrix.needsUpdate = true;
-      if (openCrowns.instanceColor) openCrowns.instanceColor.needsUpdate = true;
       openGrass.instanceMatrix.needsUpdate = true;
       if (openGrass.instanceColor) openGrass.instanceColor.needsUpdate = true;
       openFlowers.instanceMatrix.needsUpdate = true;

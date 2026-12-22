@@ -230,14 +230,14 @@ function smokeMaterial(pixelRatio) {
         p.xz += uWind * (t * t * 7.0) + vec2(sin(t * 6.0 + aSeed * 30.0), cos(t * 5.0 + aSeed * 17.0)) * 0.35 * t;
         vA = smoothstep(0.0, 0.08, t) * (1.0 - smoothstep(0.55, 1.0, t)) * step(-1000.0, aBase.y);
         vec4 mv = modelViewMatrix * vec4(p, 1.0);
-        gl_PointSize = clamp((0.9 + t * 3.6) * 300.0 * uPx / max(-mv.z, 1.0), 1.0, 180.0);
+        gl_PointSize = clamp((1.3 + t * 5.2) * 300.0 * uPx / max(-mv.z, 1.0), 1.0, 180.0);
         gl_Position = projectionMatrix * mv;
       }`,
     fragmentShader: `varying float vA; varying float vT;
       void main(){
         vec2 d = gl_PointCoord - 0.5;
         float r = dot(d, d) * 4.0;
-        float a = (1.0 - smoothstep(0.2, 1.0, r)) * vA * 0.3;
+        float a = max(0.0, exp(-r * 3.2) - 0.04) * vA * 0.26; // bien esfumado: de lejos parecían burbujas
         if (a < 0.003) discard;
         gl_FragColor = vec4(mix(vec3(0.62, 0.62, 0.68), vec3(0.42, 0.45, 0.55), vT), a);
       }`,

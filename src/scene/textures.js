@@ -814,12 +814,41 @@ export function moonTexture() {
   g.beginPath();
   g.arc(256, 256, 74, 0, Math.PI * 2);
   g.fill();
-  g.fillStyle = 'rgba(185,168,142,0.32)';
-  for (const [x, y, r] of [[232, 236, 16], [280, 272, 13], [260, 212, 9], [224, 280, 11], [248, 254, 7], [272, 240, 6]]) {
+  // Mares: manchas suaves que se funden (antes eran círculos de borde duro), y un par de cráteres con rayos.
+  g.save();
+  g.beginPath();
+  g.arc(256, 256, 74, 0, Math.PI * 2);
+  g.clip();
+  for (const [x, y, r, k] of [[232, 228, 26, 0.5], [214, 252, 24, 0.42], [258, 218, 18, 0.42], [276, 236, 17, 0.4], [228, 280, 20, 0.34], [284, 262, 14, 0.36], [246, 250, 16, 0.26], [204, 226, 14, 0.3], [262, 292, 12, 0.18]]) {
+    const m = g.createRadialGradient(x, y, r * 0.15, x, y, r);
+    m.addColorStop(0, `rgba(150,138,132,${k})`);
+    m.addColorStop(0.6, `rgba(160,146,136,${k * 0.6})`);
+    m.addColorStop(1, 'rgba(170,155,140,0)');
+    g.fillStyle = m;
+    g.fillRect(x - r, y - r, r * 2, r * 2);
+  }
+  for (const [x, y, r] of [[262, 312, 5], [292, 214, 3.5], [218, 206, 3]]) {
+    g.strokeStyle = 'rgba(255,252,240,0.35)';
+    g.lineWidth = 1;
+    for (let k = 0; k < 9; k++) {
+      const a = k * 0.7 + x;
+      g.beginPath();
+      g.moveTo(x, y);
+      g.lineTo(x + Math.cos(a) * r * 4.5, y + Math.sin(a) * r * 4.5);
+      g.stroke();
+    }
+    g.fillStyle = 'rgba(255,253,244,0.8)';
     g.beginPath();
-    g.arc(x, y, r, 0, Math.PI * 2);
+    g.arc(x, y, r * 0.7, 0, Math.PI * 2);
     g.fill();
   }
+  // Borde apenas en sombra: se lee como una esfera.
+  const limb = g.createRadialGradient(248, 248, 40, 256, 256, 75);
+  limb.addColorStop(0, 'rgba(120,100,110,0)');
+  limb.addColorStop(1, 'rgba(120,100,120,0.34)');
+  g.fillStyle = limb;
+  g.fillRect(180, 180, 152, 152);
+  g.restore();
   moonTex = toTexture(c, { release: true });
   return moonTex;
 }

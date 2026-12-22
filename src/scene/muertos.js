@@ -4,6 +4,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { releaseAfterUpload } from './release.js';
+import { peek } from './peek.js';
 import { surfaceCanvas, surfaceTexture } from './textures.js';
 
 export const PALETTE = {
@@ -394,6 +395,7 @@ export function marigoldGeometry(r = 0.1, color = PALETTE.cempasuchil, rnd = Mat
 
 export function marigoldMaterial() {
   const mat = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: !ultraFlowers, side: THREE.DoubleSide, emissive: '#752d00', emissiveIntensity: ultraFlowers ? 0.5 : 0.62 });
+  mat.userData.snowAmt = 0.1; // en Navidad el cempasúchil sigue naranja vivo: apenas una pizca de nieve
   if (ultraFlowers) {
     // Terciopelo: de cerca, la luz que pasa por los pétalos por detrás se ve cálida y el borde brilla.
     mat.onBeforeCompile = (sh) => {
@@ -427,7 +429,7 @@ export function marigoldCluster(points, { r = 0.1, rnd = Math.random, colors = [
     g.translate(x, y, z);
     return g;
   });
-  return new THREE.Mesh(mergeGeometries(parts), marigoldMaterial());
+  return new THREE.Mesh(mergeGeometries(parts), peek(marigoldMaterial()));
 }
 
 // Hilera de banderitas de papel picado colgando entre dos puntos.
@@ -440,6 +442,7 @@ function picadoMaterial(color, variant) {
       map: papelPicadoMask(variant), color, transparent: true, alphaTest: 0.5, side: THREE.DoubleSide,
       emissive: color, emissiveIntensity: 0.4,
     });
+    mat.userData.snowAmt = 0.12;
     if (ultraFlowers) {
       // Ultra: papel de china. Se ve la fibra, se transluce con la luz de atrás y los bordes recortados brillan un poquito.
       mat.onBeforeCompile = (sh) => {
@@ -455,6 +458,7 @@ function picadoMaterial(color, variant) {
       };
       mat.customProgramCacheKey = () => 'picado-papel-u1';
     }
+    peek(mat, { hang: true });
     picadoMats.set(k, mat);
   }
   return picadoMats.get(k);

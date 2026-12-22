@@ -27,6 +27,8 @@ import { createElevator } from './scene/elevator.js';
 import { createSpirits, MEADOW } from './scene/spirits.js';
 import { setUltraPets } from './scene/petRig.js';
 import { createHeaven, FLOORS, NIGHT } from './scene/heaven.js';
+import { updatePeek } from './scene/peek.js';
+import { setFrost } from './scene/flora.js';
 import { navidadOn, setNavidadChoice, loadNavidadKit, applyWinter, snowCover, createNavidad, SNOW_GOAL } from './scene/navidad.js';
 import { createCharacter, setUltraCharacters, setXmasHats } from './scene/character.js';
 import { createOfferFx } from './scene/gifts3d.js';
@@ -101,7 +103,7 @@ import { GUIDE_STEPS, ART, renderGuide } from './guide.js';
   void PICADO_COLORS;
 }
 import { portraitCanvas } from './scene/textures.js';
-import { setMusic, setSounds, isMusicOn, isSoundsOn, sparkle, tick, pauseAll, ding, setRiver, setMood, step, boop, clink, liftDoors, liftHum, petVoice, jingle, setWinter, setFire, skate, penguinChirp } from './audio.js';
+import { setMusic, setSounds, isMusicOn, isSoundsOn, sparkle, tick, pauseAll, ding, setRiver, setMood, step, boop, clink, liftDoors, liftHum, petVoice, jingle, setWinter, setFire, skate, penguinChirp, bells } from './audio.js';
 import { TIERS, isMobile, pickTier, savedQuality, saveQuality, stepDownForSession, bootOk, bootAlive, createQualityMonitor, createAdaptiveResolution, reducedMotion } from './quality.js';
 import { FEATURED } from '../server/seed.js';
 
@@ -412,6 +414,7 @@ function sizeWatercolor() {
 // navegador puede mostrarlo vacío, en negro, hasta el próximo dibujo. Por eso el evento sólo avisa y
 // el cambio se hace al empezar el cuadro, justo antes de dibujar. Y si el tamaño no cambió (en el
 // celular 'resize' salta seguido: barra del navegador, teclado), no se toca nada.
+const peekAt = new THREE.Vector3();
 let sizeDirty = false;
 let lastW = 0;
 let lastH = 0;
@@ -591,6 +594,7 @@ async function buildScene() {
   setIceLake(NAVIDAD); // la laguna congelada: el claro queda libre de árboles y flores
   // Papel picado de posada: rojo, verde, blanco, dorado y celeste escarcha.
   if (NAVIDAD) PICADO_COLORS.splice(0, PICADO_COLORS.length, '#d4202f', '#1f8a4c', '#f4efe6', '#e8b33c', '#b3122a', '#2f9d63', '#9fc4e8');
+  setFrost(NAVIDAD); // antes de armar: hay colores (juncos) que se eligen al crear
   setupRenderer();
   world = buildWorld(scene, tier, ultra?.kit ?? null);
   if (NAVIDAD) applyWinter(scene, world, NIGHT, tier);
@@ -628,7 +632,7 @@ async function buildScene() {
     haptic(8);
   });
   scene.add(controls.marker);
-  me = createCharacter({ hue: visitorHue, light: tierName !== 'low' });
+  me = createCharacter({ hue: visitorHue, light: tierName !== 'low', glow: NAVIDAD ? 0.8 : 2.2 });
   scene.add(me.group);
   spirits = createSpirits(scene, { blocked: controls.blocked, tier });
   await breathe();
@@ -734,7 +738,7 @@ async function buildScene() {
     canvas.style.cursor = hit && hit.distance < 16 && (key !== null || (hit.object.userData.kind && hit.object.userData.kind !== 'wall')) ? 'pointer' : '';
   });
   controls.onMove(hideHint);
-  if (new URLSearchParams(location.search).has('debug')) window.__huellita = { controls, camera, scene, renderer, get aoPass() { return aoPass; }, THREE, get xmas() { return xmas; }, boardSleigh: () => boardSleigh(), get sleighing() { return sleighing; }, spirits, elevator, get me() { return me; }, get world() { return world; }, hall, qualityMonitor, adaptive, get quality() { return activeTierName; }, startWalk: (id) => startWalk(memorials.find((m) => m.id === id)),
+  if (new URLSearchParams(location.search).has('debug')) window.__huellita = { controls, camera, scene, renderer, get aoPass() { return aoPass; }, THREE, get xmas() { return xmas; }, boardSleigh: () => boardSleigh(), eve: () => { eveTest = true; eveAt = -1e9; }, lanterns, get sleighing() { return sleighing; }, spirits, elevator, get me() { return me; }, get world() { return world; }, hall, qualityMonitor, adaptive, get quality() { return activeTierName; }, startWalk: (id) => startWalk(memorials.find((m) => m.id === id)),
     goFloor: (f) => goFloor(f, true, true),
     ogCard: async (id) => { const m = memorials.find((x) => x.id === id); return (await drawOgCard(m, photoSrc(m))).toDataURL('image/jpeg', 0.88); } };
 
@@ -769,6 +773,8 @@ async function buildScene() {
     uTime.value = t;
     tome3d?.update(t);
     controls.update(dt);
+    // Lo que queda entre la cámara y tu personaje se cala para no taparlo (scene/peek.js).
+    updatePeek(renderer, camera, peekAt.copy(controls.player.pos).setY(controls.player.pos.y + 0.75), controls.mode === 'follow' && !controls.flying);
     const P = controls.player;
     const ride = sleighing ? sleighRide : activeRide();
     if (ride) {
@@ -965,6 +971,7 @@ async function refresh(pending = null) {
     } else walking = w;
   }
   hall?.render(memorials);
+  dressTree();
   spirits?.setPack(memorials, walking?.id, currentFloor());
   renderStats(r.stats);
   renderBirthdays();
@@ -974,8 +981,23 @@ async function refresh(pending = null) {
   return r;
 }
 
+// Las fotos de las huellitas, colgadas en el árbol de Navidad (scene/ornaments.js): Luca, las tuyas y las demás, que
+// rotan cada día para que todas pasen por el árbol. Con la carga ya terminada, para no demorar la entrada.
+let treeT = 0;
+function dressTree() {
+  if (!xmas?.ornaments) return;
+  clearTimeout(treeT);
+  treeT = setTimeout(() => {
+    const day = Math.floor(Date.now() / 86400000);
+    const turn = (m) => { let h = day; for (const ch of m.id) h = (Math.imul(h, 31) + ch.charCodeAt(0)) >>> 0; return h; };
+    const rank = (m) => (m.featured ? 0 : isMine(m) ? 1 : 2);
+    const list = memorials.filter((m) => m.photo).sort((a, b) => rank(a) - rank(b) || turn(a) - turn(b));
+    xmas.ornaments.set(list, hall.petTexture);
+  }, introDone ? 0 : 5000);
+}
+
 function renderStats(s) {
-  const txt = `${s.memorials.toLocaleString('es-AR')} huellitas · ${s.candles.toLocaleString('es-AR')} velas encendidas`;
+  const txt = `${s.memorials.toLocaleString('es-AR')} ${s.memorials === 1 ? 'huellita' : 'huellitas'} · ${s.candles.toLocaleString('es-AR')} ${s.candles === 1 ? 'vela encendida' : 'velas encendidas'}`;
   $('#stats').textContent = txt;
   $('#menu-foot').textContent = `${txt}${api.mode === 'local' ? ' · Modo demo: lo que sumes queda en este navegador.' : ''}`;
 }
@@ -2464,7 +2486,7 @@ function timeAgo(at) {
   const withStyle = (h, st, out = outfitOf(h)) => out * 360 + (((baseOf(h) - styleOf(h) + st) % 360) + 360) % 360;
   const swapCharacter = (h) => {
     const old = me;
-    me = createCharacter({ hue: h, light: tierName !== 'low' });
+    me = createCharacter({ hue: h, light: tierName !== 'low', glow: NAVIDAD ? 0.8 : 2.2 });
     me.group.position.copy(old.group.position);
     me.group.rotation.y = old.group.rotation.y;
     old.group.parent?.remove(old.group);
@@ -3271,6 +3293,12 @@ function computeAction() {
     if (pg) return { kind: 'penguin', ic: '🐧', lbl: pg.chick ? 'Saludar al pichón' : 'Saludar al pingüino', key: `penguin:${pg.chick ? 1 : 0}`, run: () => { xmas.penguins.poke(pg.i); penguinChirp(pg.chick); me.wave?.(); haptic(8); } };
   }
   if (xmas?.snowman && currentFloor() === 0 && P.pos.distanceTo(xmas.snowman.pos) < 2.8) return { kind: 'snow', ic: '⛄', lbl: 'Sumar nieve', key: 'snow', run: addSnow };
+  if (xmas?.ornaments && currentFloor() === 0) {
+    if (eveReady() && P.pos.distanceTo(xmas.ornaments.center) < 6.2) return { kind: 'eve', ic: '✨', lbl: 'Encender la Nochebuena', key: 'eve', run: lightEve };
+    const orn = xmas.ornaments.nearest(P.pos, P.heading);
+    const m = orn && memorials.find((x) => x.id === orn.id);
+    if (m) return { kind: 'visit', ic: '🎄', lbl: m.name, key: `o:${m.id}`, run: () => visitHere(m, orn.photo) };
+  }
   if (currentFloor() === 0 && P.pos.distanceTo(_v.set(JAR_POS.x, 0, JAR_POS.z)) < 3.2) return { kind: 'jar', ic: '🫙', lbl: 'Frasco', key: 'jar', run: () => { clink(); openJar(); } };
   const c = spirits?.companion;
   // Paseando, el botón es la pelota; si te quedás quieto un rato al lado de tu mascota, acariciarla.
@@ -3290,6 +3318,7 @@ function updateAction() {
   if (!a) return;
   $('#act-ic').textContent = a.ic;
   $('#act-lbl').textContent = a.lbl;
+  btn.classList.toggle('wide', a.lbl.length > 11);
   btn.dataset.kind = a.kind;
   btn.setAttribute('aria-label', a.kind === 'visit' ? `Visitar a ${a.lbl}` : a.kind === 'gestures' ? 'Gestos y frases' : a.lbl);
   btn.classList.remove('pop');
@@ -4193,6 +4222,7 @@ function personalizeSplash() {
 
 // ---------- el Prado y el paseo con su espíritu ----------
 let walking = null; // la huellita cuyo espíritu te acompaña
+const reunited = new Set(); // con quiénes ya te reencontraste en esta visita
 const canWalk = (m) => !!renderer && !!m && (m.featured || isMine(m));
 const walkHud = $('#walk-hud');
 
@@ -4207,14 +4237,17 @@ function startWalk(m, { quiet = false } = {}) {
   spirits.setPack(memorials, m.id);
   // Que el espíritu aparezca adelante de donde estás ahora (no de donde estabas en el cuadro anterior).
   spirits.setPlayer(controls.player.pos, controls.player.heading, controls.player.moving, 0.016);
-  spirits.walk(m, from);
+  // La primera vez en la visita, el reencuentro: aparece a lo lejos y viene corriendo a buscarte.
+  const reunion = !quiet && !reunited.has(m.id);
+  reunited.add(m.id);
+  spirits.walk(m, from, { far: reunion });
   walkHud.hidden = false;
   $('#walk-photo').src = photoSrc(m);
   $('#walk-name').textContent = m.name;
   document.body.classList.add('walking');
   hideHint();
   haptic([10, 40, 10]);
-  if (!quiet) toast(`✨ ${m.name} viene a tu lado…`);
+  if (!quiet) toast(reunion ? `✨ Mirá quién viene…` : `✨ ${m.name} viene a tu lado…`);
   heartbeat();
 }
 function goMeadow() {
@@ -4498,6 +4531,35 @@ async function addSnow() {
     snowBusy = false;
   }
 }
+// ---------- Nochebuena ----------
+// El 24 y el 25 de diciembre, al pie del árbol: campanadas lejanas y sube un farolito por cada huellita del jardín, con
+// su nombre. Se puede repetir (con un descanso entre una y otra). `?nochebuena` la prueba cualquier día.
+let eveTest = new URLSearchParams(location.search).has('nochebuena');
+let eveAt = -1e9;
+const isEve = () => { const d = new Date(); return eveTest || (d.getMonth() === 11 && (d.getDate() === 24 || d.getDate() === 25)); };
+const eveReady = () => !!xmas && !!lanterns && isEve() && performance.now() - eveAt > 90000;
+function lightEve() {
+  if (!eveReady()) return;
+  eveAt = performance.now();
+  const c = xmas.ornaments.center;
+  // Luca, las tuyas y después las demás: hasta 24 para que se lean y no pesen.
+  const rank = (m) => (m.featured ? 0 : isMine(m) ? 1 : 2);
+  const list = [...memorials].sort((a, b) => rank(a) - rank(b) || (b.candles || 0) - (a.candles || 0)).slice(0, 24);
+  bells(7);
+  haptic([10, 60, 10, 60, 20]);
+  me?.offer();
+  toast('✨ Esta noche, una luz por cada huellita. Feliz Navidad 🤍');
+  list.forEach((m, i) => setTimeout(() => {
+    if (!lanterns || world.colliders.up) return;
+    // Salen en ronda alrededor del árbol, empezando por el lado donde estás.
+    const P = controls.player.pos;
+    const a = Math.atan2(P.x - c.x, P.z - c.z) + (i % 2 ? 1 : -1) * Math.ceil(i / 2) * 0.42;
+    const from = new THREE.Vector3(c.x + Math.sin(a) * 4.1, 1.1, c.z + Math.cos(a) * 4.1);
+    lanterns.release(from, { label: m.name, scale: 1.25 });
+    lanterns.burst(from);
+    if (i % 3 === 0) sparkle();
+  }, 900 + i * 750));
+}
 function throwBall() {
   if (!spirits || !controls) return;
   me.throw();
@@ -4580,6 +4642,23 @@ function wireSpirits() {
     if (type === 'bounce') return tick();
     if (type === 'splash') return step('water');
     if (!a) return;
+    if (type === 'reunion') {
+      // Te das vuelta hacia tu mascota, la abrazás y sale el corazón.
+      petVoice(a.kind);
+      sparkle();
+      haptic([14, 50, 14, 50, 30]);
+      if (controls && !controls.player.moving && !sleighing) {
+        const P = controls.player;
+        P.heading = Math.atan2(a.pos.x - P.pos.x, a.pos.z - P.pos.z);
+        me?.hug();
+        offerFx?.hug(a.pos.clone().setY(a.pos.y + 0.4), P.pos.clone().setY(P.pos.y + 1.1));
+      }
+      setTimeout(() => petVoice(a.kind), 1500);
+      toast(`🤍 ${a.name} te reconoció enseguida`);
+      once('tip-ball', () => setTimeout(() => toast('🎾 Tocá la pelota para tirársela'), 6500));
+      return;
+    }
+    if (type === 'arrived' && a.role === 'companion' && a.state === 'reunion') { sparkle(); return; }
     if (type === 'arrived' && a.role === 'companion') {
       sparkle();
       petVoice(a.kind);

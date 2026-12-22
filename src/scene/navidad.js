@@ -9,11 +9,16 @@
 // Los colores de las piezas vienen pintados en los vértices (con la oclusión de Cycles ya multiplicada):
 // cada pieza es un solo material, sin texturas.
 import * as THREE from 'three';
+import { mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import {
   uTime, HALL_CENTER, HALL_RADIUS, ROOM_R, ROOM_WALL_H, ROOM_ARCS, CORRIDOR, corridorFrame, CORRIDOR_DEG, PLAZA, LAMP_SPOTS,
   PATH_HALF, PATH_START, BRIDGE, WIND_DIR, ELEVATOR_POSITIONS, LIFT_DEGS, LIFT_WIDTH, groundY, onPath, inFeature, inWater, insideHall, nearCreek, MEADOW, MEADOW_R, ICE_LAKE,
 } from './world.js';
 import { glowTexture } from './textures.js';
+import { setFrost } from './flora.js';
+import { peek } from './peek.js';
+import { createOrnaments } from './ornaments.js';
+import { pineSprigs } from './pine.js';
 import { jingle } from '../audio.js';
 import { createSleighRide } from './sleighride.js';
 import { createVillage } from './village.js';
@@ -89,10 +94,12 @@ export async function loadNavidadKit() {
 const WINTER = {
   top: '#060b22', mid: '#16244e', low: '#4b5a92', horizon: '#ffb784',
   fog: '#2b3658', bg: '#0b1230', hemiSky: '#9fb2e6', hemiGround: '#3c4666', key: '#cfd8ff',
+  hemiK: 0.86, moonK: 1.25,
 };
 
 export function applyWinter(scene, world, nightPalette, tier) {
   if (nightPalette) Object.assign(nightPalette, WINTER);
+  setFrost(true); // el pasto y las hojas: secos y escarchados (flora.js)
   const paint = () => {
     const U = world.sky.material.uniforms;
     if (U.uWinter) U.uWinter.value = 1;
@@ -105,6 +112,8 @@ export function applyWinter(scene, world, nightPalette, tier) {
     world.hemi.color.set(WINTER.hemiSky);
     world.hemi.groundColor.set(WINTER.hemiGround);
     world.moonLight.color.set(WINTER.key);
+    world.hemi.intensity = WINTER.hemiK;
+    world.moonLight.intensity = WINTER.moonK;
   };
   paint();
   // Los modos del cielo (atardecer, lluvia de estrellas) también nevados: se pinta encima.
@@ -143,22 +152,15 @@ export function applyWinter(scene, world, nightPalette, tier) {
     // El pasto apenas asoma: más bajito y escarchado.
     if (o.name === 'pasto' && o.isInstancedMesh) {
       const m = new THREE.Matrix4();
-      const s = new THREE.Matrix4().makeScale(0.8, 0.4, 0.8);
-      const col = new THREE.Color();
-      const frost = new THREE.Color('#d7e2f0');
+      const s = new THREE.Matrix4().makeScale(0.75, 0.62, 0.75);
       for (let i = 0; i < o.count; i++) {
         o.getMatrixAt(i, m);
         o.setMatrixAt(i, m.multiply(s));
-        if (o.instanceColor) {
-          o.getColorAt(i, col);
-          o.setColorAt(i, col.lerp(frost, 0.8));
-        }
       }
       o.instanceMatrix.needsUpdate = true;
-      if (o.instanceColor) o.instanceColor.needsUpdate = true;
       // Bajo la nieve queda la mitad de las matas (el cambio de calidad ajusta `count`: se achica también el tope).
-      o.userData.snowKeep = 0.45;
-      o.count = Math.round(o.count * 0.45);
+      o.userData.snowKeep = 0.3;
+      o.count = Math.round(o.count * 0.3);
     }
   });
   void tier;
@@ -190,7 +192,7 @@ float snwN(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f)
 const SNOW_FRAG = `float snowK = 0.0;
 {
   vec3 sn = normalize(vSnowN);
-  float up = smoothstep(0.3, 0.78, sn.y);
+  float up = smoothstep(0.3, 0.78, sn.y SNOW_LIFT);
   float roofed = (1.0 - step(uSnowHall.z, length(vSnowW.xz - uSnowHall.xy))) * (1.0 - step(uSnowHall.w, vSnowW.y));
   for (int i = 0; i < 5; i++) {
     vec2 d = vSnowW.xz - uSnowCor[i].xy;
@@ -199,10 +201,38 @@ const SNOW_FRAG = `float snowK = 0.0;
     roofed = max(roofed, step(-0.8, s) * step(s, ${(CORRIDOR.len + 0.6).toFixed(2)}) * step(t, ${(CORRIDOR.hw + CORRIDOR.wall + 0.15).toFixed(2)}) * step(vSnowW.y, ${(CORRIDOR.h + 0.15).toFixed(2)}));
   }
   float n = snwN(vSnowW.xz * 0.8) * 0.6 + snwN(vSnowW.xz * 3.3 + vSnowW.y) * 0.4;
-  float cover = smoothstep(0.0, 0.3, n + uSnowCover - 0.62 + (up - 0.5) * 0.5);
+  #ifdef SNOW_PATH
+    // Camino barrido: la nieve queda en las juntas de los adoquines, amontonada en los bordes y en algún manchón.
+    float lum = dot(diffuseColor.rgb, vec3(0.3, 0.59, 0.11));
+    float joint = 1.0 - smoothstep(0.07, 0.17, lum + (snwN(vSnowW.xz * 9.0) - 0.5) * 0.06);
+    float drift = smoothstep(0.5, 0.8, n + SNOW_PATH);
+    float cover = max(joint * 0.9, drift * (0.75 + 0.25 * snwN(vSnowW.xz * 14.0)));
+  #else
+    float cover = smoothstep(0.0, 0.3, n + uSnowCover - 0.62 + (up - 0.5) * 0.5);
+  #endif
   snowK = up * cover * (1.0 - roofed) * uSnowAmt;
-  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.9, 0.93, 1.0), snowK);
+  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.86, 0.9, 1.0) SNOW_TINT, snowK);
 }`;
+// Suelo nevado: médanos suaves, ondulaciones del viento y grano, como relieve en la normal (la luna y los faroles los
+// modelan) y con los huecos más azules. Ruido con derivada exacta: tres muestras en total.
+const SNOW_DUNE_HEAD = `vec3 snwD(vec2 p){ vec2 i = floor(p), f = fract(p); vec2 u = f * f * (3.0 - 2.0 * f), du = 6.0 * f * (1.0 - f);
+  float a = snwH(i), b = snwH(i + vec2(1.0, 0.0)), c = snwH(i + vec2(0.0, 1.0)), d = snwH(i + vec2(1.0, 1.0));
+  float k = a - b - c + d;
+  return vec3(a + (b - a) * u.x + (c - a) * u.y + k * u.x * u.y, du * (vec2(b - a, c - a) + k * u.yx)); }
+vec3 snowDune = vec3(0.0);
+`;
+const SNOW_DUNE_COLOR = `{
+  vec2 dp = vSnowW.xz;
+  float dcam = distance(cameraPosition, vSnowW);
+  vec3 d1 = snwD(dp * 0.17 + 3.7);
+  vec3 d2 = snwD(dp * vec2(0.62, 1.15) + vec2(d1.x * 2.2, 0.0));
+  vec3 d3 = snwD(dp * 5.2);
+  float fine = 1.0 - smoothstep(7.0, 26.0, dcam);
+  snowDune.x = d1.x * 0.6 + d2.x * 0.4;
+  snowDune.yz = d1.yz * 0.17 * 1.15 + d2.yz * vec2(0.62, 1.15) * 0.17 * (1.0 - smoothstep(30.0, 90.0, dcam)) + d3.yz * 5.2 * 0.014 * fine;
+  diffuseColor.rgb *= mix(vec3(1.0), mix(vec3(0.7, 0.78, 0.97), vec3(1.05, 1.04, 1.02), smoothstep(0.25, 0.75, snowDune.x)), snowK);
+}`;
+const SNOW_DUNE_NORMAL = `normal = normalize(normal - (viewMatrix * vec4(snowDune.y, 0.0, snowDune.z, 0.0)).xyz * snowK);`;
 const SNOW_PBR = `metalnessFactor = mix(metalnessFactor, 0.0, snowK);
 roughnessFactor = mix(roughnessFactor, 0.62, snowK);`;
 const SNOW_GLINT = `{
@@ -225,17 +255,22 @@ export function snowCover(roots) {
     const prevStr = prev.toString();
     const cover = { value: m.userData.snowCover ?? 0.72 };
     // Pétalos y hojas finas (doble cara): menos nieve, si no las flores quedan blancas.
-    const amt = { value: m.side === THREE.DoubleSide ? 0.45 : 1 };
+    const amt = { value: m.userData.snowAmt ?? (m.side === THREE.DoubleSide ? 0.45 : 1) };
+    // Ganchos por material: `snowLift` (suma a cuánto mira para arriba), `snowTint` (multiplica el blanco),
+    // `snowGround` (relieve de médanos) y `snowPath` (camino barrido).
+    const { snowLift = '', snowTint = '', snowGround = false, snowPath = '' } = m.userData;
+    const frag = (snowPath ? `#define SNOW_PATH ${snowPath}\n` : '') + SNOW_FRAG.replace('SNOW_LIFT', snowLift).replace('SNOW_TINT', snowTint) + (snowGround ? SNOW_DUNE_COLOR : '');
     m.onBeforeCompile = (sh, r) => {
       prev.call(m, sh, r);
       Object.assign(sh.uniforms, SNOW_U, { uSnowCover: cover, uSnowAmt: amt });
       sh.vertexShader = `varying vec3 vSnowW; varying vec3 vSnowN;\n${sh.vertexShader}`
         .replace('#include <worldpos_vertex>', `#include <worldpos_vertex>\n${SNOW_VERT}`);
-      let f = `${SNOW_FRAG_HEAD}${sh.fragmentShader}`.replace('#include <color_fragment>', `#include <color_fragment>\n${SNOW_FRAG}`);
+      let f = `${SNOW_FRAG_HEAD}${snowGround ? SNOW_DUNE_HEAD : ''}${sh.fragmentShader}`.replace('#include <color_fragment>', `#include <color_fragment>\n${frag}`);
+      if (snowGround) f = f.replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>\n${SNOW_DUNE_NORMAL}`);
       if (m.isMeshStandardMaterial) f = f.replace('#include <metalnessmap_fragment>', `#include <metalnessmap_fragment>\n${SNOW_PBR}`);
       sh.fragmentShader = f.replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>\n${SNOW_GLINT}`);
     };
-    m.customProgramCacheKey = () => `${prevKey ? prevKey.call(m) : prevStr}|nieve1`;
+    m.customProgramCacheKey = () => `${prevKey ? prevKey.call(m) : prevStr}|nieve2${snowLift}${snowTint}${snowGround}${snowPath}`;
     m.needsUpdate = true;
   };
   const walk = (o) => {
@@ -281,11 +316,12 @@ function createSnowfall(scene, tier, pixelRatio) {
         vec4 mv = viewMatrix * vec4(p, 1.0);
         gl_Position = projectionMatrix * mv;
         float d = -mv.z;
-        vA = smoothstep(0.35, 1.2, d) * (1.0 - smoothstep(11.0, 16.5, d)) * uAmt * step(aSeed, uAmt);
+        vA = smoothstep(0.8, 3.6, d) * (1.0 - smoothstep(11.0, 16.5, d)) * uAmt * step(aSeed, uAmt);
         vSeed = aSeed;
-        float size = (0.035 + aSeed * 0.05) * uPx * 900.0 / max(d, 0.4);
+        float size = (0.026 + aSeed * 0.034) * uPx * 900.0 / max(d, 0.4);
         vNear = clamp(size / 14.0, 0.0, 1.0);
-        gl_PointSize = clamp(size, 1.2 * uPx, 46.0 * uPx);
+        // Los que pasan pegados a la cámara eran discos blancos enormes: se achican y se desvanecen.
+        gl_PointSize = clamp(size, 1.2 * uPx, 15.0 * uPx);
       }`,
     fragmentShader: `varying float vA; varying float vSeed; varying float vNear;
       void main(){
@@ -300,7 +336,7 @@ function createSnowfall(scene, tier, pixelRatio) {
           a = mix(a, max(flake, (1.0 - smoothstep(0.0, 0.12, r))), vNear);
         #endif
         if (a < 0.01) discard;
-        gl_FragColor = vec4(vec3(1.02, 1.05, 1.12), a * vA * 0.9);
+        gl_FragColor = vec4(vec3(0.84, 0.88, 0.98), a * vA * 0.9);
       }`,
   });
   const pts = new THREE.Points(geo, mat);
@@ -328,6 +364,7 @@ function bulbs(points, colors, size = 0.05, speed = 1) {
     sh.fragmentShader = `varying float vTw;\n${sh.fragmentShader}`.replace('#include <color_fragment>', '#include <color_fragment>\n diffuseColor.rgb *= vTw;');
   };
   mat.customProgramCacheKey = () => `bulbs-${speed}`;
+  peek(mat);
   const mesh = new THREE.InstancedMesh(geo, mat, points.length);
   const m = new THREE.Matrix4();
   points.forEach((p, i) => {
@@ -1079,8 +1116,8 @@ function createFarRange(root, tier, fogColor) {
   const rnd = (() => { let q = 9871; return () => { q = (q * 16807) % 2147483647; return q / 2147483647; }; })();
   const pos = [];
   const aux = [];
-  const RS = low ? 10 : 14;
-  const HS = low ? 6 : 8;
+  const RS = low ? 18 : 28;
+  const HS = low ? 7 : 10;
   for (let i = 0; i < N; i++) {
     const a = (i / N) * Math.PI * 2 + (rnd() - 0.5) * 0.08;
     const R = 805 + rnd() * 60;
@@ -1095,7 +1132,8 @@ function createFarRange(root, tier, fogColor) {
     const at = (ii, jj) => {
       const t = jj / HS;
       const an = (ii / RS) * Math.PI * 2;
-      const rad = B * (1 - t) ** 0.9 * (1 + (0.18 * Math.sin(an * ridge + seed) + 0.08 * Math.sin(an * 7 + seed * 2 + t * 4)) * (1 - t * 0.4));
+      const crest = 1 - Math.abs(Math.sin((an * ridge + seed + 0.5 * Math.sin(an * 2 + t * 2.4)) * 0.5));
+      const rad = B * ((1 - t) ** 1.2 + 0.04 * Math.sin(t * 8 + seed + an) * t * (1 - t) * 4) * (0.78 + 0.36 * crest * crest + 0.07 * Math.sin(an * 7 + seed * 2 + t * 4));
       return [cx + Math.cos(an) * rad, -6 + t * (H + 6), cz + Math.sin(an) * rad];
     };
     for (let jj = 0; jj < HS; jj++) {
@@ -1105,9 +1143,10 @@ function createFarRange(root, tier, fogColor) {
       }
     }
   }
-  const geo = new THREE.BufferGeometry();
+  let geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
   geo.setAttribute('aux', new THREE.Float32BufferAttribute(aux, 2));
+  geo = mergeVertices(geo, 0.05); // unidas, para que las laderas salgan suaves y no como pirámides de papel
   geo.computeVertexNormals();
   const mat = new THREE.ShaderMaterial({
     fog: false,
@@ -1121,6 +1160,9 @@ function createFarRange(root, tier, fogColor) {
                    mix(mix(h3(i + vec3(0,0,1)), h3(i + vec3(1,0,1)), f.x), mix(h3(i + vec3(0,1,1)), h3(i + vec3(1,1,1)), f.x), f.y), f.z); }
       void main(){
         vec3 n = normalize(vN);
+        // Relieve: canaletas y filos que bajan por la ladera.
+        float rl = n3(vP * vec3(0.11, 0.035, 0.11) + vA.y) - n3(vP * vec3(0.11, 0.035, 0.11) + vA.y + vec3(0.35, 0.0, 0.2));
+        n = normalize(n + vec3(rl, 0.0, -rl * 0.6) * 1.5);
         float H = vA.x;
         float g = n3(vP * 0.08 + vA.y);
         float line = H * 0.42 + (g - 0.5) * 16.0;
@@ -1130,7 +1172,8 @@ function createFarRange(root, tier, fogColor) {
         vec3 sn = vec3(0.5, 0.57, 0.78);
         vec3 c = mix(rock, sn, snow);
         float moon = max(dot(n, uMoon), 0.0);
-        c *= 0.22 + 0.72 * moon;
+        float fill = max(dot(n, vec3(0.78, 0.28, 0.56)), 0.0);
+        c *= 0.14 + 0.75 * moon + 0.5 * fill * fill;
         // La aurora tiñe de verde las laderas que miran al norte.
         float north = clamp(-n.z, 0.0, 1.0) * smoothstep(0.0, 1.0, -normalize(vP).z);
         c += vec3(0.05, 0.2, 0.14) * north * (0.6 + 0.4 * sin(uTime * 0.2 + vP.x * 0.01)) * (0.4 + snow);
@@ -1138,7 +1181,7 @@ function createFarRange(root, tier, fogColor) {
         c += vec3(0.5, 0.6, 0.9) * step(0.997, h3(floor(vP * 1.5))) * snow * moon;
         // Bruma de la noche: lejos se aclaran apenas y la base se pierde en la niebla.
         float low = 1.0 - smoothstep(2.0, 90.0, vP.y);
-        c = mix(c, uFog, 0.58 + 0.4 * low);
+        c = mix(c, uFog, 0.46 + 0.52 * low);
         gl_FragColor = vec4(c, 1.0);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
@@ -1170,7 +1213,7 @@ function createIceLake(root, colliders, tier, kit, glowTex, reduced) {
   // El hielo.
   const iceMat = tier.ultra
     ? new THREE.MeshStandardMaterial({ map: iceTexture(1024), roughness: 0.07, metalness: 0.0, emissive: '#0b1c30', envMapIntensity: 1.4 })
-    : new THREE.MeshPhongMaterial({ map: iceTexture(big ? 1024 : 512), specular: '#d8e8ff', shininess: 140, emissive: '#0a1828' });
+    : new THREE.MeshPhongMaterial({ map: iceTexture(big ? 1024 : 512), specular: '#39475c', shininess: 90, emissive: '#0a1828' });
   iceMat.userData.noSnow = true;
   const ice = new THREE.Mesh(new THREE.CircleGeometry(L.r, big ? 72 : 48).rotateX(-Math.PI / 2), iceMat);
   ice.position.y = 0.045;
@@ -1640,18 +1683,57 @@ export function createNavidad(scene, { kit, tier, colliders, ground, pixelRatio 
     // Las agujas casi no reciben la luz naranja de los faroles de la plazoleta (de frente quedaban beige):
     // se baja la luz directa y se suma un verde propio tenue, como si las luces del árbol lo iluminaran.
     needleMat.onBeforeCompile = (sh) => {
-      sh.fragmentShader = sh.fragmentShader.replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\n reflectedLight.directDiffuse *= 0.5;');
+      sh.vertexShader = `varying vec3 vNdP;\n${sh.vertexShader}`.replace('#include <begin_vertex>', '#include <begin_vertex>\nvNdP = position;');
+      sh.fragmentShader = `varying vec3 vNdP;\nfloat ndH(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+        float ndN(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(ndH(i), ndH(i + vec2(1.0, 0.0)), f.x), mix(ndH(i + vec2(0.0, 1.0)), ndH(i + vec2(1.0, 1.0)), f.x), f.y); }\n${sh.fragmentShader}`
+        .replace('#include <color_fragment>', `#include <color_fragment>
+        {
+          // Las ramas, debajo de los ramitos: agujas finas que caen hacia afuera y nieve en terrones, no lisa.
+          float ndR = length(vNdP.xz);
+          float ndA = atan(vNdP.z, vNdP.x + 1e-4) * 26.0;
+          float ndF = ndN(vec2(ndA * 2.6, ndR * 3.2 + vNdP.y * 2.4)) * 0.6 + ndN(vec2(ndA * 6.5, ndR * 7.0 - vNdP.y * 5.0)) * 0.4;
+          float ndW = min(diffuseColor.r, diffuseColor.b);
+          vec3 ndG = vec3(0.018, 0.075, 0.036) * (0.45 + 1.5 * ndF);
+          float ndK = smoothstep(0.1, 0.5, ndW) * smoothstep(0.42, 0.66, ndN(vNdP.xz * 5.5 + vNdP.y * 3.0) * 0.55 + ndF * 0.45 + ndW * 0.16);
+          if (diffuseColor.g > diffuseColor.r * 0.98) diffuseColor.rgb = mix(ndG, vec3(0.8, 0.86, 0.98) * (0.55 + 0.55 * ndF), ndK);
+        }`)
+        .replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\n reflectedLight.directDiffuse *= 0.5;');
     };
-    needleMat.customProgramCacheKey = () => 'navidad-agujas';
+    needleMat.customProgramCacheKey = () => 'navidad-agujas-2';
+    peek(needleMat); // la cámara pasa entre las ramas al dar la vuelta a la plazoleta
   }
   let ornGeo = null;
   let ornMat = null;
   let garlandMat = null;
   function addTree(tree, boost = 1) {
     tree.add(new THREE.Mesh(kit.tree, needleMat));
+    // Agujas de verdad sobre las ramas (menos y más grandes en el arbolito del salón, que se ve chiquito).
+    const rich = tier.ultra ? 8500 : tier.grass >= 18000 ? 6200 : tier.bloom ? 3600 : 2600;
+    tree.add(boost > 1 ? pineSprigs(kit.tree, Math.round(rich * 0.22), 1.1) : pineSprigs(kit.tree, rich, rich > 5000 ? 0.7 : 0.86));
     const ex = kit.tree.userData.extra;
     if (kit.tree_garland) {
-      garlandMat ||= kitMaterial(tier, tier.ultra ? { color: '#f2c460', metalness: 0.85, roughness: 0.32, emissive: '#3a2600' } : { color: '#f2c460', emissive: '#4a3000' });
+      garlandMat ||= peek(kitMaterial(tier, tier.ultra ? { color: '#f2c460', metalness: 0.85, roughness: 0.32, emissive: '#3a2600' } : { color: '#f2c460', emissive: '#4a3000' }));
+      if (!garlandMat.userData.tinsel) {
+        // Oropel: flecos finos que brillan según de dónde se los mire.
+        garlandMat.userData.tinsel = true;
+        const prev = garlandMat.onBeforeCompile;
+        garlandMat.onBeforeCompile = (sh, r) => {
+          prev.call(garlandMat, sh, r);
+          sh.uniforms.uTime = uTime;
+          sh.vertexShader = `varying vec3 vTsP;\n${sh.vertexShader}`.replace('#include <begin_vertex>', '#include <begin_vertex>\nvTsP = position;');
+          sh.fragmentShader = `uniform float uTime; varying vec3 vTsP;\nfloat tsH(vec3 p){ return fract(sin(dot(p, vec3(127.1, 311.7, 74.7))) * 43758.5453); }\n${sh.fragmentShader}`
+            .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+            {
+              vec3 tsC = floor(vTsP * vec3(46.0, 70.0, 46.0));
+              float tsR = tsH(tsC);
+              float tsV = pow(0.5 + 0.5 * sin(tsR * 40.0 + dot(cameraPosition, vec3(1.1, 0.8, 1.3)) * 1.7 + uTime * 0.5), 14.0);
+              diffuseColor.rgb *= 0.35 + 1.0 * tsR;
+              totalEmissiveRadiance = totalEmissiveRadiance * (0.3 + tsR) + vec3(1.5, 1.0, 0.35) * tsV * (1.0 - smoothstep(9.0, 30.0, distance(cameraPosition, vTsP)));
+            }`);
+        };
+        const key = garlandMat.customProgramCacheKey;
+        garlandMat.customProgramCacheKey = () => `${key.call(garlandMat)}|oropel`;
+      }
       tree.add(new THREE.Mesh(kit.tree_garland, garlandMat));
     }
     // Adornos: esferas brillantes de cinco colores.
@@ -1660,15 +1742,32 @@ export function createNavidad(scene, { kit, tier, colliders, ground, pixelRatio 
       if (!ornMat) {
         ornMat = tier.ultra
           ? new THREE.MeshStandardMaterial({ color: '#ffffff', metalness: 0.55, roughness: 0.2, emissive: '#221008' })
-          : new THREE.MeshLambertMaterial({ color: '#ffffff', emissive: '#2a1206' });
+          : new THREE.MeshPhongMaterial({ color: '#ffffff', emissive: '#1c0c05', specular: '#a89a88', shininess: 90 });
+        if (!tier.ultra) {
+          // Vidrio soplado sin mapa de reflejos: el cielo arriba, la nieve y las luces cálidas abajo, más fuerte en el borde.
+          ornMat.onBeforeCompile = (sh) => {
+            sh.fragmentShader = sh.fragmentShader.replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+            {
+              vec3 orN = normalize(normal);
+              vec3 orV = normalize(vViewPosition);
+              float orU = clamp((vec4(reflect(-orV, orN), 0.0) * viewMatrix).y, -1.0, 1.0);
+              float orF = 1.0 - clamp(dot(orN, orV), 0.0, 1.0);
+              vec3 orE = mix(vec3(0.62, 0.36, 0.2), vec3(0.16, 0.24, 0.5), smoothstep(-0.25, 0.3, orU)) + vec3(0.9, 0.75, 0.55) * exp(-orU * orU * 60.0) * 0.5;
+              totalEmissiveRadiance += orE * (diffuseColor.rgb * 0.7 + 0.12) * (0.35 + 1.1 * orF * orF);
+            }`);
+          };
+          ornMat.customProgramCacheKey = () => 'bolas-vidrio-1';
+        }
         ornMat.userData.noSnow = true;
-        ornGeo = new THREE.SphereGeometry(1, tier.ultra ? 16 : 10, tier.ultra ? 12 : 8);
+        peek(ornMat);
+        ornGeo = new THREE.SphereGeometry(1, tier.grass >= 18000 ? 18 : 12, tier.grass >= 18000 ? 12 : 9);
       }
       const orn = new THREE.InstancedMesh(ornGeo, ornMat, ex.ornaments.length);
       const m = new THREE.Matrix4();
       ex.ornaments.forEach(([x, y, z, c, s], i) => {
         const k = s * (1 + (boost - 1) * 0.8);
-        m.makeScale(k, k, k).setPosition(x, y, z);
+        const f = 1 + 0.13 / Math.max(0.4, Math.hypot(x, z)); // un poco afuera de los ramitos
+        m.makeScale(k, k, k).setPosition(x * f, y, z * f);
         orn.setMatrixAt(i, m);
         orn.setColorAt(i, pal[c]);
       });
@@ -1676,7 +1775,8 @@ export function createNavidad(scene, { kit, tier, colliders, ground, pixelRatio 
       tree.add(orn);
     }
     if (ex.lights?.length) {
-      tree.add(bulbs(ex.lights, (i) => (i % 3 === 0 ? WARM : BULB_COLORS[i % BULB_COLORS.length]), 0.055 * boost, 1.2));
+      const lit = ex.lights.map(([x, y, z, ...rest]) => { const f = 1 + 0.12 / Math.max(0.4, Math.hypot(x, z)); return [x * f, y, z * f, ...rest]; });
+      tree.add(bulbs(lit, (i) => (i % 3 === 0 ? WARM : BULB_COLORS[i % BULB_COLORS.length]), 0.055 * boost, 1.2));
     }
     // La estrella: dorada, brilla con el bloom y gira despacito.
     if (kit.tree_star) {
@@ -1695,13 +1795,20 @@ export function createNavidad(scene, { kit, tier, colliders, ground, pixelRatio 
     return ex;
   }
 
+  let ornaments = null; // los medallones con las fotos de las huellitas
   if (kit?.tree) {
     // ---------- el árbol de la plazoleta ----------
     const tree = new THREE.Group();
     tree.position.set(PLAZA.x, 0, PLAZA.z);
     tree.rotation.y = 0.4;
     root.add(tree);
-    addTree(tree);
+    const treeEx = addTree(tree);
+    if (treeEx.ornaments?.length) {
+      ornaments = createOrnaments({
+        parent: root, tree, points: treeEx.ornaments, kit, max: tier.ultra ? 18 : tier.grass >= 18000 ? 14 : 8,
+        bowMat: peek(kitMaterial(tier, { roughness: 0.65, side: THREE.DoubleSide })),
+      });
+    }
     // Un charco de luz cálida sobre la nieve alrededor del árbol (las lucecitas no son luces de verdad).
     const pool = new THREE.Mesh(
       new THREE.CircleGeometry(5.4, 40).rotateX(-Math.PI / 2),
@@ -1710,7 +1817,7 @@ export function createNavidad(scene, { kit, tier, colliders, ground, pixelRatio 
     pool.position.set(PLAZA.x, 0.05, PLAZA.z);
     pool.renderOrder = 2;
     root.add(pool);
-    colliders.circles.push({ x: PLAZA.x, z: PLAZA.z, r: 3.05, ground: true });
+    colliders.circles.push({ x: PLAZA.x, z: PLAZA.z, r: 3.05, cam: 4.3, ground: true });
     // Regalos debajo del árbol.
     if (kit.gift_box && kit.gift_ribbon) {
       const N = 18;
@@ -2308,7 +2415,8 @@ export function createNavidad(scene, { kit, tier, colliders, ground, pixelRatio 
     root,
     village,
     mountains,
-    pickables,
+    ornaments,
+    get pickables() { return ornaments ? [...pickables, ...ornaments.pickables] : pickables; },
     reindeer,
     snowman,
     fire,

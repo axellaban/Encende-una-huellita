@@ -4,6 +4,7 @@
 // bronce; cuando llega una huellita, la puertita se abre y queda la foto en un marco claro detrás de un
 // vidrio, con una guirnalda de lucecitas de colores alrededor y, adentro, lo que le dejaron.
 import * as THREE from 'three';
+import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { HALL_CENTER, ROOM_R, ROOM_WALL_H, CORRIDOR, CORRIDOR_DEG, ROOM_ARCS, LIFT_ARCS, corridorFrame, rand, uTime } from './world.js';
 import { portraitTexture, photoTexture, vacantCellTexture, labelTexture, twoSided, flameTexture, flameTextureHD, glowTexture, woodTexture, lightConeTexture, emojiTexture, lanternTexture } from './textures.js';
@@ -311,6 +312,149 @@ function vitralTexture(hue) {
       g.fillStyle = `rgba(255,255,255,${Math.random() * 0.09})`;
       g.beginPath(); g.arc(Math.random() * 512, Math.random() * 512, 1.5 + Math.random() * 5, 0, Math.PI * 2); g.fill();
     }
+  });
+}
+
+// Tela de verdad en los sillones, sin UV ni texturas: el tejido (rulitos de lana, o un bordado si `stitch`) sale de la
+// posición en el shader, con un borde afelpado que toma la luz. De lejos se funde solo (nada de moiré).
+function woven(mat, stitch = false) {
+  mat.onBeforeCompile = (sh) => {
+    sh.vertexShader = `varying vec3 vFab;\n${sh.vertexShader}`.replace('#include <begin_vertex>', '#include <begin_vertex>\n vFab = position;');
+    sh.fragmentShader = `varying vec3 vFab;
+      float fbH(vec3 p){ return fract(sin(dot(p, vec3(127.1, 311.7, 74.7))) * 43758.5453); }
+      float fbN(vec3 p){ vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+        return mix(mix(mix(fbH(i), fbH(i + vec3(1,0,0)), f.x), mix(fbH(i + vec3(0,1,0)), fbH(i + vec3(1,1,0)), f.x), f.y),
+                   mix(mix(fbH(i + vec3(0,0,1)), fbH(i + vec3(1,0,1)), f.x), mix(fbH(i + vec3(0,1,1)), fbH(i + vec3(1,1,1)), f.x), f.y), f.z); }
+      ${sh.fragmentShader}`.replace('#include <color_fragment>', `#include <color_fragment>
+      {
+        float fbS = ${stitch ? '14.0' : '62.0'};
+        float fbW = length(fwidth(vFab)) * fbS;
+        float fbF = 1.0 - smoothstep(0.5, 1.6, fbW);
+        float loops = fbN(vFab * fbS) * 0.65 + fbN(vFab * fbS * 2.3) * 0.35;
+        diffuseColor.rgb *= mix(1.0, 0.66 + 0.68 * loops, fbF);
+        diffuseColor.rgb *= 0.93 + 0.14 * fbN(vFab * ${stitch ? '2.0' : '5.0'}); // uso: zonas apenas más gastadas
+        ${stitch ? `// Bordado: una flor de ocho pétalos y un filete claro.
+        float fbR = length(vFab.xy);
+        float fbA = atan(vFab.y, vFab.x + 1e-5);
+        float fl = (1.0 - smoothstep(-0.03, 0.03, fbR - 0.36 - 0.13 * cos(fbA * 8.0))) * smoothstep(0.1, 0.16, fbR);
+        float rim = 1.0 - smoothstep(0.02, 0.05, abs(max(abs(vFab.x), abs(vFab.y)) - 0.74));
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.95, 0.82, 0.55) * (0.8 + 0.3 * loops), max(fl, rim) * 0.85);` : ''}
+      }`).replace('#include <opaque_fragment>', `{
+        float fbE = 1.0 - clamp(abs(dot(normalize(vNormal), normalize(vViewPosition))), 0.0, 1.0);
+        outgoingLight += diffuseColor.rgb * fbE * fbE * 0.22;
+      }
+      #include <opaque_fragment>`);
+  };
+  mat.customProgramCacheKey = () => `tela-${stitch ? 'bordada' : 'lana'}`;
+  return mat;
+}
+// Almohadón: una esfera cuadradota, más fina en las esquinas.
+function pillowGeometry() {
+  const g = new THREE.SphereGeometry(1, 20, 14);
+  const p = g.attributes.position;
+  const sq = (v) => Math.sign(v) * Math.abs(v) ** 0.55;
+  for (let i = 0; i < p.count; i++) {
+    const x = sq(p.getX(i));
+    const y = sq(p.getY(i));
+    p.setXYZ(i, x * 0.92, y * 0.92, p.getZ(i) * 0.42 * (1 - 0.45 * Math.min(1, Math.abs(x * y))));
+  }
+  g.computeVertexNormals();
+  return g;
+}
+// La manta cae del respaldo al asiento y cuelga adelante (perfil del sillón, con algunas ondas).
+function blanketGeometry() {
+  const path = new THREE.CatmullRomCurve3([[0.475, 0.2], [0.47, 0.38], [0.41, 0.495], [0.12, 0.497], [-0.06, 0.515], [-0.105, 0.7], [-0.16, 0.835], [-0.3, 0.862], [-0.46, 0.82], [-0.485, 0.6], [-0.475, 0.36]].map(([z, y]) => new THREE.Vector3(0, y, z)), false, 'centripetal');
+  const L = 44;
+  const W = 8;
+  const g = new THREE.PlaneGeometry(0.62, 1, W, L);
+  const p = g.attributes.position;
+  const v = new THREE.Vector3();
+  for (let j = 0; j <= L; j++) {
+    path.getPointAt(j / L, v);
+    for (let i = 0; i <= W; i++) {
+      const k = j * (W + 1) + i;
+      const x = p.getX(k);
+      const hang = Math.max(0, 1 - j / 7) + Math.max(0, (j - 34) / 10);
+      p.setXYZ(k, x + Math.sin(j * 0.35) * 0.012, v.y + 0.006 * Math.sin(x * 21 + j * 0.5), v.z + Math.sin(x * 24) * 0.012 * hang * (j < 20 ? 1 : -1));
+    }
+  }
+  g.computeVertexNormals();
+  return g;
+}
+function sarapeBlanketTexture() {
+  return canvasTex(256, 512, (g) => {
+    g.clearRect(0, 0, 256, 512);
+    const cols = ['#b3203f', '#e8a02c', '#f4e6cb', '#1f8f8a', '#6a2f86', '#d9532c', '#f4e6cb', '#23508a'];
+    let y = 22;
+    let k = 0;
+    while (y < 490) {
+      const h = [26, 6, 10, 18, 5, 14, 4, 22][k % 8];
+      g.fillStyle = cols[k % cols.length];
+      g.fillRect(0, y, 256, h);
+      if (h > 16) {
+        // Rombos tejidos en las franjas anchas.
+        g.fillStyle = cols[(k + 2) % cols.length];
+        for (let x = 0; x < 256; x += 32) { g.beginPath(); g.moveTo(x + 16, y + 3); g.lineTo(x + 27, y + h / 2); g.lineTo(x + 16, y + h - 3); g.lineTo(x + 5, y + h / 2); g.fill(); }
+      }
+      y += h;
+      k++;
+    }
+    // Trama.
+    for (let yy = 22; yy < 490; yy += 3) { g.fillStyle = yy % 6 ? 'rgba(255,240,220,0.09)' : 'rgba(20,5,10,0.16)'; g.fillRect(0, yy, 256, 1.4); }
+    for (let x = 0; x < 256; x += 4) { g.fillStyle = 'rgba(20,5,10,0.07)'; g.fillRect(x, 22, 1.4, 468); }
+    // Lo que sobra abajo es flecos; arriba y abajo.
+    g.clearRect(0, 490, 256, 22);
+    g.fillStyle = '#f0dfc0';
+    for (let x = 2; x < 256; x += 9) { g.fillRect(x, 2, 4.5, 21); g.fillRect(x, 489, 4.5, 21); }
+  });
+}
+// Alfombra redonda de lana: guardas tejidas, cempasúchil y un anillo de huellitas.
+function roundRugTexture(S) {
+  return canvasTex(S, S, (g) => {
+    const q = S / 1024;
+    g.scale(q, q);
+    g.translate(512, 512);
+    const disc = (r, c) => { g.fillStyle = c; g.beginPath(); g.arc(0, 0, r, 0, Math.PI * 2); g.fill(); };
+    disc(724, '#5c1a2c');
+    disc(512, '#e6d3b0');
+    disc(494, '#7d2036');
+    disc(420, '#d99a34');
+    disc(410, '#efe0c2');
+    disc(300, '#1f6f6e');
+    disc(290, '#7d2036');
+    disc(176, '#d99a34');
+    disc(168, '#efe0c2');
+    const petals = (n, r, w, h, c, off = 0) => {
+      g.fillStyle = c;
+      for (let i = 0; i < n; i++) { g.save(); g.rotate(((i + off) / n) * Math.PI * 2); g.translate(0, -r); g.beginPath(); g.ellipse(0, 0, w, h, 0, 0, Math.PI * 2); g.fill(); g.restore(); }
+    };
+    // Guarda de triángulos en el borde.
+    for (let i = 0; i < 60; i++) {
+      g.save(); g.rotate((i / 60) * Math.PI * 2); g.fillStyle = i % 2 ? '#e8b04a' : '#2b8583';
+      g.beginPath(); g.moveTo(-20, -432); g.lineTo(0, -484); g.lineTo(20, -432); g.fill(); g.restore();
+    }
+    // Huellitas en el anillo claro.
+    for (let i = 0; i < 18; i++) {
+      g.save(); g.rotate((i / 18) * Math.PI * 2); g.translate(0, -355); g.fillStyle = i % 3 === 0 ? '#c4552d' : i % 3 === 1 ? '#7d2036' : '#1f6f6e';
+      g.beginPath(); g.ellipse(0, 10, 18, 15, 0, 0, Math.PI * 2); g.fill();
+      for (const [x, y] of [[-20, -8], [-8, -20], [8, -20], [20, -8]]) { g.beginPath(); g.ellipse(x, y, 6.5, 9, x * 0.02, 0, Math.PI * 2); g.fill(); }
+      g.restore();
+    }
+    petals(24, 232, 20, 44, '#e39a22');
+    petals(24, 232, 9, 30, '#f6cf6a');
+    petals(16, 112, 18, 46, '#c4552d');
+    petals(16, 100, 15, 38, '#e39a22', 0.5);
+    disc(58, '#7d2036');
+    petals(8, 32, 9, 20, '#f6cf6a');
+    // Lana: hebras en espiral, con luz y sombra.
+    for (let i = 0; i < 9000; i++) {
+      const a = Math.random() * Math.PI * 2;
+      const r = Math.sqrt(Math.random()) * 512;
+      g.strokeStyle = Math.random() < 0.5 ? 'rgba(255,240,215,0.13)' : 'rgba(25,8,10,0.16)';
+      g.lineWidth = 2.2;
+      g.beginPath(); g.arc(0, 0, r, a, a + 9 / Math.max(r, 20)); g.stroke();
+    }
+    for (let r = 6; r < 512; r += 7) { g.strokeStyle = 'rgba(25,8,10,0.1)'; g.lineWidth = 1.6; g.beginPath(); g.arc(0, 0, r, 0, Math.PI * 2); g.stroke(); }
   });
 }
 
@@ -1550,6 +1694,8 @@ export function buildHall(scene, colliders, tier, kit = null) {
     const a = posts[i];
     const b = posts[(i + 1) % posts.length];
     if (a.distanceTo(b) < 1) continue;
+    // Sobre la entrada no: tapaba el cartel del jardín.
+    if (a.z > HALL_CENTER.z && b.z > HALL_CENTER.z && (a.x - HALL_CENTER.x) * (b.x - HALL_CENTER.x) < 0) continue;
     const pb = picadoBanner(new THREE.Vector3(a.x, POST_H - 0.12, a.z), new THREE.Vector3(b.x, POST_H - 0.12, b.z), { sag: 0.3, flags: Math.max(4, Math.round(a.distanceTo(b) / 0.42)), size: 0.34, seed: i });
     scene.add(pb);
     animators.push(pb.userData.flutter);
@@ -1632,16 +1778,16 @@ export function buildHall(scene, colliders, tier, kit = null) {
 
   // ---------- living central del salón: sillones cómodos, alfombra circular y atriles con cuadritos ----------
   {
-    const sofaFabric = new THREE.MeshLambertMaterial({ color: '#f3ece0', emissive: '#4d3e30', emissiveIntensity: 0.48 });
-    const cushionMat = new THREE.MeshLambertMaterial({ color: '#fbf6ec', emissive: '#594736', emissiveIntensity: 0.5 });
-    const rugMat = new THREE.MeshLambertMaterial({ color: '#e2d3be', emissive: '#382b1e', emissiveIntensity: 0.42 });
-    const rugRimMat = new THREE.MeshLambertMaterial({ color: '#c8b398', emissive: '#2e2216', emissiveIntensity: 0.4 });
+    const sofaFabric = woven(new THREE.MeshLambertMaterial({ color: '#d9c4a4', emissive: '#4d3520', emissiveIntensity: 0.3 }));
+    const cushionMat = woven(new THREE.MeshLambertMaterial({ color: '#efe2cb', emissive: '#594736', emissiveIntensity: 0.32 }));
+    const rugMat = new THREE.MeshLambertMaterial({ map: roundRugTexture(tier.bloom ? 1024 : 512), emissive: '#2a1a10', emissiveIntensity: 0.4 });
     const easelWoodMat = new THREE.MeshLambertMaterial({ map: darkWood, color: '#3b2416', emissive: '#170c06' });
     const potWhiteMat = new THREE.MeshLambertMaterial({ color: '#f4eee4', emissive: '#3b3228', emissiveIntensity: 0.45 });
     const plantGreenMat = new THREE.MeshLambertMaterial({ color: '#589c48', emissive: '#183312', emissiveIntensity: 0.35 });
 
     // Arma un sillón acolchado de dos cuerpos donde el personaje puede sentarse y descansar.
     const sofaHD = kit?.sofa ? [withAO(sofaFabric), withAO(cushionMat)] : null;
+    const dressed = []; // cada sillón lleva una manta de sarape y dos almohadones bordados
     const makeSofa = (x, z, rotY, width = 2.2) => {
       const sg = new THREE.Group();
       sg.position.set(x, 0.16, z);
@@ -1652,24 +1798,24 @@ export function buildHall(scene, colliders, tier, kit = null) {
         hdMesh.scale.x = width / 2.2;
         sg.add(hdMesh);
       }
-      const base = new THREE.Mesh(new THREE.BoxGeometry(width, 0.34, 0.88), sofaFabric);
+      const base = new THREE.Mesh(new RoundedBoxGeometry(width, 0.34, 0.88, 3, 0.05), sofaFabric);
       base.position.set(0, 0.2, 0);
-      const back = new THREE.Mesh(new THREE.BoxGeometry(width, 0.56, 0.24), sofaFabric);
+      const back = new THREE.Mesh(new RoundedBoxGeometry(width, 0.56, 0.24, 3, 0.05), sofaFabric);
       back.position.set(0, 0.56, -0.32);
       back.rotation.x = -0.08;
       if (!sofaHD) sg.add(base, back);
       for (const sd of [-1, 1]) {
-        const arm = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.52, 0.92), sofaFabric);
+        const arm = new THREE.Mesh(new RoundedBoxGeometry(0.24, 0.52, 0.92, 3, 0.05), sofaFabric);
         arm.position.set(sd * (width / 2 - 0.1), 0.34, 0.02);
-        const armTop = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.12, 0.92, 12).rotateX(Math.PI / 2), cushionMat);
+        const armTop = new THREE.Mesh(new THREE.CapsuleGeometry(0.13, 0.72, 5, 14).rotateX(Math.PI / 2), cushionMat);
         armTop.position.set(sd * (width / 2 - 0.1), 0.6, 0.02);
         if (!sofaHD) sg.add(arm, armTop);
       }
       const cw = (width - 0.48) / 2 - 0.03;
       for (const sd of [-0.5, 0.5]) {
-        const seatC = new THREE.Mesh(new THREE.BoxGeometry(cw, 0.14, 0.68), cushionMat);
+        const seatC = new THREE.Mesh(new RoundedBoxGeometry(cw, 0.14, 0.68, 3, 0.055), cushionMat);
         seatC.position.set(sd * (cw + 0.04), 0.41, 0.06);
-        const backC = new THREE.Mesh(new THREE.BoxGeometry(cw, 0.42, 0.16), cushionMat);
+        const backC = new THREE.Mesh(new RoundedBoxGeometry(cw, 0.42, 0.16, 3, 0.055), cushionMat);
         backC.position.set(sd * (cw + 0.04), 0.62, -0.2);
         backC.rotation.x = -0.1;
         if (!sofaHD) sg.add(seatC, backC);
@@ -1685,6 +1831,7 @@ export function buildHall(scene, colliders, tier, kit = null) {
       seatPos.y = 0.16;
       const sofaInfo = { seat: seatPos, heading: rotY };
       sofas.push(sofaInfo);
+      dressed.push({ m: sg.matrixWorld.clone(), width });
       const hit = new THREE.Mesh(new THREE.BoxGeometry(width + 0.2, 1.0, 1.1), pickMat);
       hit.position.set(0, 0.5, 0);
       hit.userData = { kind: 'sofa', sofa: sofaInfo };
@@ -1696,9 +1843,7 @@ export function buildHall(scene, colliders, tier, kit = null) {
     const loungeZ = HALL_CENTER.z - 5.6;
     const rug = new THREE.Mesh(new THREE.CircleGeometry(3.25, 48).rotateX(-Math.PI / 2), rugMat);
     rug.position.set(HALL_CENTER.x, 0.168, loungeZ);
-    const rugRim = new THREE.Mesh(new THREE.RingGeometry(3.12, 3.28, 48).rotateX(-Math.PI / 2), rugRimMat);
-    rugRim.position.set(HALL_CENTER.x, 0.17, loungeZ);
-    scene.add(rug, rugRim);
+    scene.add(rug); // (el borde ya viene tejido en el dibujo)
     makeSofa(HALL_CENTER.x, loungeZ - 1.55, 0, 2.35);
     makeSofa(HALL_CENTER.x, loungeZ + 1.55, Math.PI, 2.35);
     // Centro de luz cálido entre los dos sillones.
@@ -1707,7 +1852,7 @@ export function buildHall(scene, colliders, tier, kit = null) {
     }));
     tableGlow.scale.set(2.8, 1.8, 1);
     tableGlow.position.set(HALL_CENTER.x, 0.62, loungeZ);
-    const lowTable = new THREE.Mesh(new THREE.CylinderGeometry(0.65, 0.58, 0.26, 24), cushionMat);
+    const lowTable = new THREE.Mesh(new THREE.CylinderGeometry(0.65, 0.58, 0.26, 24), potWhiteMat);
     lowTable.position.set(HALL_CENTER.x, 0.29, loungeZ);
     if (kit?.lounge_table) {
       const hdTable = new THREE.Mesh(kit.lounge_table, Object.assign(cushionMat.clone(), { vertexColors: true }));
@@ -1734,6 +1879,32 @@ export function buildHall(scene, colliders, tier, kit = null) {
       sRug.position.set(sx, 0.168, sz);
       scene.add(sRug);
       makeSofa(sx + sd * 0.55, sz, -sd * Math.PI / 2, 2.05);
+    }
+
+    // Mantas y almohadones: un dibujo cada uno para todos los sillones.
+    {
+      const blankets = new THREE.InstancedMesh(blanketGeometry(), new THREE.MeshLambertMaterial({ map: sarapeBlanketTexture(), alphaTest: 0.5, side: THREE.DoubleSide, emissive: '#2a140c', emissiveIntensity: 0.5 }), dressed.length);
+      const pillows = new THREE.InstancedMesh(pillowGeometry(), woven(new THREE.MeshLambertMaterial({ emissive: '#2a1010', emissiveIntensity: 0.4 }), true), dressed.length * 2);
+      const pal = ['#c02a5e', '#e39a22', '#1f8f8a', '#7a3fa0', '#d9532c', '#2f6fb0'].map((c) => new THREE.Color(c));
+      const o = new THREE.Object3D();
+      const mm = new THREE.Matrix4();
+      dressed.forEach((d, i) => {
+        const side = i % 2 ? 1 : -1;
+        o.scale.set(1, 1, 1);
+        o.rotation.set(0, 0, 0);
+        o.position.set(side * d.width * 0.24, 0, 0);
+        o.updateMatrix();
+        blankets.setMatrixAt(i, mm.multiplyMatrices(d.m, o.matrix));
+        for (const k of [0, 1]) {
+          o.position.set(-side * (d.width / 2 - 0.42 - k * 0.2), 0.655 - k * 0.03, -0.03 + k * 0.1);
+          o.rotation.set(-0.32, side * (0.25 - k * 0.55), side * (0.12 - k * 0.3));
+          o.scale.setScalar(k ? 0.17 : 0.2);
+          o.updateMatrix();
+          pillows.setMatrixAt(i * 2 + k, mm.multiplyMatrices(d.m, o.matrix));
+          pillows.setColorAt(i * 2 + k, pal[(i * 2 + k) % pal.length]);
+        }
+      });
+      for (const im of [blankets, pillows]) { im.frustumCulled = false; scene.add(im); }
     }
 
     // Atriles de madera de pie con cuadritos ("Luz de hoy") y macetita blanca al lado (como en la tercera imagen).
@@ -2363,6 +2534,7 @@ export function buildHall(scene, colliders, tier, kit = null) {
     slots,
     blockers,
     sofas,
+    petTexture, // la misma textura de cada foto, para los medallones del árbol de Navidad
     nearestSofa(pos) {
       let best = null;
       let bestD = Infinity;

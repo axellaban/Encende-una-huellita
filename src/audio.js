@@ -506,6 +506,27 @@ export function jingle(hits = 7, vol = 1) {
   }
 }
 
+// Campanadas lejanas (Nochebuena): una campana grande y suave, con sus parciales que se apagan de a uno.
+export function bells(n = 6, vol = 1) {
+  if (!ctx || !soundsOn) return;
+  const t0 = ctx.currentTime + 0.05;
+  for (let i = 0; i < n; i++) {
+    const t = t0 + i * 1.75;
+    const base = [196, 246.94, 293.66][i % 3];
+    for (const [k, amp, dec] of [[0.5, 0.05, 5.5], [1, 0.07, 4.6], [1.19, 0.035, 3.4], [1.5, 0.026, 2.8], [2, 0.034, 2.2], [2.74, 0.014, 1.3], [4.07, 0.008, 0.7]]) {
+      const o = ctx.createOscillator();
+      o.frequency.value = base * k;
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.exponentialRampToValueAtTime(amp * vol, t + 0.012);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + dec);
+      o.connect(g).connect(sfx);
+      o.start(t);
+      o.stop(t + dec + 0.1);
+    }
+  }
+}
+
 // Grillos: ráfagas cortas de un tono agudo.
 function cricket() {
   const t0 = ctx.currentTime;

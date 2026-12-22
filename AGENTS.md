@@ -162,9 +162,8 @@ Node 22. Sin dependencias de servidor (sólo `three` y `vite`).
     **Naturaleza en Ultra** (sin Blender, todo en `tier.ultra`, Alta queda igual): (a) el **campo de viento** `windGust(p, t)`
     (`WIND_GLSL` en `world.js`, dirección `WIND_DIR`; la copia en `air.js` tiene que ser idéntica): frentes de ráfaga que
     cruzan el jardín; lo leen el pasto (hojas de 6 filas, `makeBladeHD`), las copas y las tarjetas de hojas; `withWind`
-    sólo lo agrega si el GLSL lo nombra. (b) Árboles: troncos de 16 lados con corteza (surcos que se retuercen), copas de
-    detalle 2 con normales suaves y `buildLeafCards` (64 hojitas con recorte alrededor de cada mata, un `InstancedMesh`,
-    textura `leafCardTexture`). (c) Agua del río (`river.js`, `defines.ULTRA`): capa extra de arruguitas, estrellas que se
+    sólo lo agrega si el GLSL lo nombra. (b) Árboles y pasto: ver `flora.js` más abajo (todos los niveles).
+    (c) Agua del río (`river.js`, `defines.ULTRA`): capa extra de arruguitas, estrellas que se
     reflejan y titilan, cáusticas en el fondo cerca de las orillas. (c2) El estanque (`pondUltraMaterial` en `world.js`: olitas empujadas por el viento, cielo y estrellas reflejados, gotas con anillos, cáusticas) y el valle abierto (pasto con `windGust`, copas con normales suaves que se mecen con la ráfaga). (d) `scene/air.js` (`createAir`, sólo si `ultra`):
     polen dorado y ~150 pétalos/hojitas que giran y suben en las ráfagas, alrededor de la cámara, todo en la GPU.
     **Velas, flores, fuente, personajes y espíritus en Ultra** (10/12/2026, sin Blender salvo el vasito): (a) `kit.candle_glass`
@@ -364,6 +363,20 @@ Node 22. Sin dependencias de servidor (sólo `three` y `vite`).
     Cada casa pesa ~8–10k triángulos: si sumás otra, medí con `?perf`. En el horneado, las caras grandes se
     subdividen (`subdiv`) para que la oclusión de los rincones no oscurezca paredes enteras; las ventanas de la casa
     de tablas van 3,5 cm afuera (si no, los bordes de las tablas tapan el vidrio a rayas).
+  - **Naturaleza** (`src/scene/flora.js`, 22/12, todos los niveles; se prueba en `/lab/flora.html`): árboles con ramas de verdad
+    (`limb`), copas de tarjetas con hojas pintadas recortadas (`crownGeometry` + `leafMaterial`, atlas en canvas), corteza
+    (`barkMaterial`), el ahuehuete, sombras de luna pintadas en el suelo y pasto en matas (`tuftGeometry`/`tuftMaterial`: la base
+    toma el color del suelo). `uFrost`/`setFrost(true)` (antes de `buildWorld`) escarcha todo en Navidad. `createTreePool` es el
+    pool instanciado que usan el jardín y el mundo abierto. Faroles: `lampGlass()` en `world.js` (vidrio cálido con degradé, no un
+    cubo blanco) y charcos de luz en la nieve. El agua de las afueras es un solo shader (`waterDiscMat`); el río tiene hielo en las orillas.
+  - **Que nada tape al personaje** (`src/scene/peek.js`): `peek(material)` cala con un tramado lo que queda entre la cámara y vos
+    (`updatePeek` cada cuadro). Si sumás algo grande y con ramas o colgante, pasalo por ahí. Un choque con `cam` (más ancho que `r`)
+    acorta la cámara antes: así funciona el árbol de Navidad.
+  - **Emoción** (22/12): (1) `ornaments.js`: medallones con la foto de cada huellita en el árbol de la plazoleta (Luca y las tuyas
+    primero, el resto rota por día; `dressTree()` en `main.js`); tocarlos abre su obituario. (2) **Reencuentro**: la primera vez
+    que sacás a pasear a tu mascota en cada visita aparece lejos, te reconoce y viene corriendo (estado `reunion` en `spirits.js`,
+    evento `'reunion'`). (3) **Nochebuena** (24 y 25/12, o `?nochebuena`): junto al árbol, "✨ Encender la Nochebuena" suelta un
+    farolito con el nombre de cada huellita y suenan campanas (`lightEve`). `pine.js`: las agujas y la nieve de las ramas del árbol.
   - `src/api.js`: cliente HTTP + **modo demo** (localStorage) si no hay base de datos.
     Una vez usado el jardín compartido, un corte de internet ofrece reintentar y no abre otro jardín
     privado. `src/migrate.js` recupera huellitas, fotos, voz, diarios, libros, regalos, notas y gestos

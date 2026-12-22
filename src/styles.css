@@ -793,6 +793,8 @@ body.sheet-open .return-hall, body.intro .return-hall, body.riding .return-hall 
 .act-btn { position: fixed; right: 16px; bottom: calc(var(--safe-b) + 22px); width: 72px; height: 72px; border-radius: 50%; display: grid; place-items: center; align-content: center; gap: 0; background: radial-gradient(circle at 50% 35%, rgba(70, 34, 78, .92), rgba(34, 14, 44, .92)); border: 1.5px solid rgba(255, 214, 150, .45); box-shadow: 0 0 0 4px rgba(255, 190, 110, .08), 0 0 26px rgba(255, 170, 80, .28), 0 8px 24px rgba(0,0,0,.4); z-index: 5; transition: transform .2s var(--ease), opacity .4s, box-shadow .3s; touch-action: manipulation; }
 .act-btn .ic { font-size: 29px; line-height: 1; }
 .act-btn .lbl { position: absolute; top: calc(100% + 4px); left: 50%; transform: translateX(-50%); max-width: 120px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; font-weight: 800; padding: 2px 8px; border-radius: 999px; background: rgba(20, 10, 28, .62); text-shadow: 0 1px 4px rgba(0,0,0,.6); }
+/* Un texto largo se apoya en el borde derecho del botón (centrado se salía de la pantalla). */
+.act-btn.wide .lbl { left: auto; right: -6px; transform: none; max-width: min(58vw, 240px); }
 .act-btn:active { transform: scale(.9); }
 .act-btn.pop { animation: actPop .45s var(--ease); }
 .act-btn[data-kind="visit"] { border-color: rgba(255, 214, 120, .8); box-shadow: 0 0 0 4px rgba(255, 200, 110, .14), 0 0 34px rgba(255, 180, 80, .5), 0 8px 24px rgba(0,0,0,.4); }

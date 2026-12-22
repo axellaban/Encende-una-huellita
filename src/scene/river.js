@@ -4,7 +4,9 @@
 // del cielo, pétalos y velitas que flotan, y bruma.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { CREEK_HALF, BRIDGE, creekZ, uTime } from './world.js';
+import { CREEK_HALF, BRIDGE, creekZ, uTime, lampGlass } from './world.js';
+import { peek } from './peek.js';
+import { uFrost } from './flora.js';
 import { glowTexture, labelTexture, woodTexture, twoSided } from './textures.js';
 import { paintedWallTexture, talaveraTexture, marigoldCluster, picadoBanner, PALETTE } from './muertos.js';
 
@@ -87,6 +89,7 @@ export function buildRiver({ ground, animated, colliders, r, density = 1, kit = 
   const movers = Array.from({ length: 6 }, () => new THREE.Vector4(0, -50, 0, 0));
   const uniforms = THREE.UniformsUtils.merge([THREE.UniformsLib.fog, { uLamps: { value: lamps }, uMovers: { value: movers }, uBio: { value: 1 } }]);
   uniforms.uTime = uTime;
+  uniforms.uFrost = uFrost;
   const water = new THREE.Mesh(
     ribbon((t, v) => (v - 0.5) * 2 * widthAt(t), 0.045),
     new THREE.ShaderMaterial({
@@ -101,7 +104,7 @@ export function buildRiver({ ground, animated, colliders, r, density = 1, kit = 
           vec4 mvPosition = viewMatrix * w; gl_Position = projectionMatrix * mvPosition;
           #include <fog_vertex>
         }`,
-      fragmentShader: `uniform float uTime; uniform vec3 uLamps[4]; uniform vec4 uMovers[6]; uniform float uBio; varying vec2 vUv; varying vec3 vW;
+      fragmentShader: `uniform float uTime; uniform float uFrost; uniform vec3 uLamps[4]; uniform vec4 uMovers[6]; uniform float uBio; varying vec2 vUv; varying vec3 vW;
         #include <fog_pars_fragment>
         float h(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
         float n2(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
@@ -111,7 +114,11 @@ export function buildRiver({ ground, animated, colliders, r, density = 1, kit = 
         vec3 skyAt(vec3 d){
           float y = clamp(d.y, 0.0, 1.0);
           vec3 c = mix(vec3(0.22, 0.06, 0.16), vec3(0.06, 0.025, 0.11), smoothstep(0.0, 0.2, y));
-          return mix(c, vec3(0.008, 0.01, 0.03), smoothstep(0.2, 0.75, y));
+          c = mix(c, vec3(0.008, 0.01, 0.03), smoothstep(0.2, 0.75, y));
+          // Navidad: azul de nieve contra el horizonte y la aurora verde hacia el norte.
+          vec3 w = mix(vec3(0.13, 0.18, 0.34), vec3(0.03, 0.05, 0.14), smoothstep(0.0, 0.35, y));
+          w += vec3(0.03, 0.26, 0.2) * smoothstep(0.08, 0.3, y) * (1.0 - smoothstep(0.35, 0.75, y)) * clamp(-d.z * 1.3, 0.0, 1.0);
+          return mix(c, w, uFrost);
         }
         void main(){
           float across = vUv.y;                 // 0..1 de orilla a orilla
@@ -212,6 +219,19 @@ export function buildRiver({ ground, animated, colliders, r, density = 1, kit = 
           }
           bio *= 0.8 + 0.2 * sin(uTime * 0.8 + vUv.x * 7.0);
           c += vec3(0.1, 0.9, 1.65) * bio * uBio;
+          // Navidad: hielo que avanza desde las orillas, con el borde quebrado, grietas claras y nieve encima.
+          if (uFrost > 0.5) {
+            float bank = min(across, 1.0 - across);
+            float iw = 0.17 + (n2(vW.xz * 0.55) - 0.5) * 0.2 + (n2(vW.xz * 2.6) - 0.5) * 0.07;
+            float ice = 1.0 - smoothstep(iw - 0.012, iw + 0.012, bank);
+            float crack = 1.0 - smoothstep(0.0, 0.05, abs(n2(vW.xz * 1.9 + 9.0) - 0.5));
+            crack = max(crack, 1.0 - smoothstep(0.0, 0.035, abs(n2(vW.xz * 4.3 + 2.0) - 0.5)));
+            float dust = smoothstep(0.35, 0.75, n2(vW.xz * 1.3 + 4.0) + (0.1 - bank) * 2.5);
+            vec3 ic = mix(vec3(0.1, 0.19, 0.31), vec3(0.2, 0.31, 0.45), n2(vW.xz * 0.9)) + vec3(0.16, 0.2, 0.24) * crack * 0.7 + skyAt(reflect(-V, vec3(0.0, 1.0, 0.0))) * 0.35;
+            ic = mix(ic, vec3(0.42, 0.48, 0.64), dust);
+            float rim = smoothstep(iw - 0.05, iw, bank) * ice;
+            c = mix(c, ic + vec3(0.14, 0.17, 0.2) * rim, ice * 0.96);
+          }
           gl_FragColor = vec4(c, mix(0.8, 0.97, smoothstep(0.0, 0.12, mid)));
           #include <fog_fragment>
         }`,
@@ -277,7 +297,7 @@ export function buildRiver({ ground, animated, colliders, r, density = 1, kit = 
         blades.push(tip.toNonIndexed());
       }
     }
-    const reeds = new THREE.Mesh(mergeGeometries(blades), new THREE.MeshLambertMaterial({ color: '#46613a', emissive: '#14200e' }));
+    const reeds = new THREE.Mesh(mergeGeometries(blades), new THREE.MeshLambertMaterial({ color: uFrost.value ? '#a08a62' : '#6b8a4e', emissive: uFrost.value ? '#2a2418' : '#1a2812' }));
     reeds.material.onBeforeCompile = (sh) => {
       sh.uniforms.uTime = uTime;
       sh.vertexShader = `uniform float uTime;\n${sh.vertexShader}`.replace('#include <begin_vertex>', `#include <begin_vertex>
@@ -365,7 +385,7 @@ export function buildRiver({ ground, animated, colliders, r, density = 1, kit = 
     const N = 22;
     const cupGeo = new THREE.CylinderGeometry(0.11, 0.08, 0.07, 12);
     const cupMat = new THREE.MeshLambertMaterial({ color: '#f2b84b', emissive: '#7a3d00', emissiveIntensity: 0.6 });
-    const flameMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(2.6, 1.7, 0.7) });
+    const flameMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(2.3, 1.15, 0.36) });
     const glowMat = new THREE.SpriteMaterial({ map: glowTexture(), color: new THREE.Color(1.0, 0.7, 0.35), blending: THREE.AdditiveBlending, transparent: true, depthWrite: false, opacity: 0.5 });
     const boats = [];
     for (let i = 0; i < N; i++) {
@@ -512,7 +532,7 @@ export function buildRiver({ ground, animated, colliders, r, density = 1, kit = 
     }
     // Faroles en las cuatro puntas.
     for (const s of [-1, 1]) for (const e of [-1, 1]) {
-      const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.08, 12, 10), new THREE.MeshBasicMaterial({ color: new THREE.Color(2.6, 1.8, 1.0) }));
+      const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.08, 12, 10), new THREE.MeshBasicMaterial({ color: new THREE.Color(2.0, 1.05, 0.4) }));
       bulb.position.set(s * BW, 0.98, e * halfL);
       const gl = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTexture(), blending: THREE.AdditiveBlending, transparent: true, depthWrite: false, opacity: 0.55 }));
       gl.scale.setScalar(1.2);
@@ -663,10 +683,10 @@ export function buildRiver({ ground, animated, colliders, r, density = 1, kit = 
       band.position.set(s * PX, 0.6, 0);
       const cap = new THREE.Mesh(new THREE.ConeGeometry(0.5, 0.55, 4).rotateY(Math.PI / 4), new THREE.MeshLambertMaterial({ color: '#b5482a' }));
       cap.position.set(s * PX, PH + 0.27, 0);
-      const lamp = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.3, 0.22), new THREE.MeshBasicMaterial({ color: new THREE.Color(3, 1.9, 0.8) }));
+      const lamp = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.34, 0.24), lampGlass());
       lamp.position.set(s * PX, PH - 0.5, 0.42);
-      const gl = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTexture(), blending: THREE.AdditiveBlending, transparent: true, depthWrite: false, opacity: 0.6 }));
-      gl.scale.setScalar(1.3);
+      const gl = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTexture(), color: '#ffb066', blending: THREE.AdditiveBlending, transparent: true, depthWrite: false, opacity: 0.45 }));
+      gl.scale.setScalar(1.7);
       gl.position.copy(lamp.position);
       gate.add(pillar, band, cap, lamp, gl);
       colliders.circles.push({ x: BRIDGE.x + s * PX, z: gz, r: 0.45, ground: true });
@@ -693,11 +713,12 @@ export function buildRiver({ ground, animated, colliders, r, density = 1, kit = 
     // no, tapaba media pantalla al entrar al jardín).
     const signPos = new THREE.Vector3();
     for (const sm of [front, back]) {
+      peek(sm.material, { hang: true });
       sm.material.transparent = true;
       sm.onBeforeRender = (_r, _s, cam) => {
         sm.getWorldPosition(signPos);
         const d = cam.position.distanceTo(signPos);
-        sm.material.opacity = Math.min(1, Math.max(0, (d - 2.8) / 3));
+        sm.material.opacity = Math.min(1, Math.max(0, (d - 4.6) / 2.6));
         sm.material.depthWrite = sm.material.opacity > 0.98;
       };
     }
@@ -706,7 +727,7 @@ export function buildRiver({ ground, animated, colliders, r, density = 1, kit = 
     gate.add(pp);
     animated.push((t) => pp.userData.flutter(t));
     // Veladoras en la base.
-    const flameMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(2.6, 1.7, 0.7) });
+    const flameMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(2.3, 1.15, 0.36) });
     for (const s of [-1, 1]) for (let i = 0; i < 4; i++) {
       const x = s * (PX - 0.7 - i * 0.22);
       const cup = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.055, 0.16, 10), new THREE.MeshLambertMaterial({ color: ['#d6246e', '#f7951f', '#7b2cbf', '#14b3b0'][i], emissive: '#3a1020', transparent: true, opacity: 0.85 }));

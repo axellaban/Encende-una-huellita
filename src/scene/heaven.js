@@ -13,6 +13,8 @@ export const FLOORS = 99;
 export const NIGHT = {
   top: '#0c0824', mid: '#34195e', low: '#a3337a', horizon: '#ff8a3d',
   fog: '#2a1640', bg: '#150d24', hemiSky: '#a184d8', hemiGround: '#2c2414', key: '#c3c4ff',
+  // Intensidades de noche en el suelo: cielo y luna (la Navidad las cambia para que la nieve tenga relieve).
+  hemiK: 1.3, moonK: 0.8,
 };
 // A media altura: amanecer rosado y lila.
 const DAWN = {
@@ -219,9 +221,9 @@ export function createHeaven(scene, world, { renderer, bloom = null, hideUp = []
     if (scene.background?.isColor) mixPalette(kk, 'bg', scene.background);
     mixPalette(kk, 'hemiSky', world.hemi.color);
     mixPalette(kk, 'hemiGround', world.hemi.groundColor);
-    world.hemi.intensity = 1.3 + kk * 0.55;
+    world.hemi.intensity = NIGHT.hemiK + kk * (1.85 - NIGHT.hemiK);
     mixPalette(kk, 'key', world.moonLight.color);
-    world.moonLight.intensity = 0.6 + kk * 0.9;
+    world.moonLight.intensity = NIGHT.moonK + kk * (1.5 - NIGHT.moonK);
     world.moonLight.position.set(-30 + kk * 60, 50 + kk * 30, -40);
     world.warmFill.intensity = 0.35 * (1 - kk);
     if (world.flies) world.flies.visible = kk < 0.35;

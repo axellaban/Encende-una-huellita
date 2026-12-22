@@ -233,12 +233,15 @@ async function full(b, tag, dev) {
 
   // Pasear, caminar, pelota, llamar.
   await p.evaluate(() => document.querySelector('#s-walk').click());
-  await wait(p, 7000);
+  // El reencuentro: la primera vez aparece a unos metros, te reconoce y viene corriendo (si hay lugar libre).
+  const met = await p.waitForFunction(() => { const c = window.__huellita.spirits.companion; return c && (c.state === 'follow' || (c.state === 'reunion' && c.d.phase > 0)); }, null, { timeout: 40000 * SLOW }).then(() => true, () => false);
+  check(tag, 'reencuentro con tu mascota', met, await p.evaluate(() => window.__huellita.spirits.companion?.state));
+  await wait(p, 3000);
   check(tag, 'pasear', await p.evaluate(() => document.body.classList.contains('walking')) && (await visible(p, '#walk-hud')));
   const pos = () => p.evaluate(() => { const P = window.__huellita.controls.player.pos; return [P.x, P.z]; });
   // A un lugar abierto, mirando al salón (después de la ficha quedaba mirando la pared). Saltar lejos
   // mientras paseás también prueba que el espíritu reaparezca sin romperse (antes daba NaN).
-  await p.evaluate(() => { const H = window.__huellita; H.controls.placePlayer(new H.THREE.Vector3(0, 0, 30), new H.THREE.Vector3(0, 0, 10)); H.controls.snapFollow(); });
+  await p.evaluate(() => { const H = window.__huellita; H.controls.placePlayer(new H.THREE.Vector3(0, 0, 36), new H.THREE.Vector3(0, 0, 10)); H.controls.snapFollow(); });
   await wait(p, 3000);
   if (process.env.RECORRIDO_DEBUG) await p.evaluate(() => { window.__stk = []; window.__huellita.controls.onStick((e) => window.__stk.push(e.type)); window.__huellita.controls.onTap(() => window.__stk.push('tap')); document.querySelector('#scene').addEventListener('pointerdown', (e) => window.__stk.push('pd ' + Math.round(e.clientX) + ',' + Math.round(e.clientY))); });
   const a = await pos();
@@ -314,6 +317,24 @@ async function full(b, tag, dev) {
     const snowBtn = await p.waitForFunction(() => document.querySelector('#act-btn')?.dataset.kind === 'snow', null, { timeout: 15000 * SLOW }).then(() => true, () => false);
     if (snowBtn) await p.evaluate(() => document.querySelector('#act-btn').click());
     check(tag, 'Navidad: sumar nieve al muñeco de todos', snowBtn && await toastIs(p, /puñado|nieve/), await toastText(p));
+  }
+
+  // Navidad: las fotos de las huellitas en el árbol (abren su obituario ahí mismo) y la Nochebuena de luces.
+  if (await p.evaluate(() => !!window.__huellita.xmas?.ornaments)) {
+    await p.evaluate(() => { const H = window.__huellita; const c = H.xmas.ornaments.center; H.controls.placePlayer(new H.THREE.Vector3(c.x, 0, c.z + 4.4), c); H.controls.snapFollow(); H.eve(); });
+    const eveBtn = await p.waitForFunction(() => document.querySelector('#act-btn')?.dataset.kind === 'eve', null, { timeout: 15000 * SLOW }).then(() => true, () => false);
+    const before = await p.evaluate(() => window.__huellita.lanterns.count);
+    if (eveBtn) await p.evaluate(() => document.querySelector('#act-btn').click());
+    const lit = eveBtn && await p.waitForFunction((n) => window.__huellita.lanterns.count > n, before, { timeout: 15000 * SLOW }).then(() => true, () => false);
+    check(tag, 'Nochebuena: una luz por cada huellita', lit);
+    const ornBtn = await p.waitForFunction(() => document.querySelector('#act-btn')?.dataset.kind === 'visit', null, { timeout: 15000 * SLOW }).then(() => true, () => false);
+    const who = await p.evaluate(() => document.querySelector('#act-lbl').textContent);
+    if (ornBtn) await p.evaluate(() => document.querySelector('#act-btn').click());
+    const opened = ornBtn && await p.waitForFunction(() => document.body.classList.contains('obit') || !document.querySelector('#obit').hidden, null, { timeout: 15000 * SLOW }).then(() => true, () => false);
+    check(tag, 'Navidad: la foto de una huellita en el árbol abre su obituario', opened, who);
+    await p.keyboard.press('Escape');
+    await p.evaluate(() => { const b = document.querySelector('#obit-back, #obit-close'); b?.click(); });
+    await wait(p, 1200);
   }
 
   // Navidad: sentarse junto a la fogata, con una taza de chocolate en la mano que se suelta al levantarse.

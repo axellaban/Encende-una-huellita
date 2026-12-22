@@ -968,6 +968,43 @@ export function createSpirits(scene, { blocked, tier }) {
         return a.t > a.dur;
       },
     },
+    // El reencuentro: aparece lejos, te ve y viene corriendo con todo; da una vuelta de alegría alrededor tuyo y se
+    // sienta a mirarte. Después sigue el paseo de siempre.
+    reunion: {
+      enter(a) { a.d.phase = 0; a.d.pt = 0; a.excite = 1; a.want = {}; a.dur = 14; },
+      tick(a, dt) {
+        const o = companionOwner(a);
+        const d = dist2(a.pos, o.pos);
+        a.d.pt += dt;
+        a.excite = 1;
+        a.look = tmp.copy(o.pos).setY(1.2);
+        if (a.d.phase === 0) {
+          // Un instante quieto, reconociéndote; y a correr.
+          if (a.d.pt < 0.7) { a.goal = { x: a.pos.x, z: a.pos.z, stop: 1, speed: 1, face: o.pos }; a.want = { tilt: true }; return false; }
+          a.want = {};
+          a.goal = { x: o.pos.x, z: o.pos.z, speed: 6.4 * Math.max(0.8, a.s), stop: 1.0, face: o.pos };
+          if (R() < dt * 9) fx.emit(tmp.copy(a.pos).setY(a.pos.y + 0.15), a.rim, 2, { spread: 0.15, up: 0.5, speed: 0.4 });
+          if (d < 1.45) {
+            a.d.phase = 1;
+            a.d.pt = 0;
+            a.d.ang = Math.atan2(a.pos.x - o.pos.x, a.pos.z - o.pos.z);
+            a.pet.anim.trigger('jump', { h: 0.55, d: 0.7 });
+            fx.emit(tmp.copy(a.pos).setY(a.pos.y + 0.5), a.rim, 36, { spread: 0.6, up: 1.3, speed: 1.1 });
+            say('reunion', a);
+          }
+        } else if (a.d.phase === 1) {
+          a.d.ang += dt * 3.6;
+          a.goal = { x: o.pos.x + Math.sin(a.d.ang) * 1.15, z: o.pos.z + Math.cos(a.d.ang) * 1.15, speed: 4.4 * Math.max(0.8, a.s), stop: 0 };
+          if (a.d.pt > 1.9) { a.d.phase = 2; a.d.pt = 0; }
+        } else {
+          const f = tmp2.set(o.pos.x + Math.sin(o.heading) * 1.05, 0, o.pos.z + Math.cos(o.heading) * 1.05);
+          a.goal = { x: f.x, z: f.z, speed: 2.4 * a.s, stop: 0.2, face: o.pos };
+          a.want = a.d.pt > 0.8 ? { sit: true, tilt: Math.sin(a.d.pt * 1.6) > 0.2 } : {};
+          if (a.d.pt > 5) return true;
+        }
+        return o.moving && a.d.phase > 0 && a.d.pt > 0.6 ? true : a.t > a.dur;
+      },
+    },
     poked: {
       enter(a) {
         a.goal = null;
@@ -1352,7 +1389,8 @@ export function createSpirits(scene, { blocked, tier }) {
   }
 
   // ---------- pasear ----------
-  function walk(m, from) {
+  // `far`: el reencuentro (aparece a unos metros y viene corriendo); si no hay lugar libre, aparece al lado tuyo.
+  function walk(m, from, { far = false } = {}) {
     if (companion) { removeAgent(companion); companion = null; }
     if (!m) return null;
     const a = spawnAgent(lookFor(m), { name: m.name, memorialId: m.id }, 'companion');
@@ -1363,12 +1401,28 @@ export function createSpirits(scene, { blocked, tier }) {
     const start = from ? from.clone() : player.pos.clone().setY(1.5);
     // Aparece adelante tuyo (en el paseo va adelante, con la correa).
     const end = new THREE.Vector3(player.pos.x + Math.sin(player.heading) * 1.6, 0, player.pos.z + Math.cos(player.heading) * 1.6);
+    let reunion = false;
+    if (far) {
+      for (const [da, r] of [[0, 9], [0.35, 9], [-0.35, 9], [0.7, 8], [-0.7, 8], [0, 6.5], [0.5, 6], [-0.5, 6]]) {
+        const h = player.heading + da;
+        let free = true;
+        for (let q = 1.2; q <= r && free; q += 0.6) {
+          const x = player.pos.x + Math.sin(h) * q;
+          const z = player.pos.z + Math.cos(h) * q;
+          if (blocked(x, z, 0.3) || (!up && inWater(x, z))) free = false;
+        }
+        if (!free) continue;
+        end.set(player.pos.x + Math.sin(h) * r, 0, player.pos.z + Math.cos(h) * r);
+        reunion = true;
+        break;
+      }
+    }
     if (blocked(end.x, end.z, 0.25)) end.copy(player.pos);
     end.y = groundY(end.x, end.z, up);
     a.pos.copy(end);
-    a.heading = player.heading;
+    a.heading = reunion ? Math.atan2(player.pos.x - end.x, player.pos.z - end.z) : player.heading;
     a.d.orb = { start, end: end.clone().setY(end.y + 0.5), t: 0 };
-    go(a, 'follow');
+    go(a, reunion ? 'reunion' : 'follow');
     return a;
   }
 
@@ -1586,7 +1640,7 @@ export function createSpirits(scene, { blocked, tier }) {
           if (k >= 1) {
             a.d.orb = null;
             fx.emit(tmp.copy(a.pos).setY(0.45 * a.s), a.rim, 40, { spread: 0.5, up: 1.2, speed: 1.2, sz: 0.06 });
-            a.pet.anim.trigger('jump', { h: 0.35, d: 0.55 });
+            if (a.state !== 'reunion') a.pet.anim.trigger('jump', { h: 0.35, d: 0.55 });
             say('arrived', a);
           }
           a.pet.setOpacity(0);

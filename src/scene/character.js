@@ -182,7 +182,7 @@ function sharedGeo() {
   return shared;
 }
 
-export function createCharacter({ hue = 30, hat = null, light = false } = {}) {
+export function createCharacter({ hue = 30, hat = null, light = false, glow = 2.2 } = {}) {
   const G = sharedGeo();
   const rawHue = Math.max(0, Math.round(hue));
   const baseHue = ((rawHue % 360) + 360) % 360;
@@ -333,7 +333,7 @@ export function createCharacter({ hue = 30, hat = null, light = false } = {}) {
   arms[1].add(lantern);
   let lanternLight = null;
   if (light) {
-    const l = new THREE.PointLight('#ffb36b', 2.2, 6, 1.8);
+    const l = new THREE.PointLight('#ffb36b', glow, 6, 1.8);
     l.position.y = -0.1;
     lantern.add(l);
     lanternLight = l;
@@ -447,7 +447,7 @@ export function createCharacter({ hue = 30, hat = null, light = false } = {}) {
     get sitting() { return sitting; },
     get busy() { return !!act; },
     // Con la cámara muy cerca (adentro del ascensor): el farolito sin halo ni luz, para no encandilar.
-    set close(v) { halo.visible = !v; lb.material.color.setRGB(v ? 1.1 : 2.0, v ? 0.8 : 1.45, v ? 0.5 : 0.9); if (lanternLight) lanternLight.visible = !v; },
+    set close(v) { halo.visible = !v; lb.material.color.setRGB(v ? 1.1 : 2.0, v ? 0.8 : 1.45, v ? 0.5 : 0.9); if (lanternLight) lanternLight.intensity = v ? 0 : glow; } /* a cero, no escondida: cambiar cuántas luces hay recompila todos los shaders */,
     // `speed` en m/s; `turn` en rad/s.
     update(dt, { speed = 0, turn = 0, gliding = false } = {}) {
       t += dt;
