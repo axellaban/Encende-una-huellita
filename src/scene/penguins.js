@@ -164,6 +164,7 @@ export function createPenguins(root, { tier, colliders, reduced = false, area, g
       col: { x, z, r: 0, r0: chick ? 0.22 : 0.34 },
     };
     birds.push(b);
+    b.col.low = true;
     colliders.circles.push(b.col);
     bodies.setColorAt(i, chick ? gray : plain);
     flips.setColorAt(i * 2, chick ? gray : plain);

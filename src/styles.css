@@ -1135,3 +1135,35 @@ body.sleighing .emote-tray, body.sleighing .bottom, body.sleighing .return-hall,
   box-shadow: 0 0 10px rgba(255, 200, 90, .9); }
 .sh-alt span { position: absolute; left: 14px; bottom: var(--h, 0%); margin-bottom: -10px; white-space: nowrap; color: #ffe7b8; font-weight: 800; font-size: 11px;
   padding: 2px 7px; border-radius: 9px; background: rgba(30, 12, 40, .62); text-shadow: 0 1px 4px rgba(0,0,0,.7); }
+
+/* ---------- el mundo infinito: tarjeta de lugar descubierto, aterrizar, líneas de velocidad ---------- */
+.place-card[hidden], .sh-land[hidden] { display: none !important; }
+.place-card { position: fixed; z-index: 7; left: 50%; top: 21%; width: min(92vw, 620px); transform: translateX(-50%); display: grid; justify-items: center; gap: 4px;
+  text-align: center; pointer-events: none; color: #fff6e4; text-shadow: 0 2px 18px rgba(8, 6, 30, .9), 0 0 3px rgba(8, 6, 30, .8); opacity: 0; }
+.place-card.go { animation: placeIn 6.4s ease both; }
+.place-card i { font-style: normal; font-size: 34px; line-height: 1; filter: drop-shadow(0 0 14px rgba(255, 220, 150, .7)); }
+.place-card b { font-family: var(--fiesta); font-style: italic; font-weight: 600; font-size: clamp(31px, 8.4vw, 54px); line-height: 1.04; letter-spacing: .005em; }
+.place-card b::after { content: ''; display: block; width: min(58vw, 300px); height: 1px; margin: 12px auto 7px; background: linear-gradient(90deg, transparent, rgba(255, 218, 150, .9), transparent);
+  transform-origin: center; animation: placeLine 1.6s .35s var(--ease) both; }
+.place-card span { font-size: clamp(14px, 3.8vw, 17px); font-weight: 700; opacity: .92; }
+.place-card small { margin-top: 5px; font-size: 12.5px; font-weight: 800; color: #ffd98c; }
+@keyframes placeIn { 0% { opacity: 0; transform: translateX(-50%) translateY(10px); } 12% { opacity: 1; transform: translateX(-50%); } 82% { opacity: 1; } 100% { opacity: 0; } }
+@keyframes placeLine { from { transform: scaleX(0); } }
+.sh-arrow em { font-style: normal; font-size: 17px; }
+.sh-arrow span { white-space: nowrap; }
+.sh-land { pointer-events: auto; position: absolute; left: 50%; bottom: calc(var(--safe-b) + 18px); transform: translateX(-50%); padding: 12px 20px; border-radius: 999px;
+  background: linear-gradient(180deg, #ffd98a, #f2a93f); color: #3a1626; font-weight: 900; font-size: 15px; box-shadow: 0 6px 22px rgba(0,0,0,.42), 0 0 22px rgba(255, 190, 90, .4); white-space: nowrap; }
+.sh-land:active { transform: translateX(-50%) scale(.95); }
+@media (max-width: 480px) { .sh-land { left: 16px; transform: none; } .sh-land:active { transform: scale(.95); } }
+.sleigh-hud::before { content: ''; position: absolute; inset: -4%; opacity: calc(var(--turbo, 0) * .5); transition: opacity .2s; pointer-events: none;
+  background: repeating-conic-gradient(from 0deg at 50% 46%, rgba(220, 235, 255, .16) 0deg .5deg, transparent .5deg 5.2deg, rgba(220, 235, 255, .1) 5.2deg 5.5deg, transparent 5.5deg 11deg);
+  -webkit-mask: radial-gradient(circle at 50% 46%, transparent 42%, #000 88%); mask: radial-gradient(circle at 50% 46%, transparent 42%, #000 88%); }
+@media (prefers-reduced-motion: reduce) { .sleigh-hud::before { display: none; } }
+
+.places canvas { display: block; width: 100%; aspect-ratio: 1; border-radius: 22px; margin: 12px 0 6px; box-shadow: 0 0 0 2px rgba(255, 214, 150, .35), 0 12px 34px rgba(0, 0, 0, .4); }
+.places ul { list-style: none; margin: 10px 0 0; padding: 0; display: grid; gap: 2px; }
+.places li { display: grid; grid-template-columns: 38px 1fr; align-items: center; padding: 9px 2px; border-top: 1px solid rgba(255, 240, 220, .1); }
+.places li:first-child { border-top: 0; }
+.places li i { grid-row: span 2; font-style: normal; font-size: 24px; }
+.places li b { font-size: 15.5px; }
+.places li small { opacity: .72; font-size: 12.5px; }

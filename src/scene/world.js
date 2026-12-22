@@ -115,7 +115,7 @@ export function openBridgeInfo(x, z) {
 export function inOpenWater(x, z) {
   const d0 = Math.hypot(x, z);
   if (d0 < GARDEN_RADIUS - 2) return false;
-  if (openBridgeInfo(x, z)) return false;
+  if (openBridgeInfo(x, z) || (iceOver && iceOver(x, z))) return false;
   if (Math.abs(x) > 54 && Math.abs(z - creekZ(x)) < CREEK_HALF) return true;
   if (d0 > GARDEN_RADIUS + 6) {
     if (Math.abs(x - openStreamX(z)) < 2.2) return true;
@@ -390,6 +390,9 @@ export const ICE_LAKE = { x: -35, z: 17, r: 8 }; // lejos del ahuehuete (-24, 8)
 // Lugares del mundo abierto reservados (el pueblito de Navidad): ahí no se plantan árboles, faroles ni fogatas.
 let openReserve = null;
 let openDirty = false;
+// Hielo por encima del agua de las afueras (los lagos helados de wonders.js): ahí no hay agua.
+let iceOver = null;
+export function setIceOver(fn) { iceOver = fn; openDirty = true; }
 export function setOpenReserve(fn) {
   openReserve = fn;
   openDirty = true;
@@ -397,7 +400,7 @@ export function setOpenReserve(fn) {
 const reserved = (x, z) => !!openReserve && openReserve(x, z);
 let iceLakeOn = false;
 export function setIceLake(on) { iceLakeOn = !!on; }
-export const onIce = (x, z, pad = 0) => iceLakeOn && Math.hypot(x - ICE_LAKE.x, z - ICE_LAKE.z) < ICE_LAKE.r + pad;
+export const onIce = (x, z, pad = 0) => iceLakeOn && (Math.hypot(x - ICE_LAKE.x, z - ICE_LAKE.z) < ICE_LAKE.r + pad || !!(iceOver && iceOver(x, z)));
 export const inFeature = (x, z, pad = 0) => Math.hypot(x - POND.x, z - POND.z) < POND.r + 0.5 + pad
   || (iceLakeOn && Math.hypot(x - ICE_LAKE.x, z - ICE_LAKE.z) < ICE_LAKE.r + 1.2 + pad)
   || Math.hypot(x - PLAZA.x, z - PLAZA.z) < PLAZA.r + 0.35 + pad
@@ -672,14 +675,16 @@ export function buildWorld(scene, tier, kit = null) {
           gl_FragColor = vec4(mix(white, gold, step(0.6, vS)), vA * a); }`,
     }));
     stars.renderOrder = -9;
+    stars.scale.setScalar(3.8); // más allá de las montañas (si no, titilaban por delante)
     scene.add(stars);
     sky.userData.stars = stars;
   }
 
   // Luna.
   const moon = new THREE.Sprite(new THREE.SpriteMaterial({ map: moonTexture(), fog: false, depthWrite: false, transparent: true, color: new THREE.Color(1.12, 1.1, 1.05) }));
-  moon.position.set(-150, 150, -300);
-  moon.scale.setScalar(70);
+  moon.position.set(-630, 630, -1260); // detrás de todas las montañas
+  moon.scale.setScalar(294);
+  sky.userData.moon = moon;
   moon.renderOrder = -8;
   scene.add(moon);
 
@@ -1531,7 +1536,48 @@ export function buildWorld(scene, tier, kit = null) {
     let curCx = null;
     let curCz = null;
 
-    function rebuildOpenChunks(cx0, cz0) {
+    const gfCache = new Map();
+    openGrass.setColorAt(0, colTmp);
+    openFlowers.setColorAt(0, colTmp);
+    const iced = (x, z) => !!iceOver && iceOver(x, z);
+    function growCell(cx, cz, x0, z0, cr) {
+      const per = Math.floor(MAX_GRASS / 22);
+      const out = { gn: 0, fn: 0, gm: new Float32Array(per * 16), gc: new Float32Array(per * 3), fm: new Float32Array(26 * 16), fc: new Float32Array(26 * 3) };
+      // Matitas de pasto en la celda.
+      for (let g = 0; g < per; g++) {
+        const gx = x0 + cr() * CHUNK;
+        const gz = z0 + cr() * CHUNK;
+        if (Math.hypot(gx, gz) < GARDEN_RADIUS + 0.5 || inWater(gx, gz) || iced(gx, gz)) continue;
+        dummy.position.set(gx, 0, gz);
+        dummy.rotation.set((cr() - 0.5) * 0.2, cr() * Math.PI * 2, (cr() - 0.5) * 0.2);
+        dummy.scale.set(0.9 + cr() * 0.7, 0.28 + cr() * 0.34, 0.9 + cr() * 0.7);
+        dummy.updateMatrix();
+        dummy.matrix.toArray(out.gm, out.gn * 16);
+        colTmp.setHSL(0.21 + cr() * 0.08, 0.44 + cr() * 0.18, 0.29 + cr() * 0.13);
+        colTmp.toArray(out.gc, out.gn++ * 3);
+      }
+      // Manchones de cempasúchil silvestre.
+      const fxCenter = x0 + CHUNK * (0.25 + cr() * 0.5);
+      const fzCenter = z0 + CHUNK * (0.25 + cr() * 0.5);
+      for (let f = 0; f < 26; f++) {
+        const a = cr() * Math.PI * 2;
+        const d = Math.sqrt(cr()) * 5.5;
+        const fx = fxCenter + Math.cos(a) * d;
+        const fz = fzCenter + Math.sin(a) * d;
+        if (Math.hypot(fx, fz) < GARDEN_RADIUS + 1 || inWater(fx, fz) || reserved(fx, fz)) continue;
+        dummy.position.set(fx, 0.18 + cr() * 0.18, fz);
+        dummy.rotation.set((cr() - 0.5) * 0.4, cr() * 6, (cr() - 0.5) * 0.4);
+        dummy.scale.setScalar(0.75 + cr() * 0.75);
+        dummy.updateMatrix();
+        dummy.matrix.toArray(out.fm, out.fn * 16);
+        flowerCols[(f + Math.abs(cx + cz)) % flowerCols.length].toArray(out.fc, out.fn++ * 3);
+      }
+      return out;
+    }
+    const growing = [];
+    function rebuildOpenChunks(cx0, cz0, spread = false) {
+      growing.length = 0;
+      if (gfCache.size > 160) gfCache.clear();
       let nT = 0;
       openTrees.begin();
       let nG = 0;
@@ -1570,7 +1616,7 @@ export function buildWorld(scene, tier, kit = null) {
       }
       for (let z = minZ; z <= maxZ && nW < MAX_WATER - 30; z += 1.85) {
         const sx = openStreamX(z);
-        if (sx >= minX - 4 && sx <= maxX + 4 && Math.hypot(sx, z) > GARDEN_RADIUS + 4) {
+        if (sx >= minX - 4 && sx <= maxX + 4 && Math.hypot(sx, z) > GARDEN_RADIUS + 4 && !(iceOver && iceOver(sx, z))) {
           dummy.position.set(sx, 0.038, z);
           dummy.rotation.set(0, 0, 0);
           dummy.scale.set(2.45, 1, 2.45);
@@ -1580,7 +1626,7 @@ export function buildWorld(scene, tier, kit = null) {
       }
       for (let x = minX; x <= maxX && nW < MAX_WATER - 14; x += 1.85) {
         const sz = openStreamZ(x);
-        if (sz >= minZ - 4 && sz <= maxZ + 4 && Math.hypot(x, sz) > GARDEN_RADIUS + 4) {
+        if (sz >= minZ - 4 && sz <= maxZ + 4 && Math.hypot(x, sz) > GARDEN_RADIUS + 4 && !(iceOver && iceOver(x, sz))) {
           dummy.position.set(x, 0.038, sz);
           dummy.rotation.set(0, 0, 0);
           dummy.scale.set(2.45, 1, 2.45);
@@ -1609,7 +1655,8 @@ export function buildWorld(scene, tier, kit = null) {
           const cr = rand(((cx * 73856093) ^ (cz * 19349663) ^ 0x9e3779b9) >>> 0);
 
           // Lagunita oasis de la celda (si tiene).
-          const pond = openPondAt(cx, cz);
+          let pond = openPondAt(cx, cz);
+          if (pond && iceOver && iceOver(pond.x, pond.z)) pond = null; // quedó abajo de un lago helado
           if (pond && nW < MAX_WATER) {
             dummy.position.set(pond.x, 0.042, pond.z);
             dummy.rotation.set(0, 0, 0);
@@ -1640,7 +1687,8 @@ export function buildWorld(scene, tier, kit = null) {
             // Un farolito de sendero en claros del valle.
             const lx = x0 + CHUNK * (0.35 + cr() * 0.3);
             const lz = z0 + CHUNK * (0.35 + cr() * 0.3);
-            if (Math.hypot(lx, lz) > GARDEN_RADIUS + 6 && !inWater(lx, lz) && !reserved(lx, lz) && !reserved(lx + 1.8, lz + 1.2)) {
+            const wild = iceOver && Math.hypot(lx, lz) > 230 && cr() < 0.75; // lejos, en la nieve, casi no hay faroles
+            if (!wild && Math.hypot(lx, lz) > GARDEN_RADIUS + 6 && !inWater(lx, lz) && !reserved(lx, lz) && !reserved(lx + 1.8, lz + 1.2)) {
               dummy.position.set(lx, 0, lz);
               dummy.rotation.set(0, 0, 0);
               dummy.scale.setScalar(1);
@@ -1670,6 +1718,8 @@ export function buildWorld(scene, tier, kit = null) {
             const tz = z0 + 3 + cr() * (CHUNK - 6);
             if (Math.hypot(tx, tz) < GARDEN_RADIUS + 3 || inWater(tx, tz) || reserved(tx, tz)) continue;
             if (pond && Math.hypot(tx - pond.x, tz - pond.z) < pond.r + 2.2) continue;
+            // En invierno, lejos del jardín, casi todo son pinos (wonders.js): los árboles de copa quedan sueltos.
+            if (iceOver && Math.hypot(tx, tz) > 125 && cr() < 0.72) continue;
             const sc = 0.85 + cr() * 0.55;
             const yaw = cr() * Math.PI * 2;
             const blossomKind = cr() < 0.38 ? (cr() < 0.5 ? 3 : 5) : 0;
@@ -1678,38 +1728,26 @@ export function buildWorld(scene, tier, kit = null) {
             colliders.openCircles.push({ x: tx, z: tz, r: 0.48 * sc });
           }
 
-          // Matitas de pasto en la celda.
-          const grassPerCell = Math.floor(MAX_GRASS / 22);
-          for (let g = 0; g < grassPerCell && nG < MAX_GRASS; g++) {
-            const gx = x0 + cr() * CHUNK;
-            const gz = z0 + cr() * CHUNK;
-            if (Math.hypot(gx, gz) < GARDEN_RADIUS + 0.5 || inWater(gx, gz)) continue;
-            dummy.position.set(gx, 0, gz);
-            dummy.rotation.set((cr() - 0.5) * 0.2, cr() * Math.PI * 2, (cr() - 0.5) * 0.2);
-            dummy.scale.set(0.9 + cr() * 0.7, 0.28 + cr() * 0.34, 0.9 + cr() * 0.7);
-            dummy.updateMatrix();
-            openGrass.setMatrixAt(nG, dummy.matrix);
-            colTmp.setHSL(0.21 + cr() * 0.08, 0.44 + cr() * 0.18, 0.29 + cr() * 0.13);
-            openGrass.setColorAt(nG, colTmp);
-            nG++;
+          // Pasto y cempasúchil silvestre: siempre salen igual, así que se calculan una vez por celda y se guardan
+          // (volando rápido se cruzan celdas muy seguido y armar todo de nuevo trababa el cuadro).
+          const key = `${cx},${cz}`;
+          let gf = gfCache.get(key);
+          if (!gf && spread) { growing.push([cx, cz, x0, z0, cr, key]); continue; } // de a una por cuadro (updateOpen)
+          if (!gf) {
+            gf = growCell(cx, cz, x0, z0, cr);
+            gfCache.set(key, gf);
           }
-
-          // Manchones de cempasúchil silvestre.
-          const fxCenter = x0 + CHUNK * (0.25 + cr() * 0.5);
-          const fzCenter = z0 + CHUNK * (0.25 + cr() * 0.5);
-          for (let f = 0; f < 26 && nF < MAX_FLOWERS; f++) {
-            const a = cr() * Math.PI * 2;
-            const d = Math.sqrt(cr()) * 5.5;
-            const fx = fxCenter + Math.cos(a) * d;
-            const fz = fzCenter + Math.sin(a) * d;
-            if (Math.hypot(fx, fz) < GARDEN_RADIUS + 1 || inWater(fx, fz) || reserved(fx, fz)) continue;
-            dummy.position.set(fx, 0.18 + cr() * 0.18, fz);
-            dummy.rotation.set((cr() - 0.5) * 0.4, cr() * 6, (cr() - 0.5) * 0.4);
-            dummy.scale.setScalar(0.75 + cr() * 0.75);
-            dummy.updateMatrix();
-            openFlowers.setMatrixAt(nF, dummy.matrix);
-            openFlowers.setColorAt(nF, flowerCols[(f + Math.abs(cx + cz)) % flowerCols.length]);
-            nF++;
+          const ng = Math.min(gf.gn, MAX_GRASS - nG);
+          if (ng > 0) {
+            openGrass.instanceMatrix.array.set(gf.gm.subarray(0, ng * 16), nG * 16);
+            openGrass.instanceColor.array.set(gf.gc.subarray(0, ng * 3), nG * 3);
+            nG += ng;
+          }
+          const nf = Math.min(gf.fn, MAX_FLOWERS - nF);
+          if (nf > 0) {
+            openFlowers.instanceMatrix.array.set(gf.fm.subarray(0, nf * 16), nF * 16);
+            openFlowers.instanceColor.array.set(gf.fc.subarray(0, nf * 3), nF * 3);
+            nF += nf;
           }
         }
       }
@@ -1742,15 +1780,25 @@ export function buildWorld(scene, tier, kit = null) {
       ground.position.set(Math.round(px / 8) * 8, 0, Math.round(pz / 8) * 8);
       horizon.position.set(px, 0, pz);
       sky.position.set(px, 0, pz);
+      // Las estrellas y la luna también: están tan lejos que no se mueven por más que viajes.
+      if (sky.userData.stars) sky.userData.stars.position.set(px, 0, pz);
+      if (sky.userData.moon) sky.userData.moon.position.set(px - 630, 630, pz - 1260);
       blossomPetals.position.set(px, 0, pz);
       if (sky.userData.flies) sky.userData.flies.position.set(px, 0, pz);
       const cx = Math.floor(px / CHUNK);
       const cz = Math.floor(pz / CHUNK);
       if (cx !== curCx || cz !== curCz || openDirty) {
+        if (openDirty) gfCache.clear();
         openDirty = false;
+        // Si venís caminando o volando desde la celda de al lado, lo nuevo (lejos) se va plantando de a poco.
+        const next = curCx !== null && Math.abs(cx - curCx) <= 1 && Math.abs(cz - curCz) <= 1 && gfCache.size > 0;
         curCx = cx;
         curCz = cz;
-        rebuildOpenChunks(cx, cz);
+        rebuildOpenChunks(cx, cz, next);
+      } else if (growing.length) {
+        const [a, b, x0, z0, cr, key] = growing.pop();
+        gfCache.set(key, growCell(a, b, x0, z0, cr));
+        if (!growing.length) rebuildOpenChunks(cx, cz, true);
       }
     };
     updateOpen(SPAWN.x, SPAWN.z);

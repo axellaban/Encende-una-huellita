@@ -12,8 +12,7 @@ import * as THREE from 'three';
 import { mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import {
   uTime, HALL_CENTER, HALL_RADIUS, ROOM_R, ROOM_WALL_H, ROOM_ARCS, CORRIDOR, corridorFrame, CORRIDOR_DEG, PLAZA, LAMP_SPOTS,
-  PATH_HALF, PATH_START, BRIDGE, WIND_DIR, ELEVATOR_POSITIONS, LIFT_DEGS, LIFT_WIDTH, groundY, onPath, inFeature, inWater, insideHall, nearCreek, MEADOW, MEADOW_R, ICE_LAKE,
-} from './world.js';
+  PATH_HALF, PATH_START, BRIDGE, WIND_DIR, ELEVATOR_POSITIONS, LIFT_DEGS, LIFT_WIDTH, groundY, onPath, inFeature, inWater, insideHall, nearCreek, MEADOW, MEADOW_R, ICE_LAKE, setIceOver } from './world.js';
 import { glowTexture } from './textures.js';
 import { setFrost } from './flora.js';
 import { peek } from './peek.js';
@@ -22,6 +21,8 @@ import { pineSprigs } from './pine.js';
 import { jingle } from '../audio.js';
 import { createSleighRide } from './sleighride.js';
 import { createVillage } from './village.js';
+import { createWonders } from './wonders.js';
+import { lakeNear } from './regions.js';
 import { valleyItemsNear, valleyClearance, valleyNearest } from './valley.js';
 import { createMountains, setTerrainOn, terrainHeight } from './mountains.js';
 import { createPenguins } from './penguins.js';
@@ -130,11 +131,11 @@ export function applyWinter(scene, world, nightPalette, tier) {
     // El suelo llega hasta el horizonte (volando alto se veía el borde) y las colinas y el pueblito pintado que iban con
     // la cámara se esconden: ahora hay montañas, lomas y casas de verdad (mountains.js, village.js).
     // Sólo el disco grande del suelo: el camino y la plazoleta también se llaman 'ground' (la plazoleta tiene el giro
-    // horneado en la geometría: cambiarle la geometría la paraba como una pared de 880 m que cruzaba el árbol).
+    // horneado en la geometría: cambiarle la geometría la paraba como una pared de 1400 m que cruzaba el árbol).
     const p = o.geometry?.parameters;
     if (o.name === 'ground' && o.isMesh && !o.userData.wide && o.geometry?.type === 'CircleGeometry' && p?.radius >= 200) {
       o.userData.wide = true;
-      const R = 880;
+      const R = 1400;
       o.geometry.dispose();
       o.geometry = new THREE.CircleGeometry(R, 96);
       // Misma baldosa de 8 m (el suelo se corre de a 8 m: así no se nota el salto).
@@ -518,7 +519,7 @@ function createPrints(parent, tier) {
   };
 }
 // ¿Se marca la nieve acá? No en el camino, el puente, el agua, el salón ni los canteros.
-const snowyGround = (x, z) => Math.hypot(x - ICE_LAKE.x, z - ICE_LAKE.z) > ICE_LAKE.r + 0.3 && !onPath(x, z, 0.05) && !inWater(x, z) && !insideHall(x, z, 0.3) && !nearCreek(x, z, -0.4);
+const snowyGround = (x, z) => Math.hypot(x - ICE_LAKE.x, z - ICE_LAKE.z) > ICE_LAKE.r + 0.3 && !onPath(x, z, 0.05) && !lakeNear(x, z) && !inWater(x, z) && !insideHall(x, z, 0.3) && !nearCreek(x, z, -0.4);
 
 // ---------- el trineo que cruza el cielo ----------
 // Cada minuto y medio, más o menos, un trineo con su tropilla de renos cruza el cielo de noche en silueta, con una
@@ -1120,12 +1121,13 @@ function createFarRange(root, tier, fogColor) {
   const HS = low ? 7 : 10;
   for (let i = 0; i < N; i++) {
     const a = (i / N) * Math.PI * 2 + (rnd() - 0.5) * 0.08;
-    const R = 805 + rnd() * 60;
+    const R = (low ? 805 : 1260) + rnd() * 80;
     const cx = Math.sin(a) * R;
     const cz = Math.cos(a) * R;
     // Más altas hacia el norte (detrás del salón, donde está la aurora).
     const north = Math.max(0, -Math.cos(a));
-    const H = (30 + rnd() * 42 + north * 38) * 2.5;
+    // Pocas muy altas y muchas bajas (parejas parecían una sierra de papel).
+    const H = (24 + rnd() ** 2.4 * 74 + north * 30) * (low ? 2.5 : 3.7);
     const B = H * (0.95 + rnd() * 0.5);
     const seed = rnd() * 100;
     const ridge = 3 + Math.floor(rnd() * 3);
@@ -1165,9 +1167,9 @@ function createFarRange(root, tier, fogColor) {
         n = normalize(n + vec3(rl, 0.0, -rl * 0.6) * 1.5);
         float H = vA.x;
         float g = n3(vP * 0.08 + vA.y);
-        float line = H * 0.42 + (g - 0.5) * 16.0;
+        float line = H * 0.4 + (g - 0.5) * H * 0.3 + (n3(vP * 0.024 + vA.y) - 0.5) * H * 0.34;
         float steep = smoothstep(0.15, 0.5, n.y + (n3(vP * vec3(0.3, 0.05, 0.3) + vA.y) - 0.5) * 0.6);
-        float snow = smoothstep(line - 4.0, line + 4.0, vP.y) * mix(steep, 1.0, smoothstep(H * 0.85, H * 0.95, vP.y));
+        float snow = smoothstep(line - H * 0.06, line + H * 0.06, vP.y) * mix(steep, 1.0, smoothstep(H * 0.85, H * 0.95, vP.y));
         vec3 rock = mix(vec3(0.09, 0.08, 0.15), vec3(0.16, 0.14, 0.24), g);
         vec3 sn = vec3(0.5, 0.57, 0.78);
         vec3 c = mix(rock, sn, snow);
@@ -1180,7 +1182,7 @@ function createFarRange(root, tier, fogColor) {
         // Destellos de nieve bajo la luna.
         c += vec3(0.5, 0.6, 0.9) * step(0.997, h3(floor(vP * 1.5))) * snow * moon;
         // Bruma de la noche: lejos se aclaran apenas y la base se pierde en la niebla.
-        float low = 1.0 - smoothstep(2.0, 90.0, vP.y);
+        float low = 1.0 - smoothstep(2.0, 150.0, vP.y + (g - 0.5) * 30.0);
         c = mix(c, uFog, 0.46 + 0.52 * low);
         gl_FragColor = vec4(c, 1.0);
         #include <tonemapping_fragment>
@@ -1458,7 +1460,7 @@ function createFireplace(root, colliders, tier, kit, glowTex, reduced) {
   const mat = fireLit(kitMaterial(tier, { roughness: 0.9 }));
   const ring = new THREE.Mesh(kit.fire_ring, mat);
   g.add(ring);
-  colliders.circles.push({ x: cx, z: cz, r: 0.85, ground: true });
+  colliders.circles.push({ x: cx, z: cz, r: 0.85, ground: true, low: true });
   // Troncos alrededor, dejando abierto el lado que mira al camino (+x).
   const seats = [];
   const R = 1.8;
@@ -1481,7 +1483,7 @@ function createFireplace(root, colliders, tier, kit, glowTex, reduced) {
     }
     const ax = Math.cos(a);
     const az = -Math.sin(a);
-    for (const s of [-0.45, 0.45]) colliders.circles.push({ x: lx + ax * s, z: lz + az * s, r: 0.3, ground: true });
+    for (const s of [-0.45, 0.45]) colliders.circles.push({ x: lx + ax * s, z: lz + az * s, r: 0.3, ground: true, low: true });
     // Dos lugares para sentarse por tronco, mirando al fuego.
     // (Un poco hacia el fuego desde el eje del tronco: así la cadera queda sobre el borde de adelante.)
     for (const s of [-0.38, 0.38]) {
@@ -1499,7 +1501,7 @@ function createFireplace(root, colliders, tier, kit, glowTex, reduced) {
     st.position.set(sx, 0, sz);
     st.rotation.y = a;
     root.add(st);
-    colliders.circles.push({ x: sx, z: sz, r: 0.34, ground: true });
+    colliders.circles.push({ x: sx, z: sz, r: 0.34, ground: true, low: true });
     if (kit.mug) {
       mugMat = mugMat || fireLit(kitMaterial(tier, tier.ultra ? { roughness: 0.35 } : {}));
       for (const [ox, oz, ry] of [[0.09, 0.05, 0.6], [-0.1, -0.04, 2.6]]) {
@@ -1939,7 +1941,7 @@ export function createNavidad(scene, { kit, tier, colliders, ground, pixelRatio 
       head.userData.reindeer = d;
       pickables.push(body, head);
       reindeer.push(d);
-      colliders.circles.push({ x, z, r: rest ? 0.75 : 0.62, ground: true });
+      colliders.circles.push({ x, z, r: rest ? 0.75 : 0.62, ground: true, low: true });
       return d;
     };
     // El trineo, mirando hacia el camino, y los tres renos alrededor.
@@ -1947,7 +1949,7 @@ export function createNavidad(scene, { kit, tier, colliders, ground, pixelRatio 
       // El trineo que se maneja: enganchado y listo para salir (ver sleighride.js). Un reno echado al costado.
       const h = Math.atan2(-sx, PLAZA.z - sz) + 0.9;
       ride = createSleighRide({
-        root, scene, kit, tier, glowTex, colliders, reduced, pivot, x: sx, z: sz, heading: h,
+        root, scene, kit, tier, glowTex, colliders, reduced, pivot, x: sx, z: sz, heading: h, dryAt: (px, pz) => !inWater(px, pz),
         hips: kit.reindeer_trunk.userData.extra?.hips || { f: [0.15, 0.96, 0.38], b: [0.135, 1.0, -0.44] },
         mats: {
           body: bodyMat, head: headMat, sleigh: kitMaterial(tier, { roughness: 0.55 }),
@@ -2055,7 +2057,7 @@ export function createNavidad(scene, { kit, tier, colliders, ground, pixelRatio 
       root.add(sl);
       const fwd = new THREE.Vector3(Math.sin(sl.rotation.y), 0, Math.cos(sl.rotation.y));
       const side = new THREE.Vector3(fwd.z, 0, -fwd.x);
-      colliders.circles.push({ x: sx + fwd.x * 0.5, z: sz + fwd.z * 0.5, r: 0.85, ground: true }, { x: sx - fwd.x * 0.5, z: sz - fwd.z * 0.5, r: 0.85, ground: true });
+      colliders.circles.push({ x: sx + fwd.x * 0.5, z: sz + fwd.z * 0.5, r: 0.85, ground: true, low: true }, { x: sx - fwd.x * 0.5, z: sz - fwd.z * 0.5, r: 0.85, ground: true, low: true });
       // Dos renos adelante del trineo (como listos para salir) y uno echado al costado.
       const h = sl.rotation.y;
       const p1 = [sx + fwd.x * 2.4 + side.x * 0.55, sz + fwd.z * 2.4 + side.z * 0.55];
@@ -2410,8 +2412,16 @@ export function createNavidad(scene, { kit, tier, colliders, ground, pixelRatio 
   // El pueblito: casitas alrededor del jardín y en las afueras (village.js).
   const village = createVillage(root, { kit, tier, colliders, kitMaterial, pixelRatio, reduced });
 
+  // ---------- las maravillas del mundo infinito ----------
+  setIceOver((x, z) => lakeNear(x, z, 3));
+  const wonders = createWonders(root, {
+    tier, fog: scene.fog, moon: MOON, colliders, houses: village?.houseNear, cellHouses: village?.cellHouses, ring: village?.ring, kit,
+    deer: ride ? { mats: ride.mats, hips: ride.hips, pivot: ride.pivot } : null,
+  });
+
   let indoorK = 1;
   return {
+    wonders,
     root,
     village,
     mountains,

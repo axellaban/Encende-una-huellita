@@ -14,13 +14,14 @@
 // (`colliders.terrainAt`), y `terrainNear(x, z, pad)` para que el pueblito y los árboles no queden adentro de una montaña.
 import * as THREE from 'three';
 import { HALL_CENTER, uTime } from './world.js';
+import { regionsNear, inClearing } from './regions.js';
 import { mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 
 const CELL = 170; // celdas de los macizos
 const HCELL = 64; // celdas de las lomas
 const CLEAR = 250; // nada de montañas a menos de esto del jardín (ni siquiera sus faldas)
 const HCLEAR = 150; // ni lomas
-export const TERRAIN_VIEW = 760;
+export const TERRAIN_VIEW = 1180;
 const PEAK_REACH = 1.4; // cuánto más allá del radio puede llegar una falda (crestas, espolones)
 const HILL_REACH = 1.17;
 const LOD_NEAR = 380;
@@ -28,11 +29,13 @@ const LOD_NEAR = 380;
 let on = false;
 const cache = new Map();
 const hcache = new Map();
+const colossi = new Map();
 // Prende o apaga las montañas (sólo existen en Navidad): sin esto, nadie choca con nada.
 export function setTerrainOn(v) {
   on = !!v;
   cache.clear();
   hcache.clear();
+  colossi.clear();
 }
 export const terrainOn = () => on;
 
@@ -66,6 +69,7 @@ function addPeak(list, x, z, H, r, e, rot, seed, tpl) {
   const reach = r * e * PEAK_REACH;
   if (Math.hypot(x - HALL_CENTER.x, z - HALL_CENTER.z) - reach < CLEAR) return;
   if (onArrival(x, z) && Math.abs(x) - reach < 60) return;
+  if (inClearing(x, z, reach * 0.75)) return; // los lagos, los valles y los arcos quedan abiertos (regions.js)
   list.push({ kind: 0, x, z, H, r, e, rot, seed, tpl, reach, cs: Math.cos(rot), sn: Math.sin(rot) });
 }
 // Lo que hay en la celda de macizos (i, j): una lista (vacía casi siempre cerca del jardín).
@@ -119,7 +123,7 @@ function cellHill(i, j) {
       const r = 22 + H * 0.9 + hash(i, j, 36) * 10;
       const e = 1 + hash(i, j, 37) * 0.6;
       const reach = r * e * HILL_REACH;
-      if (Math.hypot(x - HALL_CENTER.x, z - HALL_CENTER.z) - reach > HCLEAR && !(onArrival(x, z) && Math.abs(x) - reach < 60)) {
+      if (Math.hypot(x - HALL_CENTER.x, z - HALL_CENTER.z) - reach > HCLEAR && !(onArrival(x, z) && Math.abs(x) - reach < 60) && !inClearing(x, z, reach * 0.8)) {
         const rot = hash(i, j, 38) * Math.PI * 2;
         it = { kind: 1, x, z, H, r, e, rot, seed: hash(i, j, 39), tpl: Math.floor(hash(i, j, 40) * 2), reach, cs: Math.cos(rot), sn: Math.sin(rot) };
       }
@@ -127,6 +131,16 @@ function cellHill(i, j) {
   }
   if (hcache.size > 12000) hcache.clear();
   hcache.set(key, it);
+  return it;
+}
+
+function colossus(r) {
+  let it = colossi.get(r.key);
+  if (it !== undefined) return it;
+  const one = [];
+  addPeak(one, r.x, r.z, r.H, r.H * 0.56 + 34, 1 + r.seed * 0.22, r.seed * 6.28, r.seed, Math.floor(r.seed * 97) % 4);
+  it = one[0] ?? null;
+  colossi.set(r.key, it);
   return it;
 }
 
@@ -141,6 +155,11 @@ export function terrainItemsNear(x, z, R, out = []) {
     for (let j = Math.floor((z - reachP) / CELL); j <= Math.floor((z + reachP) / CELL); j++) {
       for (const it of cellPeaks(i, j)) if (Math.hypot(it.x - x, it.z - z) < R + it.reach) out.push(it);
     }
+  }
+  // Los colosos: la montaña más alta de cada región «cordillera».
+  for (const r of regionsNear(x, z, R + 480, 'cordillera')) {
+    const it = colossus(r);
+    if (it && Math.hypot(it.x - x, it.z - z) < R + it.reach) out.push(it);
   }
   const reachH = R + MAX_HILL_REACH;
   for (let i = Math.floor((x - reachH) / HCELL); i <= Math.floor((x + reachH) / HCELL); i++) {
@@ -299,7 +318,15 @@ const FRAG = /* glsl */ `
     vec3 q = vW * 0.11 + seed;
     vec3 bump = vec3(n3(q) - 0.5, 0.0, n3(q + 17.3) - 0.5) + 0.5 * vec3(n3(q * 3.1) - 0.5, 0.0, n3(q * 3.1 + 9.1) - 0.5);
     vec3 n = normalize(vN + vec3(0.0, 1e-4, 0.0));
-    n = normalize(n + bump * (0.32 + 0.3 * (1.0 - smoothstep(150.0, 420.0, d))) * (1.0 - 0.6 * hill));
+    n = normalize(n + bump * (0.32 + 0.3 * (1.0 - smoothstep(150.0, 420.0, d))) * (1.0 - 0.75 * hill));
+    // Muy cerca: granos, costras y olitas que deja el viento en la nieve (si no, la ladera era una mancha lisa).
+    float cl = 1.0 - smoothstep(35.0, 150.0, d);
+    vec3 qq = vW * vec3(0.34, 1.1, 0.2) + n3(vW * 0.12) * 2.4;
+    float w0 = n3(qq);
+    if (cl > 0.01) {
+      vec3 b2 = vec3(n3(qq + vec3(0.35, 0.0, 0.0)) - w0, 0.0, n3(qq + vec3(0.0, 0.0, 0.35)) - w0);
+      n = normalize(n + b2 * 0.7 * cl);
+    }
     float g = n3(vW * 0.045 + seed);
     float g2 = n3(vW * 0.33 + seed);
     float g3 = n3(vW * 1.7);
@@ -308,10 +335,12 @@ const FRAG = /* glsl */ `
     rock *= 0.88 + 0.12 * sin(vW.y * 0.42 + g * 6.0);
     // Bosque de pinos en las faldas que no son muy empinadas (en las lomas, casi todo), con nieve en las copas.
     float tl = mix(34.0 + g * 22.0, H * 0.82, hill);
-    float forest = (1.0 - smoothstep(tl - 6.0, tl + 4.0, vW.y)) * smoothstep(0.38, 0.62, n.y + (g2 - 0.5) * 0.3);
+    float forest = (1.0 - smoothstep(tl - 10.0, tl + 10.0, vW.y + (g2 - 0.5) * 30.0 * (1.0 - hill))) * smoothstep(0.38, 0.62, n.y + (g2 - 0.5) * 0.3) * mix(1.0, smoothstep(0.55, 0.7, g + (g2 - 0.5) * 0.25), hill);
     float pn = n3(vW * vec3(0.75, 0.22, 0.75) + seed);
-    vec3 pine = vec3(0.035, 0.07, 0.075) * (0.6 + 0.8 * pn);
-    pine = mix(pine, vec3(0.42, 0.48, 0.66), smoothstep(0.5, 0.8, g3) * 0.55 * smoothstep(0.5, 0.8, n.y));
+    // Copas apretadas: puntitas oscuras con nieve finita entre medio (de cerca se ven los pinos de verdad, wonders.js).
+    float cp = n3(vW * vec3(0.62, 0.3, 0.62) + 5.0);
+    vec3 pine = vec3(0.03, 0.062, 0.07) * (0.55 + 0.9 * pn);
+    pine = mix(pine, vec3(0.3, 0.36, 0.54), (0.16 + 0.5 * smoothstep(0.42, 0.95, cp * 0.6 + g3 * 0.4)) * smoothstep(0.35, 0.85, n.y));
     // Nieve: sobre la línea de nieve en lo que no es muy empinado; en la cumbre, toda.
     float line = mix(H * 0.34 + (g - 0.5) * H * 0.28, -10.0, hill);
     float steep = smoothstep(0.22, 0.55, n.y + (g2 - 0.5) * 0.45 + (n3(vW * vec3(0.4, 0.06, 0.4) + seed) - 0.5) * 0.5);
@@ -320,7 +349,7 @@ const FRAG = /* glsl */ `
     float gully = smoothstep(0.64, 0.72, n3(vec3(atan(vW.z - 0.37, vW.x + 0.11) * 40.0, vW.y * 0.04, seed)));
     snow = max(snow, gully * smoothstep(line * 0.5, line, vW.y) * 0.85 * (1.0 - hill));
     snow = clamp(snow, 0.0, 1.0);
-    vec3 sn = vec3(0.5, 0.56, 0.76) * (0.92 + 0.08 * g2);
+    vec3 sn = mix(vec3(0.48, 0.55, 0.8), vec3(0.42, 0.46, 0.84), hill) * (0.86 + 0.14 * g2) * mix(1.0, 0.92 + 0.14 * w0, cl);
     vec3 c = mix(rock, pine, forest);
     c = mix(c, sn, snow * (1.0 - forest * 0.75));
     // Luz de la luna y el cielo.
@@ -328,6 +357,10 @@ const FRAG = /* glsl */ `
     // Relleno frío del lado de la persona: desde el jardín las montañas se ven a contraluz y quedaban planas.
     float fill = max(dot(n, vec3(0.78, 0.28, 0.56)), 0.0);
     c *= 0.15 + 0.8 * moon + 0.46 * fill * fill + 0.06 * max(n.y, 0.0);
+    c += sn * vec3(0.05, 0.055, 0.1) * (0.6 + 0.4 * n.y) * max(snow, hill); // la luz azul del cielo adentro de la nieve
+    // El pie se funde con la nieve del suelo (sin borde) y las lomas son de la misma nieve.
+    vec3 gnd = vec3(0.135, 0.165, 0.39) * (0.72 + 0.45 * max(dot(n, normalize(vec3(-0.45, 0.8, -0.4))), 0.0));
+    c = mix(gnd, c, smoothstep(-1.0, 7.0, vW.y + (g - 0.5) * 6.0) * mix(1.0, 0.25 + 0.75 * forest, hill));
     // La aurora tiñe de verde las laderas que miran al norte.
     float north = clamp(-n.z, 0.0, 1.0);
     c += vec3(0.04, 0.17, 0.12) * north * (0.55 + 0.45 * sin(uTime * 0.2 + vW.x * 0.004)) * (0.25 + snow) * 0.8;
@@ -364,15 +397,15 @@ export function createMountains(root, { tier, fog, moon }) {
     uFog: { value: fog ? fog.color : new THREE.Color('#1a2140') },
     uDen: { value: fog ? fog.density : 0.009 },
     uMoon: { value: moon.clone().normalize() },
-    uView: { value: low ? TERRAIN_VIEW - 120 : TERRAIN_VIEW },
+    uView: { value: low ? 760 : TERRAIN_VIEW },
     uTime,
   };
   const mat = new THREE.ShaderMaterial({ vertexShader: VERT, fragmentShader: FRAG, uniforms: U, fog: false });
   mat.userData.noSnow = true;
   const peakNear = PEAK_SHAPES.map((s) => pool(build(s, low ? 48 : 76, low ? 16 : 24), mat, low ? 6 : 10));
-  const peakFar = PEAK_SHAPES.map((s) => pool(build(s, low ? 22 : 34, low ? 8 : 11), mat, low ? 26 : 36));
+  const peakFar = PEAK_SHAPES.map((s) => pool(build(s, low ? 22 : 34, low ? 8 : 11), mat, low ? 30 : 64));
   const hillNear = HILL_SHAPES.map((s) => pool(build(s, low ? 22 : 30, low ? 6 : 8), mat, low ? 16 : 24));
-  const hillFar = HILL_SHAPES.map((s) => pool(build(s, 12, 4), mat, low ? 60 : 90));
+  const hillFar = HILL_SHAPES.map((s) => pool(build(s, 12, 4), mat, low ? 70 : 150));
   const all = [...peakNear, ...peakFar, ...hillNear, ...hillFar];
   const group = new THREE.Group();
   group.name = 'montañas';

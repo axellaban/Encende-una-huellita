@@ -27,6 +27,7 @@ export function createBlocker(colliders) {
         if (Math.hypot(x - c.x, z - c.z) < c.r + body) return true;
       }
     }
+    if (!colliders.up && colliders.wonderAt && colliders.wonderAt(x, z, body)) return true; // pinares y maravillas
     // Las montañas y lomas de Navidad: se camina hasta el pie (subirlas, no).
     if (!colliders.up && colliders.terrainAt && colliders.terrainAt(x, z) > 0.35) return true;
     if (!colliders.up && colliders.village) {
@@ -264,7 +265,8 @@ export function createControls(camera, dom, colliders, { reduced = false } = {})
     const uz = o.z / len;
     const allCircles = circles ? (colliders.up || !colliders.openCircles ? colliders.circles : [...colliders.circles, ...colliders.openCircles, ...(colliders.village || [])]) : [];
     for (const c of allCircles) {
-      if ((c.ground && colliders.up) || c.r <= 0) continue;
+      // `low`: cosas bajitas (el trineo, renos, pingüinos): frenan al caminar pero no tapan la vista.
+      if ((c.ground && colliders.up) || c.r <= 0 || c.low) continue;
       const cx = c.x - from.x;
       const cz = c.z - from.z;
       const along = cx * ux + cz * uz;

@@ -101,15 +101,17 @@
     </div>
     <div class="sleigh-hud" id="sleigh-hud" hidden>
       <div class="sh-stars" aria-live="polite">⭐ <b id="sh-n">0</b><span>/</span><span id="sh-t">12</span></div>
-      <div class="sh-arrow" id="sh-arrow" hidden><i></i><span id="sh-dist"></span></div>
+      <div class="sh-arrow" id="sh-arrow" hidden><i></i><span><em id="sh-ic"></em> <b id="sh-dist"></b></span></div>
       <div class="sh-alt" id="sh-alt" aria-hidden="true"><i></i><span id="sh-alt-n">0 m</span></div>
       <button class="sh-turbo" id="sh-turbo" type="button" aria-label="Turbo (mantené apretado)"><b>💨</b><span>Turbo</span></button>
       <div class="sh-tricks">
         <button class="sh-trick" id="sh-loop" type="button" aria-label="Vuelta al mundo"><b>🔄</b><span data-key="tecla E">Vuelta al mundo</span></button>
         <button class="sh-trick" id="sh-roll" type="button" aria-label="Pirueta"><b>🌀</b><span data-key="tecla Q">Pirueta</span></button>
       </div>
+      <button class="sh-land" id="sh-land" type="button" hidden>🛬 Bajar acá</button>
       <button class="sh-home" id="sh-home" type="button">🏡 Volver</button>
     </div>
+    <div class="place-card" id="place-card" role="status" hidden><i></i><b></b><span></span><small></small></div>
     <button class="return-hall" id="return-hall" hidden aria-label="Volver al salón">🏛️ <span>Volver al salón</span> <b id="return-dist"></b></button>
     <div class="confetti" id="confetti" aria-hidden="true"></div>
 
@@ -447,10 +449,19 @@
         <button data-then="me">👤 Mi nombre y personaje</button>
         <button data-list="waiting">🌙 Esperando una vela</button>
         <button data-list="birthday">🎂 Cumpleaños</button>
+        <button data-then="places" id="places-item" hidden>🗺️ Mapa de mis viajes</button>
         <button data-then="help">💡 Cómo funciona</button>
         <button data-then="home">🚪 Volver a la entrada</button>
         <button data-then="install" id="install-item" hidden>📲 Agregar a la pantalla de inicio</button>
       </div>
+    </dialog>
+    <!-- ---------- el mapa de los viajes en trineo ---------- -->
+    <dialog class="modal small-modal places" id="places">
+      <button class="x" data-close aria-label="Cerrar">✕</button>
+      <h2><em>Mapa de mis viajes</em></h2>
+      <p class="lead" id="places-sub"></p>
+      <canvas id="places-map" role="img" aria-label="Mapa con el jardín en el centro y los lugares descubiertos alrededor"></canvas>
+      <ul id="places-list"></ul>
     </dialog>
     <!-- ---------- más opciones ---------- -->
     <dialog class="modal small-modal" id="menu">

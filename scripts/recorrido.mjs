@@ -406,6 +406,39 @@ async function full(b, tag, dev) {
       });
       check(tag, 'Navidad: montañas alcanzables', !!mt && mt.n > 20 && mt.top > mt.H * 0.6 && mt.home, JSON.stringify(mt));
     }
+    // El mundo infinito: llegar a un lago lejano (cartel con su nombre), aterrizar ahí, caminar y que quede en el mapa.
+    if (flying) {
+      await p.waitForFunction(() => window.__huellita.xmas.ride.canTrick, null, { timeout: 30000 * SLOW }).catch(() => {});
+      const lake = await p.evaluate(() => { const H = window.__huellita; const L = H.regions(0, 0, 3000).find((q) => q.type === 'lago'); const R = H.xmas.ride.rig;
+        R.position.set(L.x, 9, L.z - 60); R.rotation.y = 0; return L.name; });
+      const found = await p.waitForFunction((n) => (localStorage.getItem('huellita.lugares') || '').includes(n), lake, { timeout: 30000 * SLOW }).then(() => true, () => false);
+      check(tag, 'Viaje: descubrir un lugar lejano', found, lake);
+      const can = await p.waitForFunction(() => !document.querySelector('#sh-land').hidden, null, { timeout: 30000 * SLOW }).then(() => true, () => false);
+      if (can) await p.evaluate(() => document.querySelector('#sh-land').click());
+      const down = can && await p.waitForFunction(() => !window.__huellita.sleighing, null, { timeout: 90000 * SLOW }).then(() => true, () => false);
+      let far = 0;
+      if (down) {
+        await wait(p, 1800);
+        const a0 = await p.evaluate(() => { const q = window.__huellita.controls.player.pos; return [q.x, q.z]; });
+        await p.keyboard.down('w');
+        await wait(p, 2200);
+        await p.keyboard.up('w');
+        far = await p.evaluate(([x, z]) => { const q = window.__huellita.controls.player.pos; return Math.hypot(q.x - x, q.z - z); }, a0);
+      }
+      check(tag, 'Viaje: bajar lejos y caminar', down && far > 0.6, `${far.toFixed(2)} m`);
+      await p.evaluate(() => { document.querySelector('#hub-btn').click(); document.querySelector('#places-item').click(); });
+      await wait(p, 500);
+      check(tag, 'Viaje: mapa de mis viajes', await p.evaluate((n) => document.querySelector('#places').open && document.querySelector('#places-list').innerText.includes(n), lake));
+      await p.evaluate(() => document.querySelector('#places').close());
+      // Tu mascota hecha de estrellas aparece al lado y se despide sola.
+      const pet = await p.evaluate(() => { const H = window.__huellita; const W = H.xmas.wonders; const R = H.xmas.ride; W.starPet.prepare({ id: 'luca', name: 'Luca', species: 'perro' }); W.starPet.start(R);
+        W.starPet.update(0.1, R); const on = W.starPet.on; for (let k = 0; k < 400; k++) W.starPet.update(0.1, R); return on && !W.starPet.on; });
+      check(tag, 'Viaje: la mascota de estrellas aparece y se va', pet);
+      // Se vuelve a subir donde quedó el trineo.
+      if (down) await p.evaluate(() => window.__huellita.boardSleigh());
+      const again = down && await p.waitForFunction(() => window.__huellita.xmas.ride.mode === 'fly', null, { timeout: 60000 * SLOW }).then(() => true, () => false);
+      check(tag, 'Viaje: volver a subir lejos del jardín', again);
+    }
     if (board) {
       await p.evaluate(() => document.querySelector('#sh-home')?.click());
       const landed = await p.waitForFunction(() => !window.__huellita.sleighing, null, { timeout: 150000 * SLOW }).then(() => true, () => false);

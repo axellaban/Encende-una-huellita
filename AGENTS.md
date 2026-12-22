@@ -310,13 +310,13 @@ Node 22. Sin dependencias de servidor (sólo `three` y `vite`).
     de `InstancedMesh` por plantilla (4 picos, 2 lomas; con índice para que las normales salgan suaves) y dos niveles de
     detalle; se rearman cada 24 m (~0,25 ms). Shader propio: bosque de pinos en las faldas, roca con estratos, línea de
     nieve, canaletas, relieve fino en la normal, luna, aurora y una bruma que abajo es la niebla del suelo y arriba mucho
-    menos; a `TERRAIN_VIEW` (760 m) ya son niebla. **Choques con la misma forma que la malla**: `terrainHeight(x, z)`
+    menos; a `TERRAIN_VIEW` (1180 m; 760 en Ahorro) ya son niebla. En las regiones 'cordillera' hay colosos de 240-300 m. **Choques con la misma forma que la malla**: `terrainHeight(x, z)`
     (bisección del anillo) queda en `colliders.terrainAt`: el trineo sube antes de llegar (mira 25 y 45 m adelante) y su
     techo se corre arriba de la cumbre; la cámara no entra en la ladera y al caminar te frena el pie de la montaña
     (`createBlocker`). `terrainNear` saca de ahí casas (`village.js`) y árboles del mundo abierto (`setOpenReserve`).
-    En Navidad el suelo es un disco de 880 m (repetición de 8 m) y se esconden las colinas y el pueblito pintado del
+    En Navidad el suelo es un disco de 1400 m (repetición de 8 m) y se esconden las colinas y el pueblito pintado del
     horizonte (iban con la cámara).
-    **La cordillera del fondo** (`createFarRange` en `navidad.js`): ~54 montañas (34 en Ahorro/Media) a 805-865 m que van
+    **La cordillera del fondo** (`createFarRange` en `navidad.js`): ~54 montañas (34 en Ahorro/Media) a ~1260 m (805 en Ahorro) que van
     con la cámara, más allá de las de verdad: sólo dan el horizonte, casi tapadas por la bruma.
     **Cámara del vuelo**: se inclina en las curvas (`f.bank`) y abre el campo visual con la velocidad (hasta +13°);
     `ride.resetCamera(camera)` lo deja como estaba al bajar.
@@ -326,7 +326,7 @@ Node 22. Sin dependencias de servidor (sólo `three` y `vite`).
     `huellita.sleigh.best`. Durante el vuelo `body.sleighing` esconde la interfaz y `controls.held` deja quieto al
     personaje (sentado en el trineo: `seatWorld`, `seatQuat`). **La cámara del vuelo está en modo `fixed`**, donde la palanca táctil
     normalmente no se activa: `controls.freeStick = true` mientras volás la habilita (sin eso, en el celular no se podía manejar). Viento (`setFlightWind`) y cascabeles en `audio.js`.
-    **Más alto y acrobacias** (21/12): se sube hasta 150 m sobre el despegue (230 en el piso 99; `maxAlt()`) a 14 m/s
+    **Más alto y acrobacias** (21/12): se sube hasta 260 m sobre el despegue (230 en el piso 99; `maxAlt()`) a 14 m/s
     (`CLIMB`), con altímetro a la izquierda (`#sh-alt`). Bien alto la cámara sube y mira hacia abajo y la niebla se abre
     hasta un 55 % (`sleighFog` en `main.js`; al bajarse vuelve a la densidad de antes, `sleighFogBase`). Dos botones a la
     derecha (y teclas E y Q en la compu): **vuelta al mundo** (`ride.loop()`, modo `loop`: un rizo vertical de radio 9-14 m
@@ -363,6 +363,25 @@ Node 22. Sin dependencias de servidor (sólo `three` y `vite`).
     Cada casa pesa ~8–10k triángulos: si sumás otra, medí con `?perf`. En el horneado, las caras grandes se
     subdividen (`subdiv`) para que la oclusión de los rincones no oscurezca paredes enteras; las ventanas de la casa
     de tablas van 3,5 cm afuera (si no, los bordes de las tablas tapan el vidrio a rayas).
+    **El mundo infinito y sus regiones** (22/12, Navidad; `src/scene/regions.js` + `wonders.js`): el mundo se divide en regiones de
+    `RCELL` (680 m) y cada una tiene tipo y nombre propio, siempre los mismos (hash): `bosque`, `lago`, `farolitos`,
+    `cordillera`, `gigantes`, `aurora` (arcos de hielo). `AROUND` fija las 8 vecinas del jardín para que haya de todo cerca.
+    `regions.js` no usa three (lo leen también `mountains.js`, `village.js` y `world.js` para dejar los claros libres).
+    `createWonders` dibuja: pinares instanciados, lagos helados de 100 m que reflejan aurora, luna y estrellas (se patina en
+    ellos: `onIce`), el valle de farolitos, árboles gigantes con hilos de luz, arcos de hielo que se atraviesan, nubes entre los
+    picos (de 12-34 m para arriba), luces de pueblos lejanos, estelas de 7 estrellas que empujan el trineo (`ride.push`), una
+    manada de renos que corre abajo tuyo, el **resplandor del jardín** (se ve desde lejos: siempre sabés dónde está casa) y tu
+    **mascota hecha de estrellas** (`starPet`): a los ~32 s de vuelo lejos corre a tu lado en el cielo y se deshace en estrellas
+    (en el celular parado va casi adelante: `aspect`). Choques: `colliders.wonderAt` (a pie) y `wonderTop` (volando).
+    En `main.js`: `updateJourney` (niebla que se abre lejos y en altura, `openFog`; flecha al próximo lugar sin descubrir),
+    `onPlace` (cartel con el nombre, guarda en `huellita.lugares`), `openPlaces` (menú → "Mapa de mis viajes") y
+    `landSleigh` ("🛬 Bajar acá": se aterriza en cualquier lado; el trineo queda ahí y "Volver al salón" lo trae).
+    La velocidad crece con la altura y con el turbo sostenido. **La luna, las estrellas y los cometas van con la cámara** y
+    más lejos que las montañas. `updateOpen` (`world.js`) guarda el pasto y las flores de cada celda (`gfCache`) y planta lo nuevo
+    de a una celda por cuadro: armar todo junto trababa el vuelo (14 ms → 3 ms). Todo lo que se sume acá: instanciado,
+    animado en el shader y con la bruma compartida `wHaze`.
+    Un choque con `low: true` frena al caminar pero no acerca la cámara (trineo, renos, pingüinos, troncos).
+    Para probar: `?debug` y `__huellita.regions(0, 0, 3000)` da la lista con posiciones.
   - **Naturaleza** (`src/scene/flora.js`, 22/12, todos los niveles; se prueba en `/lab/flora.html`): árboles con ramas de verdad
     (`limb`), copas de tarjetas con hojas pintadas recortadas (`crownGeometry` + `leafMaterial`, atlas en canvas), corteza
     (`barkMaterial`), el ahuehuete, sombras de luna pintadas en el suelo y pasto en matas (`tuftGeometry`/`tuftMaterial`: la base

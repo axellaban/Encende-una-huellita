@@ -55,6 +55,11 @@ Del 1/12 al 6/1, en todos los niveles (celular incluido), se apaga en Opciones. 
 - [ ] Probar en un teléfono real el vuelo largo. Medido en el emulador: rearmar el mundo abierto cuesta ~2 ms y el
       pueblito ~0,2 ms, así que no deberían ser los tirones; si los hay, mirar primero el dibujo (`?perf`).
 - [x] Chocolate caliente junto al fuego (21/12): al sentarte te dan una taza humeante y tu personaje toma sorbitos.
+- [x] **El mundo infinito se siente inmenso** (22/12): regiones con nombre propio (bosques, lagos helados, valle de farolitos,
+      colosos de 300 m, árboles gigantes con luces, arcos de hielo), pueblos con luces a lo lejos, nubes, manada de renos,
+      estelas de estrellas, tu mascota hecha de estrellas corriendo por el cielo y el jardín que brilla como un faro. Flecha al
+      próximo lugar, cartel al descubrirlo, "Mapa de mis viajes", y se puede aterrizar y caminar en cualquier lado.
+- [ ] Probar en un teléfono real el vuelo por las regiones (calidad Alta) y mirar los FPS con `?perf`.
 - [ ] Ideas: entrar a la panadería, que las mascotas resbalen en el hielo.
 
 ## 🆕 27/11/2026: el libro de "La sexta etapa" en el piso 99

@@ -13,6 +13,7 @@
 import * as THREE from 'three';
 import { GARDEN_RADIUS, inWater, openBridgeInfo, uTime, WIND_DIR, setOpenReserve } from './world.js';
 import { terrainNear } from './mountains.js';
+import { inClearing, lakeNear, regionAt, vnoise } from './regions.js';
 
 const TYPES = ['house_a', 'house_b', 'house_c', 'house_d'];
 // Choques de cada casa (medio ancho x, medio fondo z y corrimiento en z del centro: la galería de troncos sale adelante).
@@ -88,7 +89,10 @@ function cellHouses(cx, cz) {
   const ox = (cx + 0.3 + r01(h, 3) * 0.4) * CELL;
   const oz = (cz + 0.3 + r01(h, 7) * 0.4) * CELL;
   // Ni adentro de una montaña o una loma (mountains.js).
-  if (h % 5 <= 1 && Math.hypot(ox, oz) > 104 && !onArrival(ox, oz) && !terrainNear(ox, oz, 16)) {
+  // Lejos del jardín las casas se juntan en pueblos y entre uno y otro hay campo y silencio (así se nota la distancia).
+  const far = Math.hypot(ox, oz);
+  const town = far < 230 || (vnoise(ox / 170, oz / 170, 411) > 0.6 && regionAt(ox, oz).type !== 'bosque');
+  if (town && h % 5 <= (far < 230 ? 1 : 2) && far > 104 && !onArrival(ox, oz) && !inClearing(ox, oz, 24) && !terrainNear(ox, oz, 16)) {
     const n = 1 + ((h >>> 9) % 3);
     const off = r01(h, 13) * Math.PI * 2;
     for (let k = 0; k < n; k++) {
@@ -101,7 +105,7 @@ function cellHouses(cx, cz) {
       list.push(makeHouse(x, z, rot, hash(cx, cz, 11 + k)));
     }
   }
-  if (cellCache.size > 4000) cellCache.clear();
+  if (cellCache.size > 14000) cellCache.clear();
   cellCache.set(key, list);
   return list;
 }
@@ -278,6 +282,7 @@ export function createVillage(parent, { kit, tier, colliders, kitMaterial, pixel
   setOpenReserve((x, z) => {
     if (Math.hypot(x, z) < GARDEN_RADIUS + 6) return false;
     for (const hs of housesAround(x, z)) if (Math.hypot(x - hs.x, z - hs.z) < 8.5) return true;
+    if (lakeNear(x, z, 4)) return true; // ni en el hielo
     if (terrainNear(x, z, 1)) return true; // ni en las faldas de una montaña
     return false;
   });
@@ -449,6 +454,10 @@ export function createVillage(parent, { kit, tier, colliders, kitMaterial, pixel
     mats: { house: body, glow }, // para las cabañitas del valle del piso 99
     get count() { return shown.length; },
     houses: shown,
+    cellHouses,
+    ring,
+    // ¿Hay una casa a menos de 9 m? (los pinares les dejan lugar)
+    houseNear(x, z) { for (const hs of housesAround(x, z)) if (Math.hypot(x - hs.x, z - hs.z) < 9) return true; return false; },
     // Llamar con la posición del personaje: rearma lo que se ve cada 10 m caminados.
     update(px, pz, up = false) {
       group.visible = !up;

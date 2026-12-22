@@ -282,6 +282,7 @@ export function createHeaven(scene, world, { renderer, bloom = null, hideUp = []
       if (target > 0) buildUp();
       if (instant) { k = target; apply(); }
     },
+    follow(p) { magic.follow(p); },
     update(dt, t) {
       if (Math.abs(target - k) > 0.0005) {
         k += (target - k) * Math.min(1, dt * 2.2);

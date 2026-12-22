@@ -17,6 +17,7 @@ import './styles.css';
 inject();
 import { connect, myTokens } from './api.js';
 import { downloadDemoBackup } from './migrate.js';
+import { regionsNear, TYPES as PLACE_TYPES } from './scene/regions.js';
 import { buildWorld, SPAWN, HALL_CENTER, ROOM_R, uTime, creekZ, CREEK_HALF, onPath, insideHall, inCorridor, onBridge, inWater, groundY, setIceLake, onIce } from './scene/world.js';
 import { buildHall, SLOTS_PER_FLOOR, EASEL_POS } from './scene/hall.js';
 import { createControls } from './scene/controls.js';
@@ -103,7 +104,7 @@ import { GUIDE_STEPS, ART, renderGuide } from './guide.js';
   void PICADO_COLORS;
 }
 import { portraitCanvas } from './scene/textures.js';
-import { setMusic, setSounds, isMusicOn, isSoundsOn, sparkle, tick, pauseAll, ding, setRiver, setMood, step, boop, clink, liftDoors, liftHum, petVoice, jingle, setWinter, setFire, skate, penguinChirp, bells } from './audio.js';
+import { setMusic, setSounds, isMusicOn, isSoundsOn, sparkle, tick, pauseAll, ding, setRiver, setMood, step, boop, clink, liftDoors, liftHum, petVoice, jingle, setWinter, setFire, skate, penguinChirp, bells, starChime } from './audio.js';
 import { TIERS, isMobile, pickTier, savedQuality, saveQuality, stepDownForSession, bootOk, bootAlive, createQualityMonitor, createAdaptiveResolution, reducedMotion } from './quality.js';
 import { FEATURED } from '../server/seed.js';
 
@@ -189,7 +190,7 @@ try {
 }
 
 const scene = new THREE.Scene();
-const camera = new THREE.PerspectiveCamera(60, innerWidth / innerHeight, 0.05, 900);
+const camera = new THREE.PerspectiveCamera(60, innerWidth / innerHeight, 0.05, 1700); // lejos: las montañas de las afueras llegan a 1200 m
 const INTRO_FROM = new THREE.Vector3(24, 26, 80);
 const INTRO_LOOK = new THREE.Vector3(HALL_CENTER.x, 1, HALL_CENTER.z);
 const ENTRY_LOOK = new THREE.Vector3(EASEL_POS.x, 2.6, EASEL_POS.z);
@@ -738,7 +739,7 @@ async function buildScene() {
     canvas.style.cursor = hit && hit.distance < 16 && (key !== null || (hit.object.userData.kind && hit.object.userData.kind !== 'wall')) ? 'pointer' : '';
   });
   controls.onMove(hideHint);
-  if (new URLSearchParams(location.search).has('debug')) window.__huellita = { controls, camera, scene, renderer, get aoPass() { return aoPass; }, THREE, get xmas() { return xmas; }, boardSleigh: () => boardSleigh(), eve: () => { eveTest = true; eveAt = -1e9; }, lanterns, get sleighing() { return sleighing; }, spirits, elevator, get me() { return me; }, get world() { return world; }, hall, qualityMonitor, adaptive, get quality() { return activeTierName; }, startWalk: (id) => startWalk(memorials.find((m) => m.id === id)),
+  if (new URLSearchParams(location.search).has('debug')) window.__huellita = { controls, camera, scene, renderer, get aoPass() { return aoPass; }, THREE, get xmas() { return xmas; }, boardSleigh: () => boardSleigh(), regions: (x, z, R) => regionsNear(x, z, R), eve: () => { eveTest = true; eveAt = -1e9; }, lanterns, get sleighing() { return sleighing; }, spirits, elevator, get me() { return me; }, get world() { return world; }, hall, qualityMonitor, adaptive, get quality() { return activeTierName; }, startWalk: (id) => startWalk(memorials.find((m) => m.id === id)),
     goFloor: (f) => goFloor(f, true, true),
     ogCard: async (id) => { const m = memorials.find((x) => x.id === id); return (await drawOgCard(m, photoSrc(m))).toDataURL('image/jpeg', 0.88); } };
 
@@ -830,6 +831,7 @@ async function buildScene() {
     const busy = introDone && (P.moving || controls.sticking || controls.flying);
     calmT = busy ? 0.6 : calmT - dt;
     if ((calmT > 0) !== hudAway) { hudAway = calmT > 0; document.body.classList.toggle('moving', hudAway); }
+    heaven.follow(camera.position);
     heaven.update(dt, t);
     mist?.update(world.fog);
     if (sunShadows) {
@@ -878,6 +880,7 @@ async function buildScene() {
     }
     sparkles?.update(camera.position);
     air?.update(camera.position);
+    if (xmas && !world.colliders.up) updateJourney(dt, t);
     xmas?.update(dt, t, camera.position, P.pos, inCorridor(P.pos.x, P.pos.z) || document.body.classList.contains('riding'), world.colliders.up, camera.getWorldDirection(xmasDir));
     // El muñeco de nieve de todos: cómo va (cada 30 s si estás cerca, cada 2 min si no; nada con la pestaña oculta).
     if (xmas?.snowman && api) {
@@ -2345,6 +2348,7 @@ function openHub() {
   $('#emote-tray').hidden = true;
   syncMusicBtn();
   updateTodayBadge();
+  $('#places-item').hidden = !NAVIDAD;
   $('#hub').showModal();
   haptic(6);
 }
@@ -2410,6 +2414,7 @@ const THEN = {
   add: () => openAdd(null),
   featured: visitFeatured,
   help: () => $('#help').showModal(),
+  places: openPlaces,
   home: () => goHome(),
   floors: () => callElevator(),
   install: () => installPrompt?.prompt(),
@@ -4395,25 +4400,31 @@ function sleighHud(dt) {
   const can = ride.canTrick;
   $('#sh-loop').disabled = !can;
   $('#sh-roll').disabled = !can;
+  $('#sh-land').hidden = !(can && ride.landing());
+  $('#sleigh-hud').style.setProperty('--turbo', ride.turbo.toFixed(2));
   const alt = Math.max(0, ride.altitude);
   const altEl = $('#sh-alt');
   altEl.style.setProperty('--h', `${Math.min(100, (alt / ride.ceiling) * 100).toFixed(1)}%`);
   $('#sh-alt-n').textContent = `${Math.round(alt)} m`;
-  if (ride.mode === 'home' || !ride.nextStar(_star)) { arrow.hidden = true; return; }
+  const J = !ride.upper && journeyTarget;
+  $('#sh-ic').textContent = J ? PLACE_TYPES[J.type].ic : '';
+  if (ride.mode === 'home' || (!J && !ride.nextStar(_star))) { arrow.hidden = true; return; }
+  if (J) _star.set(J.x, Math.max(12, controls.player.pos.y), J.z);
   const dist = Math.round(_star.distanceTo(controls.player.pos));
   _v.copy(_star).project(camera);
   const behind = _v.z > 1;
   let ax = behind ? -_v.x : _v.x;
   let ay = behind ? -_v.y : _v.y;
-  const onScreen = !behind && Math.abs(_v.x) < 0.85 && Math.abs(_v.y) < 0.8;
+  const onScreen = !J && !behind && Math.abs(_v.x) < 0.85 && Math.abs(_v.y) < 0.8;
   arrow.hidden = onScreen;
   if (onScreen) return;
   if (Math.hypot(ax, ay) < 1e-3) ay = 1;
   arrow.style.setProperty('--a', `${Math.atan2(ax, ay)}rad`);
-  $('#sh-dist').textContent = `${dist} m`;
+  $('#sh-dist').textContent = dist > 950 ? `${(dist / 1000).toFixed(1).replace('.', ',')} km` : `${dist} m`;
 }
 function leaveSleigh() {
   const ride = sleighRide;
+  const away = ride.away;
   ride.resetCamera(camera);
   const P = controls.player;
   // Al costado del trineo, en un lugar libre (con 4 renos o cerca de un árbol el costado podía caer adentro de algo)
@@ -4430,12 +4441,18 @@ function leaveSleigh() {
   sleighRide = null;
   sleighTurbo = false;
   $('#sh-turbo').classList.remove('on');
-  if (scene.fog && sleighFogBase !== null) scene.fog.density = sleighFogBase;
+  if (ride.upper && scene.fog && sleighFogBase !== null) scene.fog.density = sleighFogBase;
   sleighFogBase = null;
   document.body.classList.remove('sleighing');
   $('#sleigh-hud').hidden = true;
   const { got, total } = ride.stars;
   haptic(10);
+  $('#sh-land').hidden = true;
+  if (away) {
+    toast(sleighSaid.land ? '🛷 El trineo te espera acá' : '🛷 Bajaste. Caminá, mirá, quedate un rato: el trineo y los renos te esperan acá.');
+    sleighSaid.land = true;
+    return;
+  }
   toast(got >= total ? '🛷 ¡Qué viaje! Los renos se quedan contentos y con la nariz fría 🦌✨'
     : got ? `🛷 ¡Qué paseo! Juntaste ${got} de ${total} estrellas. Los renos te esperan para otra vuelta 🦌`
       : '🛷 ¡Qué lindo paseo! Los renos te esperan para otra vuelta 🦌');
@@ -4478,7 +4495,190 @@ function sleighKeys(inp) {
 function sleighFog(ride) {
   if (!scene.fog || sleighFogBase === null) return;
   const k = THREE.MathUtils.smoothstep(ride.altitude, 18, 140);
-  scene.fog.density = sleighFogBase * (1 - 0.55 * k);
+  if (ride.upper) scene.fog.density = sleighFogBase * (1 - 0.55 * k);
+}
+// En el jardín la niebla abraza; lejos y arriba se abre, y ahí se ve lo grande que es el mundo.
+let gardenFog = null;
+function openFog(dt) {
+  if (!scene.fog) return;
+  gardenFog ??= scene.fog.density;
+  const P = controls.player.pos;
+  const far = THREE.MathUtils.smoothstep(Math.hypot(P.x, P.z), 120, 380);
+  const high = sleighing ? THREE.MathUtils.smoothstep(P.y, 14, 150) : 0;
+  const want = gardenFog * (1 - 0.34 * far) * (1 - 0.7 * high);
+  scene.fog.density += (want - scene.fog.density) * Math.min(1, dt * 1.5);
+}
+
+// ---------- el viaje por el mundo infinito (regiones, lugares descubiertos, estelas) ----------
+const PLACES_KEY = 'huellita.lugares';
+let places = (() => { try { return JSON.parse(store.get(PLACES_KEY) || '{}') || {}; } catch { return {}; } })();
+const placeCount = () => Object.keys(places).length;
+let placeT = 0;
+let targetT = 0;
+let journeyTarget = null; // la maravilla sin descubrir más cercana (para la flecha)
+let starPetT = 32; // volando lejos, a los ~30 s aparece tu mascota hecha de estrellas
+let starPetSeen = false;
+function onPlace(r, T) {
+  if (r.type === 'jardin') return;
+  const fresh = !places[r.key];
+  if (fresh) {
+    places[r.key] = { n: r.name, t: r.type, x: Math.round(r.x), z: Math.round(r.z), at: Date.now() };
+    store.set(PLACES_KEY, JSON.stringify(places));
+    starChime(placeCount(), true);
+    haptic([14, 60, 24]);
+    me?.smile(5);
+  }
+  const el = $('#place-card');
+  el.querySelector('i').textContent = T.ic;
+  el.querySelector('b').textContent = r.name;
+  el.querySelector('span').textContent = T.line;
+  const n = placeCount();
+  el.querySelector('small').textContent = fresh ? (n === 1 ? 'Tu primer lugar descubierto' : `Lugar descubierto · ya van ${n}`) : 'Volviste';
+  el.hidden = false;
+  el.classList.remove('go');
+  void el.offsetWidth;
+  el.classList.add('go');
+  placeT = 6.5;
+  journeyTarget = null;
+  targetT = 0;
+}
+function updateJourney(dt, t) {
+  const W = xmas.wonders;
+  if (!W) return;
+  openFog(dt);
+  const P = controls.player.pos;
+  const ride = sleighing && !sleighRide.upper ? sleighRide : null;
+  W.update(dt, t, camera.position, scene.fog, P, ride, onPlace, renderer.domElement.height);
+  if (placeT > 0 && (placeT -= dt) <= 0) $('#place-card').hidden = true;
+  W.starPet.aspect = camera.aspect;
+  const flying = ride && (ride.mode === 'fly' || ride.mode === 'loop') ? ride : null;
+  // Estelas de siete estrellas: la última da un envión.
+  const got = W.trails.update(flying ? P : null);
+  if (got) {
+    starChime(got.n - 1, got.all);
+    haptic(got.all ? [20, 40, 40] : 10);
+    if (got.all) {
+      flying.push(1);
+      jingle(9, 0.8);
+      if (!sleighSaid.trail) { sleighSaid.trail = true; toast('🌠 ¡Las siete estrellas! Agarrate: viene un envión.', null, true); }
+    }
+  }
+  if (!flying) return;
+  // Pasar por adentro de un arco de hielo.
+  if (W.arches.crossed(P)) {
+    flying.push(0.6);
+    starChime(6, true);
+    haptic([12, 40, 30]);
+  }
+  // La flecha: afuera del jardín apunta a la maravilla sin descubrir más cercana.
+  targetT -= dt;
+  if (targetT < 0) {
+    targetT = 1;
+    const far = Math.hypot(P.x, P.z) > 150 || ride.stars.got >= ride.stars.total;
+    journeyTarget = far ? regionsNear(P.x, P.z, 2600).find((r) => r.type !== 'jardin' && !places[r.key]) ?? null : null;
+  }
+  // Tu mascota hecha de estrellas (la que paseás; si no, la tuya; si no, Luca).
+  if (!W.starPet.on) {
+    if (Math.hypot(P.x, P.z) > 170 && P.y > 18) starPetT -= dt;
+    if (starPetT < 6) {
+      const own = memorials.filter((m) => isMine(m));
+      const m = walking ? memorials.find((x) => x.id === walking.id) || walking : own[0] || memorials.find((x) => x.featured) || memorials[0];
+      if (m) prepareStarPet(m);
+    }
+    if (starPetT < 0 && W.starPet.start(ride)) {
+      starPetT = 95 + Math.random() * 40;
+      starChime(9, true);
+      const nm = starPetName;
+      setTimeout(() => toast(starPetSeen ? `✨ ${nm} volvió a correr con vos` : `✨ Mirá el cielo… es ${nm}. Ahora corre entre las estrellas, y hoy corre con vos`), 3200);
+      starPetSeen = true;
+      me?.smile(12);
+    }
+  }
+}
+let starPetName = '';
+let starPetId = null;
+// Se arma y se compila unos segundos antes de que aparezca (así no se traba el vuelo).
+function prepareStarPet(m) {
+  if (starPetId === m.id) return;
+  starPetId = m.id;
+  starPetName = m.name;
+  const g = xmas.wonders.starPet.prepare(m);
+  if (!g) return;
+  g.visible = true;
+  renderer.compileAsync?.(g, camera, scene).catch(() => {}).finally(() => { if (!xmas.wonders.starPet.on) g.visible = false; });
+}
+// ---------- el mapa de tus viajes ----------
+// El jardín en el medio y alrededor cada lugar que descubriste, donde de verdad está. Lo que falta se insinúa con un «?».
+function openPlaces() {
+  const list = Object.entries(places).map(([key, p]) => ({ key, ...p })).sort((a, b) => b.at - a.at);
+  const c = $('#places-map');
+  const W = 900;
+  const H = 900;
+  c.width = W;
+  c.height = H;
+  const g = c.getContext('2d');
+  const bg = g.createRadialGradient(W / 2, H / 2, 40, W / 2, H / 2, W * 0.72);
+  bg.addColorStop(0, '#3a4a86');
+  bg.addColorStop(0.55, '#1f2a5c');
+  bg.addColorStop(1, '#0f1335');
+  g.fillStyle = bg;
+  g.fillRect(0, 0, W, H);
+  const hints = regionsNear(HALL_CENTER.x, HALL_CENTER.z, 1150).filter((r) => r.type !== 'jardin' && !places[r.key]);
+  const reach = Math.max(1050, ...list.map((p) => Math.hypot(p.x - HALL_CENTER.x, p.z - HALL_CENTER.z)));
+  const k = (W * 0.41) / reach;
+  const at = (p) => [W / 2 + (p.x - HALL_CENTER.x) * k, H / 2 + (p.z - HALL_CENTER.z) * k];
+  // Nieve suelta y curvas de nivel suaves.
+  let q = 7;
+  const rnd = () => (q = (q * 16807) % 2147483647) / 2147483647;
+  for (let i = 0; i < 260; i++) { g.fillStyle = `rgba(235,240,255,${0.12 + rnd() * 0.35})`; g.beginPath(); g.arc(rnd() * W, rnd() * H, 0.8 + rnd() * 1.8, 0, 7); g.fill(); }
+  g.strokeStyle = 'rgba(200,215,255,.12)';
+  g.lineWidth = 2;
+  for (let r = 1; r < 5; r++) { g.beginPath(); for (let a = 0; a <= 64; a++) { const an = (a / 64) * Math.PI * 2; const R = r * 105 * (1 + 0.06 * Math.sin(an * 3 + r) + 0.04 * Math.sin(an * 7 + r * 2)); g.lineTo(W / 2 + Math.cos(an) * R, H / 2 + Math.sin(an) * R); } g.stroke(); }
+  // Los viajes: una línea de puntitos dorados del jardín a cada lugar.
+  g.setLineDash([3, 13]);
+  g.lineCap = 'round';
+  g.lineWidth = 5;
+  g.strokeStyle = 'rgba(255,212,130,.6)';
+  list.forEach((p, i) => { const [x, y] = at(p); const s = i % 2 ? 1 : -1; g.beginPath(); g.moveTo(W / 2, H / 2); g.quadraticCurveTo((x + W / 2) / 2 + (y - H / 2) * 0.16 * s, (y + H / 2) / 2 - (x - W / 2) * 0.16 * s, x, y); g.stroke(); });
+  g.setLineDash([]);
+  g.textAlign = 'center';
+  g.textBaseline = 'middle';
+  for (const r of hints) { const [x, y] = at(r); g.fillStyle = 'rgba(200,215,255,.14)'; g.beginPath(); g.arc(x, y, 34, 0, 7); g.fill(); g.fillStyle = 'rgba(225,232,255,.62)'; g.font = 'italic 600 40px "Cormorant Garamond", serif'; g.fillText('?', x, y + 2); }
+  const dot = (x, y, r, col) => { const h = g.createRadialGradient(x, y, 2, x, y, r); h.addColorStop(0, col); h.addColorStop(1, 'rgba(255,200,110,0)'); g.fillStyle = h; g.beginPath(); g.arc(x, y, r, 0, 7); g.fill(); };
+  dot(W / 2, H / 2, 105, 'rgba(255,190,95,.75)');
+  g.font = '62px sans-serif';
+  g.fillText('🎄', W / 2, H / 2);
+  for (const p of list) {
+    const [x, y] = at(p);
+    dot(x, y, 66, 'rgba(255,214,140,.5)');
+    g.font = '48px sans-serif';
+    g.fillText(PLACE_TYPES[p.t]?.ic ?? '✨', x, y);
+  }
+  const ul = $('#places-list');
+  ul.textContent = '';
+  for (const p of list) {
+    const li = document.createElement('li');
+    const i = document.createElement('i');
+    i.textContent = PLACE_TYPES[p.t]?.ic ?? '✨';
+    const b = document.createElement('b');
+    b.textContent = p.n;
+    const s = document.createElement('small');
+    const d = Math.hypot(p.x - HALL_CENTER.x, p.z - HALL_CENTER.z);
+    s.textContent = `a ${d > 950 ? `${(d / 1000).toFixed(1).replace('.', ',')} km` : `${Math.round(d)} m`} · ${new Date(p.at).toLocaleDateString('es-AR', { day: 'numeric', month: 'long' })}`;
+    li.append(i, b, s);
+    ul.append(li);
+  }
+  $('#places-sub').textContent = list.length
+    ? `${list.length === 1 ? 'Descubriste un lugar' : `Descubriste ${list.length} lugares`}. El mundo sigue: siempre hay otro más allá.`
+    : 'Todavía no saliste a volar. Subite al trineo de la plazoleta y seguí la flecha dorada: hay lugares esperándote para cualquier lado.';
+  $('#places').showModal();
+}
+// Aterrizar donde quieras: bajarse, caminar, patinar en un lago… y volver a subir.
+function landSleigh() {
+  if (!sleighRide || !sleighing || !sleighRide.land()) return;
+  haptic(14);
+  $('#sh-land').hidden = true;
+  $('#sh-home').disabled = true;
 }
 // Turbo: mientras lo tengas apretado (en la compu, Shift o espacio).
 {
@@ -4499,6 +4699,7 @@ function sleighFog(ride) {
 }
 $('#sh-loop').onclick = () => sleighTrick('loop');
 $('#sh-roll').onclick = () => sleighTrick('roll');
+$('#sh-land').onclick = landSleigh;
 $('#sh-home').onclick = () => {
   if (!sleighRide?.flying) return;
   sleighRide.goHome();
@@ -4586,6 +4787,7 @@ $('#return-hall').onclick = () => {
     spirits.companion.pos.set(spot.x + 1.1, groundY(spot.x + 1.1, spot.z - 1.2, false), spot.z - 1.2);
   }
   controls.follow();
+  if (xmas?.ride?.away) xmas.ride.comeBack(); // el trineo vuelve solo a su lugar
   $('#return-hall').hidden = true;
   toast('🏛️ Volviste a la entrada del salón');
 };

@@ -11,9 +11,9 @@ import { jingle, starChime, setFlightWind } from '../audio.js';
 const S = 1.25; // tamaño del trineo (entran dos)
 const SEAT_Y = 0.69 * S; // arriba del almohadón
 const SEAT_Z = -0.44 * S;
-const BASE_SPEED = 13;
+const BASE_SPEED = 14;
 const MIN_ALT = 4.2; // sobre el suelo abierto (sobre árboles, faroles y casas sube solo)
-const MAX_ALT = 150; // sobre el lugar donde despega (en el piso 99, más: ahí todo es cielo)
+const MAX_ALT = 260; // sobre el lugar donde despega (en el piso 99, más: ahí todo es cielo)
 const CLIMB = 14; // m/s subiendo o bajando a fondo
 const LOOP_DUR = 3.1; // la vuelta al mundo (un rizo entero)
 const ROLL_DUR = 1.25; // la pirueta (un tirabuzón)
@@ -56,13 +56,15 @@ function starShape(r0, r1) {
 // `upper`: el trineo del piso 99 (sobre el mar de nubes). Ahí el mundo no termina (`roam` infinito), las estrellas
 // van entre los pilares del valle (`spots`), `extraFloor(x, z)` dice qué tan alto pasar sobre un pilar y `avoid(pos)`
 // empuja hacia afuera si te metés de costado en uno.
-export function createSleighRide({ root, scene, kit, tier, glowTex, mats, pivot, hips, x, z, heading, colliders, reduced, upper = false, spots: spotList = null, extraFloor = null, avoid = null, roam = ROAM }) {
+export function createSleighRide({ root, scene, kit, tier, glowTex, mats, pivot, hips, x, z, heading, colliders, reduced, upper = false, spots: spotList = null, extraFloor = null, avoid = null, dryAt = null, roam = ROAM }) {
   const gY = (px, pz) => groundY(px, pz, upper);
   const rig = new THREE.Group();
   rig.name = upper ? 'trineo-del-cielo' : 'trineo-de-los-renos';
   rig.rotation.order = 'YXZ';
   rig.userData.noSnow = true;
-  const home = new THREE.Vector3(x, gY(x, z), z);
+  const home = new THREE.Vector3(x, gY(x, z), z); // dónde está estacionado (cambia si aterrizás en otro lado)
+  const base = home.clone(); // su lugar de siempre
+  const baseHeading = heading;
   rig.position.copy(home);
   rig.rotation.y = heading;
   const pickables = [];
@@ -128,6 +130,7 @@ export function createSleighRide({ root, scene, kit, tier, glowTex, mats, pivot,
   const localCircles = [[0, 0.55 * S, 0.9], [0, -0.5 * S, 0.9], ...team.map((d) => [d.r.position.x, d.r.position.z, 0.55])];
   for (const [lx, lz, r] of localCircles) {
     const c = { x: 0, z: 0, r, r0: r, ground: !upper, lx, lz };
+    c.low = true;
     circles.push(c);
     colliders.circles.push(c);
   }
@@ -296,6 +299,7 @@ export function createSleighRide({ root, scene, kit, tier, glowTex, mats, pivot,
     if (!upper && Math.hypot(px - PLAZA.x, pz - PLAZA.z) < 7) m = Math.max(m, 15.5); // el árbol gigante
     if (Math.hypot(px - HALL_CENTER.x, pz - HALL_CENTER.z) < 17) m = Math.max(m, 13.5); // la pérgola y el poste
     if (!upper && colliders?.roofAt) m = Math.max(m, colliders.roofAt(px, pz) + 3.5); // las casas del pueblito
+    if (!upper && colliders?.wonderTop) m = Math.max(m, colliders.wonderTop(px, pz)); // pinares y árboles gigantes
     if (!upper && colliders?.terrainAt) m = Math.max(m, colliders.terrainAt(px, pz) + 6); // montañas y lomas (Navidad)
     return m;
   }
@@ -323,7 +327,35 @@ export function createSleighRide({ root, scene, kit, tier, glowTex, mats, pivot,
     }
   }
 
+  // ¿Entra el trineo acá? (plano, seco, sin árboles, casas ni montañas)
+  function canLandAt(px, pz, yaw) {
+    if (upper || Math.hypot(px, pz) < 66) return false;
+    const sx = Math.sin(yaw);
+    const sz = Math.cos(yaw);
+    for (const k of [-3, 0, 3.5, 7.5]) {
+      const qx = px + sx * k;
+      const qz = pz + sz * k;
+      if (floorAt(qx, qz) > gY(qx, qz) + MIN_ALT + 0.05) return false;
+      if (dryAt && !dryAt(qx, qz)) return false;
+    }
+    return true;
+  }
+  function landing() {
+    if (upper || f.mode !== 'fly' || f.roll >= 0) return null;
+    const alt = rig.position.y - gY(rig.position.x, rig.position.z);
+    if (alt > 42) return null;
+    const yaw = rig.rotation.y;
+    for (let d = 16 + alt * 1.1; d < 75; d += 6) {
+      const px = rig.position.x + Math.sin(yaw) * d;
+      const pz = rig.position.z + Math.cos(yaw) * d;
+      if (canLandAt(px, pz, yaw)) return { x: px, z: pz, yaw };
+    }
+    return null;
+  }
+
   function startHome() {
+    home.copy(base);
+    heading = baseHeading;
     // Curva de vuelta: sigue un poco hacia adelante, da la vuelta por detrás del lugar y entra derechito.
     const hf = new THREE.Vector3(Math.sin(heading), 0, Math.cos(heading));
     const p0 = rig.position.clone();
@@ -342,6 +374,41 @@ export function createSleighRide({ root, scene, kit, tier, glowTex, mats, pivot,
   }
 
   return {
+    hips,
+    pivot,
+    base,
+    get away() { return home.distanceToSquared(base) > 1; },
+    // Dónde podría aterrizar si se lo pedís ahora (o null).
+    landing,
+    land() {
+      const L = landing();
+      if (!L) return false;
+      home.set(L.x, gY(L.x, L.z), L.z);
+      heading = L.yaw;
+      const p0 = rig.position.clone();
+      const back = new THREE.Vector3(Math.sin(L.yaw), 0, Math.cos(L.yaw));
+      const D = Math.hypot(L.x - p0.x, L.z - p0.z);
+      const pts = [p0, p0.clone().addScaledVector(back, D * 0.4).setY(home.y + (p0.y - home.y) * 0.62), home.clone().addScaledVector(back, -D * 0.22).setY(home.y + Math.min(2.4, (p0.y - home.y) * 0.2)), home.clone().addScaledVector(back, -2.5).setY(home.y + 0.25), home.clone()];
+      f.curve = new THREE.CatmullRomCurve3(pts, false, 'centripetal');
+      f.len = f.curve.getLength();
+      f.homeSpeed = Math.min(BASE_SPEED, Math.max(9, f.speed * 0.7));
+      f.u = 0;
+      f.landing = true;
+      f.mode = 'home';
+      return true;
+    },
+    // Vuelve a su lugar de siempre, vacío (si te volviste al salón sin él).
+    comeBack() {
+      if (f.mode !== 'parked') return;
+      home.copy(base);
+      heading = baseHeading;
+      rig.position.copy(home);
+      rig.rotation.set(0, heading, 0);
+      placeColliders(true);
+    },
+    // Un envión (al juntar una estela entera de estrellas).
+    push(k = 1) { f.push = Math.max(f.push || 0, k); },
+    get turbo() { return f.turbo || 0; },
     spots,
     rig,
     pickables,
@@ -390,6 +457,9 @@ export function createSleighRide({ root, scene, kit, tier, glowTex, mats, pivot,
       placeColliders(false);
       f.roll = -1;
       f.tricks = 0;
+      f.turbo = 0;
+      f.push = 0;
+      f.landing = false;
       rig.getWorldQuaternion(seatQuat);
       petSeat.quat.copy(seatQuat);
       jingle(9, 0.8);
@@ -442,7 +512,7 @@ export function createSleighRide({ root, scene, kit, tier, glowTex, mats, pivot,
         return;
       }
       fwd.set(Math.sin(rig.rotation.y), 0, Math.cos(rig.rotation.y));
-      const back = f.mode === 'takeoff' ? 7.5 : 9 + Math.min(3, f.speed * 0.08);
+      const back = f.mode === 'takeoff' ? 7.5 : 9 + Math.min(3.4, f.speed * 0.07);
       const want = tmp.copy(rig.position).addScaledVector(fwd, -back);
       // Bien alto, la cámara sube un poco más y mira hacia abajo: se ve el jardín y el pueblito desde arriba.
       const hi = smooth(20, 120, rig.position.y - home.y);
@@ -450,7 +520,7 @@ export function createSleighRide({ root, scene, kit, tier, glowTex, mats, pivot,
       const look = new THREE.Vector3().copy(rig.position).addScaledVector(fwd, 5);
       look.y += 1.3 + f.vy * 0.12 - hi * 4.5;
       if (snap) { camPos.copy(cam.position); camLook.copy(look); }
-      const k = snap ? 0 : Math.min(1, dt * 3.2);
+      const k = snap ? 0 : 1 - Math.exp(-dt * (3.2 + Math.max(0, f.speed - 20) * 0.14)); // rápido, la cámara no se queda atrás
       camPos.lerp(want, k);
       camLook.lerp(look, Math.min(1, dt * 6));
       // Que nunca quede abajo del suelo (al aterrizar).
@@ -462,7 +532,7 @@ export function createSleighRide({ root, scene, kit, tier, glowTex, mats, pivot,
       cam.rotateZ(-f.bank * 0.28);
       // En la pirueta la cámara acompaña un poquito el giro (sin marear).
       if (f.roll >= 0) cam.rotateZ(Math.sin(f.roll * Math.PI) * 0.22 * f.rollDir);
-      const wantFov = baseFov + (f.mode === 'fly' ? THREE.MathUtils.clamp((f.speed - 11) * 0.6, 0, 13) : 0);
+      const wantFov = baseFov + (f.mode === 'fly' ? THREE.MathUtils.clamp((f.speed - 12) * 0.52, 0, 21) : 0);
       if (Math.abs(cam.fov - wantFov) > 0.05) {
         cam.fov += (wantFov - cam.fov) * Math.min(1, dt * 2);
         cam.updateProjectionMatrix();
@@ -515,13 +585,18 @@ export function createSleighRide({ root, scene, kit, tier, glowTex, mats, pivot,
         const px = rig.position.x;
         const pz = rig.position.z;
         // Las montañas se ven venir de más lejos (a 25 y 45 m): sube con tiempo, como un avión.
+        const q = Math.max(1, f.speed / 22); // más rápido, mira más lejos
         const fl = Math.max(floorAt(px, pz), floorAt(px + fwd.x * 7, pz + fwd.z * 7) - 0.6, floorAt(px + fwd.x * 15, pz + fwd.z * 15) - 1.8,
-          terrainAhead(px + fwd.x * 25, pz + fwd.z * 25) - 3, terrainAhead(px + fwd.x * 45, pz + fwd.z * 45) - 9);
-        if (rig.position.y < fl) { rig.position.y += (fl - rig.position.y) * Math.min(1, dt * 3.5); f.vy = Math.max(f.vy, 0); }
+          terrainAhead(px + fwd.x * 25 * q, pz + fwd.z * 25 * q) - 3 * q, terrainAhead(px + fwd.x * 45 * q, pz + fwd.z * 45 * q) - 9 * q,
+          ...(q > 1.3 ? [floorAt(px + fwd.x * 24, pz + fwd.z * 24) - 3, floorAt(px + fwd.x * 34, pz + fwd.z * 34) - 5.5] : []));
+        if (rig.position.y < fl) { rig.position.y += (fl - rig.position.y) * Math.min(1, dt * 3.5 * q); f.vy = Math.max(f.vy, 0); }
         // Sobre una montaña alta, el techo sube con ella.
         const top = Math.max(maxAlt(), fl + 45);
         if (rig.position.y > top) { rig.position.y += (top - rig.position.y) * Math.min(1, dt * 2); f.vy = Math.min(f.vy, 0); }
-        const want = BASE_SPEED + Math.max(0, -f.vy) * 0.6 + (input.boost ? 12 : 0);
+        // Bien alto se vuela más rápido (hay lugar) y el turbo crece mientras lo tenés apretado: de paseo a cometa.
+        f.turbo = Math.max(0, Math.min(1, (f.turbo || 0) + (input.boost ? dt / 4.5 : -dt / 1.2)));
+        f.push = Math.max(0, (f.push || 0) - dt / 3.4);
+        const want = BASE_SPEED + smooth(25, 170, rig.position.y) * 11 + Math.max(0, -f.vy) * 0.6 + (input.boost ? 11 : 0) + smooth(0, 1, f.turbo) * 20 + smooth(0, 1, f.push) * 17;
         f.speed += (want - f.speed) * Math.min(1, dt * 1.5);
         rig.position.addScaledVector(fwd, f.speed * dt);
         // El tirabuzón: además de girar, describe un caracolito alrededor de la línea de vuelo.
@@ -563,7 +638,7 @@ export function createSleighRide({ root, scene, kit, tier, glowTex, mats, pivot,
         // De vuelta, que pase por arriba de lo que haya en el camino (casas, árboles, pilares), mirando un poco adelante.
         {
           const la = Math.max(10, f.speed * 1.6);
-          const ahead = f.u < 0.9 ? Math.max(floorAt(rig.position.x, rig.position.z), floorAt(rig.position.x + tg.x * 10, rig.position.z + tg.z * 10),
+          const ahead = f.landing ? -Infinity : f.u < 0.9 ? Math.max(floorAt(rig.position.x, rig.position.z), floorAt(rig.position.x + tg.x * 10, rig.position.z + tg.z * 10),
             terrainAhead(rig.position.x + tg.x * la, rig.position.z + tg.z * la) - 4) : -Infinity;
           const need = Math.max(0, ahead - rig.position.y);
           f.lift = (f.lift || 0) + (need - (f.lift || 0)) * Math.min(1, dt * (need > (f.lift || 0) ? 5 : 1.2));
@@ -578,6 +653,7 @@ export function createSleighRide({ root, scene, kit, tier, glowTex, mats, pivot,
           rig.rotation.y += wrap(heading - rig.rotation.y);
           rig.position.copy(home);
           f.mode = 'parked';
+          f.landing = false;
           f.speed = 0;
           f.vy = 0;
           f.yawVel = 0;
@@ -635,7 +711,7 @@ export function createSleighRide({ root, scene, kit, tier, glowTex, mats, pivot,
         f.bell = 0.55 + Math.random() * 0.35;
         jingle(3 + (Math.random() * 3 | 0), 0.35 + Math.min(0.3, f.speed / 40));
       }
-      setFlightWind(Math.min(1, f.speed / 22) * (airborne ? 1 : 0.3));
+      setFlightWind(Math.min(1.35, f.speed / 24) * (airborne ? 1 : 0.3));
       // Estrellas: pasar por adentro de un aro (cerca del centro) la junta.
       let best = Infinity;
       nearestIdx = -1;

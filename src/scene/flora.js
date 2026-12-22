@@ -463,6 +463,34 @@ export function ahuehuete(tier) {
   return g;
 }
 
+// Los gigantes del mundo infinito (wonders.js): un tronco enorme con raíces y contrafuertes, ramas como puentes y una copa
+// ancha en terrazas. En unidades chicas (unos 9,5 de alto): se estira a 60 m. Dos geometrías, para instanciar.
+export function giantTree(tier) {
+  const rich = tier.bloom;
+  const r = rand(777);
+  const parts = [limb([[0, -0.3, 0], [0.12, 1.7, 0.06], [-0.1, 3.7, -0.06], [0.06, 6.0, 0.05], [0, 7.9, 0]], 0.92, 0.34, rich ? 22 : 13, { flare: 1.15, seed: 9, twist: 2.6 })];
+  for (let i = 0; i < 7; i++) {
+    const a = (i / 7) * Math.PI * 2 + r() * 0.4;
+    const l = 1.7 + r() * 1.0;
+    parts.push(limb([[Math.cos(a) * 0.5, 0.75, Math.sin(a) * 0.5], [Math.cos(a) * l * 0.65, 0.2, Math.sin(a) * l * 0.65], [Math.cos(a + 0.2) * l, -0.18, Math.sin(a + 0.2) * l]], 0.3, 0.08, 7, { seed: i + 20 }));
+  }
+  const lobes = [[0, 8.6, 0, 2.2, 1.05, 2.2]];
+  for (let i = 0; i < 9; i++) {
+    const a = i * 2.4 + 0.3;
+    const y = 3.5 + i * 0.42;
+    const l = 4.3 - i * 0.24 + r() * 0.5;
+    const cx = Math.cos(a);
+    const cz = Math.sin(a);
+    parts.push(limb([[0, y, 0], [cx * l * 0.45, y + 0.75, cz * l * 0.45], [cx * l, y + 1.35 + r() * 0.3, cz * l]], 0.3 - i * 0.016, 0.07, rich ? 8 : 6, { seed: i }));
+    lobes.push([cx * l * 0.94, y + 1.75, cz * l * 0.94, 1.75 - i * 0.05, 0.72, 1.75 - i * 0.05]);
+    lobes.push([cx * l * 0.55, y + 1.95, cz * l * 0.55, 1.2, 0.6, 1.2]);
+  }
+  return {
+    trunk: mergeGeometries(parts),
+    crown: crownGeometry({ lobes, cards: tier.ultra ? 2600 : tier.grass >= 18000 ? 1900 : rich ? 1100 : 700, size: tier.grass >= 18000 ? 0.62 : 0.82, seed: 31 }),
+  };
+}
+
 // ---------- pasto ----------
 // Una mata: dos o tres láminas cruzadas con una docena de hojas pintadas. La base toma el mismo color que el suelo (en
 // invierno, el de la nieve), así el pasto nace del suelo en vez de verse pegado encima.

@@ -93,6 +93,9 @@ const tailShader = (uTime) => new THREE.ShaderMaterial({
 
 export function createSkyMagic(scene, { uTime, rnd = Math.random }) {
   const root = new THREE.Group();
+  const far = new THREE.Group();
+  far.scale.setScalar(3.9); // detrás de las montañas más lejanas
+  root.add(far);
   scene.add(root);
   const glow = glowTexture();
 
@@ -124,7 +127,7 @@ export function createSkyMagic(scene, { uTime, rnd = Math.random }) {
     core.scale.setScalar(c.w * 0.32);
     g.add(dust, tail, head, core);
     pivot.add(g);
-    root.add(pivot);
+    far.add(pivot);
     comets.push({ pivot, tail, dust, head, core, c });
   }
 
@@ -144,7 +147,7 @@ export function createSkyMagic(scene, { uTime, rnd = Math.random }) {
   for (let i = 0; i < 3; i++) {
     const m = new THREE.Mesh(new THREE.PlaneGeometry(26, 0.7), shootMat());
     m.visible = false;
-    root.add(m);
+    far.add(m);
     shoots.push({ m, life: 0, dur: 1, from: new THREE.Vector3(), dir: new THREE.Vector3() });
   }
   let nextShoot = 3;
@@ -300,6 +303,8 @@ export function createSkyMagic(scene, { uTime, rnd = Math.random }) {
       for (const b of banks) b.sp.material.opacity = day * 0.95;
       birdMat.opacity = day;
     },
+    // Cometas y fugaces van con la cámara: están lejísimos.
+    follow(p) { far.position.set(p.x, 0, p.z); },
     update(dt, t) {
       for (const o of comets) o.pivot.rotation.y = t * o.c.speed;
       // Estrellas fugaces, sólo de noche (o al amanecer).
