@@ -35,4 +35,4 @@ export const GIFT_SET = new Set(Object.values(GIFTS).flat());
 
 // Frases para "decir" en el jardín (sin texto libre: así el jardín se mantiene amable).
 export const SAYINGS = ['🤍', 'Estoy con vos', 'Qué lindo lugar', 'Te mando un abrazo', 'Corran libres 🌈', 'Gracias por estar', 'Qué hermosa foto', 'Buenas noches 🌙', 'Fuerza 💛', 'Lo siento mucho'];
-export const EMOTES = ['🤍', '🕯️', '🐾', '🌸', '🫂', '✨'];
+export const EMOTES = ['🤍', '🕯️', '🐾', '🌸', '🫂', '✨', '❄️']; // ❄️ es la bola de nieve: tiene su propio botón

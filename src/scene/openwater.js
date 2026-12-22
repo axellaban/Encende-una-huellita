@@ -3,6 +3,7 @@
 // es una cinta continua con sus orillas, que se ve hasta donde llega la bruma. En Navidad el hielo crece desde las orillas,
 // con nieve en el borde, y en el medio corre un canal de agua oscura donde se reflejan la aurora, las estrellas y la luna.
 import * as THREE from 'three';
+import { DAY_U, DAY_GLSL } from './daylight.js';
 import { riverEdge, riversNear, openPondAt, GARDEN_R } from './streams.js';
 
 const CH = 96; // metros de río por tramo
@@ -22,6 +23,7 @@ const FRAG = /* glsl */ `
     return mix(mix(wh(i), wh(i + vec2(1.0, 0.0)), f.x), mix(wh(i + vec2(0.0, 1.0)), wh(i + vec2(1.0, 1.0)), f.x), f.y); }
   float crack(vec2 p, float w){ float a = abs(wn(p) - 0.5) + abs(wn(p * 2.3 + 7.0) - 0.5) * 0.28; return 1.0 - smoothstep(0.0, w, a); }
   // Lo que se refleja: la noche violeta del jardín o, en Navidad, la noche azul con la aurora hacia el norte.
+  ${DAY_GLSL}
   vec3 skyAt(vec3 R){
     float up = max(R.y, 0.03);
     float low = 1.0 - smoothstep(0.12, 0.8, R.y);
@@ -34,7 +36,8 @@ const FRAG = /* glsl */ `
     float sh = wh(floor(st));
     c += vec3(0.9, 0.95, 1.2) * step(0.965, sh) * (1.0 - smoothstep(0.06, 0.32, length(fract(st) - 0.5))) * (0.5 + 0.5 * sin(uTime * 2.0 + sh * 90.0)) * (1.0 - low);
     float m = max(dot(R, uMoon), 0.0);
-    return c + vec3(1.0, 0.95, 0.86) * (pow(m, 380.0) * 2.6 + pow(m, 24.0) * 0.2);
+    c = daySky(c, R.y);
+    return c + vec3(1.0, 0.95, 0.86) * (pow(m, 380.0) * 2.6 * (1.0 - 0.6 * uDay) + pow(m, 24.0) * 0.2);
   }
   void main(){
     float hw = vI.y;
@@ -71,7 +74,7 @@ const FRAG = /* glsl */ `
     R.y = abs(R.y);
     float fres = 0.05 + 0.95 * pow(clamp(1.0 + dot(V, N), 0.0, 1.0), 4.0);
     float deep = smoothstep(0.0, 1.0, -e / max(hw * 0.7, 1.0));
-    vec3 body = mix(mix(vec3(0.03, 0.06, 0.07), vec3(0.03, 0.1, 0.13), uFrost), vec3(0.006, 0.02, 0.045), deep) * (0.8 + 0.4 * f0);
+    vec3 body = (1.0 + 3.6 * uDay) * mix(mix(vec3(0.03, 0.06, 0.07), vec3(0.03, 0.1, 0.13), uFrost), vec3(0.006, 0.02, 0.045), deep) * (0.8 + 0.4 * f0);
     vec3 water = mix(body, skyAt(R), clamp(fres * 0.95 + 0.06, 0.0, 1.0));
     // Hilos de la corriente: largos y finitos, se abren y se juntan.
     float a1 = wn(vec2(q.x * 0.22, q.y * 1.5 + wn(q * 0.18) * 2.4));
@@ -81,7 +84,7 @@ const FRAG = /* glsl */ `
     // Plancton del jardín (fuera de Navidad).
     vec2 gp = q * vec2(1.6, 3.2);
     float gh = wh(floor(gp));
-    water += vec3(0.15, 0.9, 1.3) * step(0.965, gh) * (0.5 + 0.5 * sin(uTime * 2.4 + gh * 90.0)) * (1.0 - smoothstep(0.08, 0.32, length(fract(gp) - 0.5))) * (1.0 - uFrost) * fine;
+    water += vec3(0.15, 0.9, 1.3) * step(0.965, gh) * (0.5 + 0.5 * sin(uTime * 2.4 + gh * 90.0)) * (1.0 - smoothstep(0.08, 0.32, length(fract(gp) - 0.5))) * (1.0 - uFrost) * (1.0 - uDay) * fine;
 
     if (uFrost > 0.5) {
       // Témpanos chatos que baja la corriente.
@@ -97,10 +100,10 @@ const FRAG = /* glsl */ `
       float fi = 0.1 + 0.8 * pow(clamp(1.0 + V.y, 0.0, 1.0), 3.0);
       vec3 ic = mix(vec3(0.05, 0.14, 0.24), vec3(0.13, 0.3, 0.4), exp(e * 0.5)) * (0.75 + 0.5 * wn(P * 0.5));
       ic = mix(ic, vec3(0.4, 0.58, 0.72), clamp(crack(P * 0.13, 0.022) * 0.8 + crack(P * 0.6, 0.035) * 0.4 * fine, 0.0, 1.0) * 0.5);
-      ic = mix(ic, skyAt(Ri), fi);
+      ic = mix(dayLit(ic), skyAt(Ri), fi);
       // Nieve soplada sobre el hielo, más cerca de la orilla.
       float dust = smoothstep(0.42, 0.72, wn(P * vec2(0.16, 0.3) + 4.0) * 0.7 + n2 * 0.3 + 0.34 * smoothstep(-hw * 0.5, 0.0, e));
-      vec3 snow = vec3(0.3, 0.355, 0.6) * (0.82 + 0.22 * n2 + 0.12 * grain * fine);
+      vec3 snow = dayLit(vec3(0.3, 0.355, 0.6)) * (1.0 + 0.35 * uDay) * (0.82 + 0.22 * n2 + 0.12 * grain * fine);
       ic = mix(ic, snow * 0.92, dust);
       // Borde del hielo: un filo claro y su sombra sobre el agua.
       float lip = 1.0 - smoothstep(0.0, 0.22, abs(-e - iw + 0.12));

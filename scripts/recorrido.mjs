@@ -260,6 +260,11 @@ async function full(b, tag, dev) {
   await tap(p, tag, '#walk-call', 'llamar');
   await wait(p, 800);
   check(tag, 'llamar', await toastIs(p, /vení/));
+  // Las cositas: olfatea, escarba, te la trae y queda guardada en la canasta.
+  await p.waitForFunction(() => window.__huellita.spirits.companion?.state === 'follow', null, { timeout: 30000 * SLOW }).catch(() => {});
+  await p.evaluate(() => window.__huellita.findNow());
+  const gave = await p.waitForFunction(() => Object.keys(JSON.parse(localStorage.getItem('huellita.cositas') || '{}')).length > 0, null, { timeout: 70000 * SLOW }).then(() => true, () => false);
+  check(tag, 'tu mascota te trae una cosita', gave, await p.evaluate(() => { const c = window.__huellita.spirits.companion; return `${c?.state} ${c?.d.phase ?? ''}`; }));
   await tap(p, tag, '#walk-stop', 'terminar el paseo');
   await wait(p, 1200);
 
@@ -348,6 +353,28 @@ async function full(b, tag, dev) {
     await wait(p, 600);
     const dropped = await p.evaluate(() => { const me = window.__huellita.me; return !me.sitting && !me.mug; });
     check(tag, 'Navidad: chocolate junto al fuego (sentarse y levantarse)', fireBtn && held && dropped);
+  }
+
+  // Navidad: una bola de nieve (sale, vuela y se deshace) y el frío (se escarcha la pantalla y el fuego lo saca).
+  if (await p.evaluate(() => !!window.__huellita.snowballs)) {
+    await p.evaluate(() => { const H = window.__huellita; H.controls.placePlayer(new H.THREE.Vector3(0, 0, 40), new H.THREE.Vector3(0, 0, 60)); H.controls.snapFollow(); window.__thrown = 0; const o = H.snowballs.throw; H.snowballs.throw = (...a) => { window.__thrown++; return o(...a); }; });
+    await p.waitForFunction(() => !document.querySelector('#snow-btn').hidden, null, { timeout: 10000 * SLOW }).catch(() => {});
+    await tap(p, tag, '#snow-btn', 'tirar una bola de nieve');
+    const flew = await p.waitForFunction(() => window.__thrown > 0 && window.__huellita.snowballs.flying === 0, null, { timeout: 15000 * SLOW }).then(() => true, () => false);
+    check(tag, 'Navidad: bola de nieve', flew);
+    await p.evaluate(() => window.__huellita.cold.set(1));
+    const frost = await p.waitForFunction(() => +getComputedStyle(document.querySelector('#frost') || document.body).opacity > 0.4 && document.querySelector('#frost'), null, { timeout: 8000 * SLOW }).then(() => true, () => false);
+    await p.evaluate(() => { const H = window.__huellita; const f = H.xmas.fire.center; H.controls.placePlayer(new H.THREE.Vector3(f.x + 2.6, 0, f.z), f); H.controls.snapFollow(); });
+    const warm = await p.waitForFunction(() => window.__huellita.cold.k < 0.15, null, { timeout: 60000 * SLOW }).then(() => true, () => false);
+    check(tag, 'Navidad: el frío escarcha la pantalla y el fuego lo saca', frost && warm, `escarcha ${frost}, fuego ${warm}`);
+  }
+  // El cielo sigue el reloj: al mediodía es de día y a la medianoche, de noche (Opciones → Cielo del jardín).
+  {
+    const sky = async (v) => { await p.evaluate((x) => document.querySelector(`#opt-sky [data-sky="${x}"]`).click(), v); return p.waitForFunction((x) => (x === 'day' ? window.__huellita.heaven.day > 0.9 : window.__huellita.heaven.day < 0.1), v, { timeout: 40000 * SLOW }).then(() => true, () => false); };
+    const d1 = await sky('day');
+    const d2 = await sky('night');
+    await p.evaluate(() => document.querySelector('#opt-sky [data-sky="auto"]').click());
+    check(tag, 'el jardín amanece y anochece', d1 && d2, `día ${d1}, noche ${d2}`);
   }
 
   // Navidad: el pueblito (casas alrededor del jardín), patinar en el lago de hielo y el trineo volador.

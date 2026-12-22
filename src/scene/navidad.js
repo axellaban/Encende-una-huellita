@@ -27,6 +27,7 @@ import { createMountains, setTerrainOn, terrainHeight } from './mountains.js';
 import { createPenguins } from './penguins.js';
 import { readPack } from '../meshpack.js';
 import { early } from '../early.js';
+import { DAY_U, DAY_GLSL } from './daylight.js';
 import KIT_URL from '../modelos/navidad.bin?url';
 
 const KEY = 'huellita.navidad';
@@ -106,15 +107,6 @@ export function applyWinter(scene, world, nightPalette, tier) {
     world.moonLight.intensity = WINTER.moonK;
   };
   paint();
-  // Los modos del cielo (atardecer, lluvia de estrellas) también nevados: se pinta encima.
-  const prev = world.setSkyMood;
-  world.setSkyMood = (mode) => {
-    prev?.(mode);
-    paint();
-    const U = world.sky.material.uniforms;
-    if (mode === 'sunset') { U.low.value.set('#8a5a9a'); U.horizon.value.set('#ffa66b'); }
-    if (mode === 'meteors') U.top.value.set('#03061a');
-  };
   world.fog.density *= 1.12;
   world.ground.traverse((o) => {
     // El suelo llega hasta el horizonte (volando alto se veía el borde) y las colinas y el pueblito pintado que iban con
@@ -1151,10 +1143,10 @@ function createFarRange(root, tier, fogColor) {
   geo.computeVertexNormals();
   const mat = new THREE.ShaderMaterial({
     fog: false,
-    uniforms: { uFog: { value: fogColor }, uMoon: { value: MOON.clone().normalize() }, uTime },
+    uniforms: { uFog: { value: fogColor }, uMoon: { value: MOON.clone().normalize() }, uTime, ...DAY_U },
     vertexShader: `attribute vec2 aux; varying vec3 vN; varying vec3 vP; varying vec2 vA;
       void main(){ vN = normal; vP = position; vA = aux; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
-    fragmentShader: `uniform vec3 uFog; uniform vec3 uMoon; uniform float uTime; varying vec3 vN; varying vec3 vP; varying vec2 vA;
+    fragmentShader: `uniform vec3 uFog; uniform vec3 uMoon; uniform float uTime; varying vec3 vN; varying vec3 vP; varying vec2 vA;${DAY_GLSL}
       float h3(vec3 p){ return fract(sin(dot(p, vec3(127.1, 311.7, 74.7))) * 43758.5453); }
       float n3(vec3 p){ vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
         return mix(mix(mix(h3(i), h3(i + vec3(1,0,0)), f.x), mix(h3(i + vec3(0,1,0)), h3(i + vec3(1,1,0)), f.x), f.y),
@@ -1174,10 +1166,10 @@ function createFarRange(root, tier, fogColor) {
         vec3 c = mix(rock, sn, snow);
         float moon = max(dot(n, uMoon), 0.0);
         float fill = max(dot(n, vec3(0.78, 0.28, 0.56)), 0.0);
-        c *= 0.14 + 0.75 * moon + 0.5 * fill * fill;
+        c = dayLit(c * (0.14 + 0.24 * uDay + 0.75 * moon + 0.5 * fill * fill));
         // La aurora tiñe de verde las laderas que miran al norte.
         float north = clamp(-n.z, 0.0, 1.0) * smoothstep(0.0, 1.0, -normalize(vP).z);
-        c += vec3(0.05, 0.2, 0.14) * north * (0.6 + 0.4 * sin(uTime * 0.2 + vP.x * 0.01)) * (0.4 + snow);
+        c += vec3(0.05, 0.2, 0.14) * north * (0.6 + 0.4 * sin(uTime * 0.2 + vP.x * 0.01)) * (0.4 + snow) * (1.0 - uDay);
         // Destellos de nieve bajo la luna.
         c += vec3(0.5, 0.6, 0.9) * step(0.997, h3(floor(vP * 1.5))) * snow * moon;
         // Bruma de la noche: lejos se aclaran apenas y la base se pierde en la niebla.
@@ -2184,6 +2176,7 @@ export function createNavidad(scene, { kit, tier, colliders, ground, pixelRatio 
   snowman.set(0);
 
   // ---------- muñecos de nieve ----------
+  const men = []; // para las bolas de nieve
   if (kit?.snowman) {
     const mat = kitMaterial(tier, { roughness: 0.9 });
     for (const [x, z, rot] of [[4.4, 27.6, 0.4], [-3.2, 2.6, -0.6], [-5.6, 31.8, 0.9]]) {
@@ -2193,6 +2186,7 @@ export function createNavidad(scene, { kit, tier, colliders, ground, pixelRatio 
       s.rotation.y = Math.atan2(-px, -pz + 20) + rot * 0.3;
       s.scale.setScalar(0.95);
       root.add(s);
+      men.push({ pos: s.position, r: 0.5, y: 1, h: 1.9, man: s });
       colliders.circles.push({ x: px, z: pz, r: 0.6, ground: true });
     }
   }
@@ -2470,6 +2464,11 @@ export function createNavidad(scene, { kit, tier, colliders, ground, pixelRatio 
       const d = obj?.userData?.reindeer;
       if (d) d.shake = 0.9;
       return d;
+    },
+    // A qué se le puede tirar una bola de nieve: renos y muñecos (y arriba, los pingüinos).
+    snowTargets(up) {
+      if (up) return penguins?.active ? penguins.targets() : [];
+      return [...reindeer.filter((d) => d.g).map((d) => (d.aim ??= { pos: d.g.position, r: 0.55, y: 0.9, h: 1.6, deer: d })), ...men];
     },
     // Una pisada en la nieve (main.js la llama con cada paso que suena a nieve, y por cada paso de los otros
     // visitantes con `side`): pie izquierdo y derecho.

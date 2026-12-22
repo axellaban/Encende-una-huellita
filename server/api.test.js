@@ -150,6 +150,11 @@ for (const name of ['local', 'vercel']) {
     const again = await (await post('/api/now', { sid: 'b', visitor: 'Luz' })).json();
     assert.equal(again.others.find((o) => o.name === 'X').say, null);
     assert.equal(again.events, undefined, 'sin `since` no trae eventos');
+    // La bola de nieve viaja como un gesto; uno que no está en el catálogo, no.
+    await post('/api/now', { sid: 'b', visitor: 'Luz', emote: '❄️' });
+    assert.equal((await (await post('/api/now', { sid: 'a', visitor: 'X' })).json()).others.find((o) => o.name === 'Luz').emote, '❄️');
+    await post('/api/now', { sid: 'b', visitor: 'Luz', emote: '💣' });
+    assert.equal((await (await post('/api/now', { sid: 'a', visitor: 'X' })).json()).others.find((o) => o.name === 'Luz').emote, null);
     // Con `since`, el mismo latido trae las novedades (un solo pedido periódico).
     const withEv = await (await post('/api/now', { sid: 'b', visitor: 'Luz', since: 0 })).json();
     assert.ok(withEv.seq > 0);

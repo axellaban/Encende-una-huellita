@@ -397,6 +397,21 @@ Node 22. Sin dependencias de servidor (sólo `three` y `vite`).
     animado en el shader y con la bruma compartida `wHaze`.
     Un choque con `low: true` frena al caminar pero no acerca la cámara (trineo, renos, pingüinos, troncos).
     Para probar: `?debug` y `__huellita.regions(0, 0, 3000)` da la lista con posiciones.
+  - **Día y noche según la hora** (22/12, `src/scene/daylight.js`): `dayAt(hora, base, out)` mezcla paletas (amanecer 5.3-7, día, tarde
+    dorada, hora azul, noche 21.3-5.3) sobre la paleta de noche `NIGHT` de `heaven.js`; `heaven.setHour(h, instantáneo, estrellas)` pasa el
+    tiempo rápido. `syncHour` en `main.js` lee el reloj cada 20 s; Opciones → «Cielo del jardín» (`huellita.sky`: auto, day, sunset, night,
+    meteors) y `?hora=18.5` lo fuerzan. Todo shader propio toma la hora de `DAY_U` (uniforms compartidos) con `DAY_GLSL` (`dayLit`, `daySky`):
+    si sumás uno, usalo o de día queda nocturno. **Nada recompila al cambiar la hora.** Con nieve, el sol no pasa de ~0,9. Ya no existe `setSkyMood`.
+  - **Cositas que te trae tu mascota** (`src/scene/finds.js`): 14 con su modelito (`/lab/cositas.html`) y su peso según lugar, hora y estación.
+    `findTick` en `main.js` (la primera a los ~40 s de paseo, después cada 75-150 s) llama a `spirits.seek`; estado `seek` en `spirits.js`:
+    corre, olfatea, escarba, la trae en la boca y sube a tus manos (eventos `scent`, `found`, `gave`). Guardado en `huellita.cositas`; menú →
+    «Lo que me trajo» (`openFinds`). Para probar: `__huellita.findNow()`.
+  - **Bolas de nieve** (`src/scene/snowballs.js`, sólo Navidad): botón `#snow-btn` o tecla B (`throwSnow`). Un `InstancedMesh` y un `Points` de cupo
+    fijo (también hace el vaho). Apunta sola a quien esté cerca de la línea (`snowAims`: visitantes, espíritus, renos, muñecos, pingüinos); si no le
+    pega a nadie, los perros corren a buscarla (`snowhunt`). Los demás la ven con el gesto `❄️` (como mucho uno cada 5 s, por el costo del latido).
+  - **Frío** (`src/cold.js`): sube en ~4 min afuera (más en la ventisca o volando) y nunca castiga: vaho, escarcha en los bordes (`#frost`, un
+    canvas que se dibuja una vez) y tu personaje tirita (`me.cold`). Se va con el fuego, el chocolate, una casita o el salón; con tu mascota
+    al lado no pasa de 0,62.
   - **Naturaleza** (`src/scene/flora.js`, 22/12, todos los niveles; se prueba en `/lab/flora.html`): árboles con ramas de verdad
     (`limb`), copas de tarjetas con hojas pintadas recortadas (`crownGeometry` + `leafMaterial`, atlas en canvas), corteza
     (`barkMaterial`), el ahuehuete, sombras de luna pintadas en el suelo y pasto en matas (`tuftGeometry`/`tuftMaterial`: la base

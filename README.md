@@ -90,6 +90,9 @@ ofrenda, encendé una vela, dejá flores y firmá su libro de visitas.
   lado, subir bien alto, hacer la vuelta al mundo y piruetas, y juntar estrellas en el cielo (y otro en el piso 99, para volar por un valle nevado infinito de montañas y
   cascadas), un **lago de hielo para patinar** y un **pueblito** de casitas con ventanas encendidas alrededor del
   jardín y en las afueras, con humo en las chimeneas.
+- **El jardín vive**: amanece y anochece con la hora de tu reloj (en Opciones → «Cielo del jardín» se puede elegir otra); paseando, tu
+  mascota olfatea algo, escarba y **te trae cositas** que quedan guardadas en «Lo que me trajo»; en la nieve se pueden **tirar bolas de
+  nieve** (❄️ o la tecla B) y, si andás mucho afuera, **te da frío**: se te pasa junto al fuego, en una casita o con un chocolate.
 - **Cielo mágico**: de noche, Vía Láctea, nebulosas, cometas con su cola y estrellas fugaces; arriba,
   cirros, halo del sol, nubes gigantes, islas que flotan con cascadas de luz y pájaros de luz.
 - **Pasillos y pisos con nombre** ("Pasillo de las veladoras · 4 huellitas", "Piso 24 · Corredor de las

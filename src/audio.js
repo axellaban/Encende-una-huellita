@@ -632,13 +632,42 @@ function cricket() {
   if (pan) pan.connect(nature);
 }
 
+// De día cantan pajaritos: dos o cinco notas que suben y bajan, lejos y bajito.
+let daylight = 0;
+export function setDaylight(k) { daylight = k; }
+function birdsong() {
+  const t0 = ctx.currentTime;
+  const pan = ctx.createStereoPanner ? ctx.createStereoPanner() : null;
+  if (pan) { pan.pan.value = Math.random() * 1.8 - 0.9; pan.connect(nature); }
+  const base = 2300 + Math.random() * 1500;
+  const n = 2 + Math.floor(Math.random() * 4);
+  let t = t0;
+  for (let i = 0; i < n; i++) {
+    const len = 0.07 + Math.random() * 0.11;
+    const o = ctx.createOscillator();
+    const f = base * (1 + (Math.random() - 0.35) * 0.35);
+    o.frequency.setValueAtTime(f, t);
+    o.frequency.exponentialRampToValueAtTime(f * (Math.random() < 0.6 ? 1.28 : 0.8), t + len);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0, t);
+    g.gain.linearRampToValueAtTime(0.011, t + len * 0.3);
+    g.gain.linearRampToValueAtTime(0, t + len);
+    o.connect(g).connect(pan || nature);
+    o.start(t);
+    o.stop(t + len + 0.02);
+    t += len + 0.03 + Math.random() * 0.09;
+  }
+}
+
 // Navidad: en la nieve no hay grillos.
 let winter = false;
 export function setWinter(on) { winter = on; }
 
 function scheduleCricket() {
   cricketTimer = setTimeout(() => {
-    if (soundsOn && !winter && nature.gain.value > 0.01) cricket();
+    if (soundsOn && nature.gain.value > 0.01) {
+      if (daylight > 0.45) { if (Math.random() < (winter ? 0.16 : 0.45)) birdsong(); } else if (!winter) cricket();
+    }
     scheduleCricket();
   }, 600 + Math.random() * 2200);
 }
@@ -735,6 +764,27 @@ export function skate(k = 1) {
   src.connect(hp).connect(g).connect(sfx);
   src.start(t);
   src.stop(t + len + 0.05);
+}
+
+// Bola de nieve: el «fus» al tirarla (`hit` falso) o el «pof» blandito al deshacerse.
+export function snowSound(hit = true, vol = 1) {
+  if (!ctx || !soundsOn || vol < 0.03) return;
+  const t = ctx.currentTime;
+  const len = hit ? 0.2 : 0.16;
+  const b = ctx.createBuffer(1, Math.ceil(ctx.sampleRate * len), ctx.sampleRate);
+  const d = b.getChannelData(0);
+  for (let i = 0; i < d.length; i++) { const k = i / d.length; d[i] = (Math.random() * 2 - 1) * (hit ? (1 - k) ** 2.6 : Math.sin(Math.PI * k)); }
+  const src = ctx.createBufferSource();
+  src.buffer = b;
+  src.playbackRate.value = 0.85 + Math.random() * 0.3;
+  const f = ctx.createBiquadFilter();
+  f.type = hit ? 'lowpass' : 'bandpass';
+  f.frequency.setValueAtTime(hit ? 1900 : 1500, t);
+  f.frequency.exponentialRampToValueAtTime(hit ? 380 : 2600, t + len);
+  const g = ctx.createGain();
+  g.gain.value = (hit ? 0.34 : 0.07) * vol;
+  src.connect(f).connect(g).connect(sfx);
+  src.start(t);
 }
 
 // Viento del trineo: 0 = quieto, 1 = a toda velocidad.

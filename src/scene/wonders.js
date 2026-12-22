@@ -10,11 +10,13 @@ import { uTime, inWater, rand } from './world.js';
 import { terrainHeight } from './mountains.js';
 import { giantTree, leafMaterial, barkMaterial } from './flora.js';
 import { createPet, lookFor } from './petRig.js';
+import { DAY_U, DAY_GLSL } from './daylight.js';
 import { clearOfRivers } from './streams.js';
 import { regionAt, regionsNear, lakeEdge, lakeNear, rhash, vnoise, TYPES } from './regions.js';
 
 const HAZE = /* glsl */ `
   uniform vec3 uFog; uniform float uDen;
+  ${DAY_GLSL}
   vec3 wHaze(vec3 c, vec3 w){
     float d = length(w - cameraPosition);
     float f = 1.0 - exp(-uDen * uDen * d * d);
@@ -153,6 +155,7 @@ function createPines(root, U, tier) {
         if (vT > 1.5) c = vec3(0.05, 0.035, 0.03);
         c *= 0.32 + 0.85 * max(dot(n, uMoon), 0.0) + 0.35 * max(dot(n, vec3(0.78, 0.28, 0.56)), 0.0);
         c *= mix(1.0, 0.55, smoothstep(0.75, 1.0, vT) * step(vT, 1.5));
+        c = dayLit(c * (1.0 + 0.2 * uDay));
         gl_FragColor = vec4(wHaze(c, vW), 1.0);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
@@ -235,11 +238,12 @@ function createLakes(root, U) {
         sky += vec3(0.9, 0.95, 1.2) * step(0.965, sh) * (1.0 - smoothstep(0.06, 0.3, length(fract(st) - 0.5))) * (0.5 + 0.5 * sin(uTime * 2.0 + sh * 90.0)) * (1.0 - low) * 0.9;
         float m = max(dot(R, uMoon), 0.0);
         sky += vec3(1.0, 0.95, 0.85) * (pow(m, 420.0) * 2.2 + pow(m, 26.0) * 0.16);
-        vec3 c = mix(ice, sky, clamp(fres * 0.95 + 0.1, 0.0, 1.0));
+        sky = daySky(sky, R.y);
+        vec3 c = mix(dayLit(ice), sky, clamp(fres * 0.95 + 0.1, 0.0, 1.0));
         // Nieve que el viento deja en lenguas sobre el hielo, y la orilla.
         float drift = smoothstep(0.6, 0.78, wn(vW.xz * vec2(0.028, 0.075) + s * 5.0) * 0.7 + n2 * 0.3 + 0.05) * 0.85;
         drift = max(drift, 1.0 - smoothstep(2.0, 9.0 + n2 * 7.0, in_));
-        vec3 snow = vec3(0.4, 0.46, 0.68) * (0.85 + 0.3 * n2);
+        vec3 snow = dayLit(vec3(0.4, 0.46, 0.68) * (0.85 + 0.3 * n2));
         c = mix(c, snow, drift);
         vec2 gp = vW.xz * 6.0;
         float gh = wh(floor(gp));
@@ -510,13 +514,14 @@ function createArches(root, U, tier) {
         float fr = pow(1.0 - clamp(dot(n, V), 0.0, 1.0), 2.0);
         float v = wn(vec2(a * 9.0, vP.z * 14.0) + vH * 30.0);
         vec3 c = mix(vec3(0.05, 0.16, 0.27), vec3(0.2, 0.42, 0.56), v) * (0.35 + 0.9 * max(dot(n, uMoon), 0.0));
+        c = dayLit(c);
         // Adentro del hielo corre la luz de la aurora, de un pie al otro.
         float run = 0.5 + 0.5 * sin(a * 5.0 - uTime * 0.8 + vH * 20.0);
         vec3 au = mix(vec3(0.08, 0.95, 0.6), vec3(0.55, 0.3, 1.05), 0.5 + 0.5 * sin(a * 2.0 + vH * 6.28 + uTime * 0.2));
         c += au * (0.14 + 0.5 * run * run * smoothstep(0.35, 0.75, v)) * (0.4 + 0.6 * fr);
         c += vec3(0.6, 0.8, 1.0) * fr * 0.32;
         float snow = smoothstep(0.35, 0.8, n.y + (v - 0.5) * 0.5) * (1.0 - smoothstep(-0.4, 0.1, 0.0 - n.y));
-        c = mix(c, vec3(0.5, 0.57, 0.8), snow * 0.85);
+        c = mix(c, dayLit(vec3(0.5, 0.57, 0.8)), snow * 0.85);
         c += vec3(1.0, 1.15, 1.3) * step(0.988, wh(floor(vW * 3.2).xz + floor(vW.y * 3.2) * 7.0)) * (0.5 + 0.5 * sin(uTime * 3.0 + v * 80.0)) * 0.8;
         gl_FragColor = vec4(wHaze(c, vW), 1.0);
         #include <tonemapping_fragment>
@@ -608,7 +613,8 @@ function createClouds(root, U, tier) {
         float b = 1.0 - length(vQ * vec2(1.0, 1.15 + 0.5 * step(vQ.y, 0.0)));
         float a = smoothstep(0.12, 0.62, b * 0.95 + (n - 0.5) * 0.95) * smoothstep(0.0, 0.3, b);
         vec3 c = mix(vec3(0.13, 0.15, 0.3), vec3(0.5, 0.56, 0.8), smoothstep(-0.35, 0.75, vQ.y + (n - 0.5) * 1.1));
-        c += vec3(0.02, 0.1, 0.08) * n;
+        c += vec3(0.02, 0.1, 0.08) * n * (1.0 - uDay);
+        c = dayLit(c);
         a *= 0.62 * vF * uK;
         if (a < 0.004) discard;
         gl_FragColor = vec4(mix(c, uFog, 0.25), a);
@@ -1117,6 +1123,7 @@ export function createWonders(root, { tier, fog, moon, colliders, houses, cellHo
     uFog: { value: fog ? fog.color : new THREE.Color('#1a2140') },
     uDen: { value: fog ? fog.density : 0.009 },
     uMoon: { value: moon.clone().normalize() },
+    ...DAY_U,
   };
   const pines = createPines(group, U, tier);
   const lakes = createLakes(group, U);

@@ -9,6 +9,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { uTime } from './world.js';
+import { DAY_U } from './daylight.js';
 
 export const INSIDE = 2; // la capa que mira la cámara cuando estás adentro
 const W = 8.6;
@@ -41,7 +42,7 @@ function roomMaterial(uniforms, side) {
         gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
       }`.replace('uniform vec3 uEye;', 'uniform vec3 uEye;\n#ifdef LOCAL\nuniform mat4 uPose;\n#endif'),
     fragmentShader: /* glsl */ `
-      uniform float uTime; uniform vec3 uFireP; uniform vec3 uLampP; uniform vec3 uTreeP; uniform vec3 uWinP; uniform float uFlick; uniform sampler2D uAO;
+      uniform float uTime; uniform vec3 uFireP; uniform vec3 uLampP; uniform vec3 uTreeP; uniform vec3 uWinP; uniform float uFlick; uniform sampler2D uAO; uniform float uDay; uniform vec3 uSkyLo; uniform vec3 uSkyHi;
       varying vec3 vC; varying vec4 vM; varying vec3 vP; varying vec3 vN; varying vec3 vE;
       float h1(vec2 p){ p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
       float n1(vec2 x){ vec2 i = floor(x), f = fract(x); f = f * f * (3.0 - 2.0 * f); return mix(mix(h1(i), h1(i + vec2(1, 0)), f.x), mix(h1(i + vec2(0, 1)), h1(i + vec2(1, 1)), f.x), f.y); }
@@ -49,18 +50,20 @@ function roomMaterial(uniforms, side) {
       // La noche del otro lado del vidrio: luna, los Alpes nevados, lucecitas del valle y la nieve que cae.
       vec3 outside(vec2 q, float sd){
         vec3 c = mix(vec3(0.16, 0.2, 0.46), vec3(0.03, 0.05, 0.17), clamp(q.y, 0.0, 1.0));
-        c += vec3(0.1, 0.5, 0.36) * smoothstep(0.35, 0.8, q.y) * smoothstep(0.35, 0.75, n1(vec2(q.x * 3.0 + uTime * 0.05, q.y * 0.7 + sd))) * 0.55;
-        c += vec3(1.0) * step(0.985, h1(floor(q * 46.0) + sd)) * smoothstep(0.45, 0.8, q.y) * 0.9;
+        float nt = 1.0 - uDay;
+        c = mix(c, mix(uSkyLo, uSkyHi, clamp(q.y, 0.0, 1.0)) * 0.85, uDay);
+        c += vec3(0.1, 0.5, 0.36) * nt * smoothstep(0.35, 0.8, q.y) * smoothstep(0.35, 0.75, n1(vec2(q.x * 3.0 + uTime * 0.05, q.y * 0.7 + sd))) * 0.55;
+        c += nt * vec3(1.0) * step(0.985, h1(floor(q * 46.0) + sd)) * smoothstep(0.45, 0.8, q.y) * 0.9;
         float md = length((q - vec2(0.74, 0.8)) * vec2(1.0, 1.05));
-        c += vec3(1.0, 0.93, 0.78) * (smoothstep(0.085, 0.07, md) * 1.3 + 0.22 / (1.0 + md * md * 70.0));
+        c += nt * vec3(1.0, 0.93, 0.78) * (smoothstep(0.085, 0.07, md) * 1.3 + 0.22 / (1.0 + md * md * 70.0));
         float a = abs(fract(q.x * 1.7 + sd * 0.31) - 0.5) * 2.0;
         float r1 = 0.36 + 0.26 * (1.0 - a) + 0.05 * n1(vec2(q.x * 14.0, sd));
         float m1 = smoothstep(r1 + 0.012, r1 - 0.012, q.y);
         float sn = smoothstep(0.0, 0.16, q.y - r1 + 0.2 + 0.09 * n1(q * vec2(26.0, 12.0)));
-        c = mix(c, mix(vec3(0.09, 0.12, 0.29), vec3(0.62, 0.7, 0.98), sn), m1);
+        c = mix(c, mix(vec3(0.09, 0.12, 0.29) * (1.0 + uDay), vec3(0.62, 0.7, 0.98) * (1.0 + 0.25 * uDay), sn), m1);
         float b = abs(fract(q.x * 2.6 + 0.37 + sd * 0.17) - 0.5) * 2.0;
         float r2 = 0.2 + 0.12 * (1.0 - b);
-        c = mix(c, mix(vec3(0.1, 0.14, 0.3), vec3(0.42, 0.5, 0.8), smoothstep(-0.06, 0.02, q.y - r2 + 0.06 * n1(q * 30.0))), smoothstep(r2 + 0.01, r2 - 0.01, q.y));
+        c = mix(c, mix(vec3(0.1, 0.14, 0.3), vec3(0.42, 0.5, 0.8) * (1.0 + 0.7 * uDay), smoothstep(-0.06, 0.02, q.y - r2 + 0.06 * n1(q * 30.0))), smoothstep(r2 + 0.01, r2 - 0.01, q.y));
         vec2 v = vec2(q.x * 16.0, q.y * 20.0);
         c += vec3(1.5, 0.85, 0.32) * step(0.8, h1(floor(v) + 3.1 + sd)) * smoothstep(0.42, 0.0, length(fract(v) - 0.5)) * smoothstep(0.17, 0.1, q.y) * 1.3;
         for (int k = 0; k < 3; k++) {
@@ -923,13 +926,14 @@ function steamPoints(list, uH) {
 // La noche de afuera, alrededor de la maqueta: azul profundo, copos grandes y desenfocados y un resplandor cálido abajo.
 function nightDome() {
   const m = new THREE.Mesh(new THREE.SphereGeometry(38, 24, 16), new THREE.ShaderMaterial({
-    side: THREE.BackSide, depthWrite: false, uniforms: { uTime },
+    side: THREE.BackSide, depthWrite: false, uniforms: { uTime, ...DAY_U },
     vertexShader: 'varying vec3 vD; void main(){ vD = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
-    fragmentShader: /* glsl */ `uniform float uTime; varying vec3 vD;
+    fragmentShader: /* glsl */ `uniform float uTime; uniform float uDay; uniform vec3 uSkyLo; uniform vec3 uSkyHi; varying vec3 vD;
       float h1(vec2 p){ p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
       void main(){
         vec3 d = normalize(vD);
         vec3 c = mix(vec3(0.05, 0.045, 0.13), vec3(0.018, 0.024, 0.085), smoothstep(-0.3, 0.6, d.y));
+        c = mix(c, mix(uSkyLo, uSkyHi, smoothstep(-0.3, 0.6, d.y)) * 0.55, uDay * 0.85);
         c += vec3(0.16, 0.07, 0.03) * smoothstep(-0.2, -1.0, d.y);
         vec2 q = vec2(atan(d.x, d.z + 1e-5) * 3.0, d.y * 5.0);
         for (int k = 0; k < 3; k++) {
@@ -995,7 +999,7 @@ export function createChalet({ house, photo = null, height = 800 }) {
   group.rotation.y = house.rot;
   const ao = aoTexture(info.blobs);
   const uniforms = {
-    uTime, uEye: { value: new THREE.Vector3(0, 2, 5) }, uFlick: { value: 0.5 }, uAO: { value: ao },
+    ...DAY_U, uTime, uEye: { value: new THREE.Vector3(0, 2, 5) }, uFlick: { value: 0.5 }, uAO: { value: ao },
     uFireP: { value: info.fire }, uLampP: { value: info.lamp }, uTreeP: { value: info.tree }, uWinP: { value: info.win },
   };
   const mat = roomMaterial(uniforms, THREE.FrontSide);

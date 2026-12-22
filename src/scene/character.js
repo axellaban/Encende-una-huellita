@@ -631,6 +631,7 @@ export function createCharacter({ hue = 30, hat = null, light = false, glow = 2.
   let sitting = false;
   let mug = null; // lo que tiene en la mano (holdMug)
   let sipT = 0;
+  let chill = 0;
   // Farolito en la mano izquierda: ilumina un poquito y hace que se te vea de noche.
   const lantern = new THREE.Group();
   lantern.position.set(0, -0.38, 0.06);
@@ -697,6 +698,8 @@ export function createCharacter({ hue = 30, hat = null, light = false, glow = 2.
       }
     },
     get mug() { return mug; },
+    // Frío (0..1): encoge los hombros, se abraza y tirita un poquito.
+    set cold(v) { chill = v; },
     set sitting(v) { sitting = !!v; if (sitting) happy = Math.max(happy, 2.5); },
     get sitting() { return sitting; },
     get busy() { return !!act; },
@@ -796,6 +799,18 @@ export function createCharacter({ hue = 30, hat = null, light = false, glow = 2.
         }
         if (p >= 1) { act = null; arms[0].rotation.z = -0.12; arms[1].rotation.z = 0.12; hips.position.y = 0.46; head.rotation.x = 0; }
       } else { arms[0].rotation.z = -0.12; arms[1].rotation.z = 0.12; }
+      // Con frío, quieto: se abraza y tirita a ratitos.
+      if (chill > 0.01 && !act && !leashing && k < 0.2 && sk < 0.1 && gk < 0.1) {
+        const c = chill * (1 - k / 0.2);
+        const shake = Math.sin(t * 38) * Math.max(0, Math.sin(t * 1.1)) * 0.022 * c;
+        arms[0].rotation.x = lerp(arms[0].rotation.x, -0.95, c);
+        arms[0].rotation.z = lerp(-0.12, 0.62, c) + shake;
+        arms[1].rotation.x = lerp(arms[1].rotation.x, -0.8, c * 0.6);
+        torso.rotation.x += 0.09 * c;
+        body.position.x += shake * 0.35;
+        head.rotation.x += 0.1 * c;
+        head.rotation.z += shake * 1.5;
+      }
       // Planeando: brazos bien abiertos (el sarape hace de alas), el cuerpo hacia adelante, las piernas
       // atrás y se inclina en las curvas.
       if (gk > 0.01) {

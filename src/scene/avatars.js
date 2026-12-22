@@ -38,6 +38,7 @@ export function createAvatars(scene) {
   }
 
   const api = {
+    onSnow: null, // (persona) => …: otra persona tiró una bola de nieve
     onStep: null, // (x, z, rumbo, pie) => …: lo usa la Navidad para dejar pisadas
     get visible() { return visible; },
     set visible(v) { visible = v; group.visible = v; },
@@ -67,7 +68,7 @@ export function createAvatars(scene) {
         // Gestos nuevos.
         if (o.gestureAt && o.gestureAt !== p.lastGesture && now - o.gestureAt < 20_000) {
           p.lastGesture = o.gestureAt;
-          if (o.emote) {
+          if (o.emote === '❄️') { p.ch.throw(); setTimeout(() => api.onSnow?.(p.ch.handWorld(), p.g.rotation.y), 230); } else if (o.emote) {
             p.ch.wave();
             for (let i = 0; i < 3; i++) setTimeout(() => float(o.emote, p.g.position.clone().add(new THREE.Vector3(0, 1.5, 0))), i * 220);
           }
@@ -96,6 +97,10 @@ export function createAvatars(scene) {
       }
     },
     // Un gesto propio: aparece sobre tu personaje para que lo veas.
+    // A quiénes se les puede tirar una bola de nieve.
+    snowTargets: () => (visible ? [...people.values()].map((p) => ({ pos: p.g.position, r: 0.34, y: 0.8, h: 1.35, who: p })) : []),
+    // Le pegaron: se ríe y levanta la mano.
+    snowed(p) { p.ch.smile(2.5); setTimeout(() => p.ch.wave(), 350); float('❄️', p.g.position.clone().add(new THREE.Vector3(0, 1.5, 0))); },
     // Saludo al cruzarse: devuelve true si alguien que no te saludó hace poco pasa cerca (y lo hace saludar).
     greetNear(pos, r = 3.2, nowMs = performance.now()) {
       if (!visible) return false;

@@ -16,6 +16,7 @@ import * as THREE from 'three';
 import { HALL_CENTER, uTime } from './world.js';
 import { regionsNear, inClearing } from './regions.js';
 import { clearOfRivers } from './streams.js';
+import { DAY_U, DAY_GLSL } from './daylight.js';
 import { mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 
 const CELL = 170; // celdas de los macizos
@@ -394,6 +395,7 @@ const VERT = /* glsl */ `
 const FRAG = /* glsl */ `
   uniform vec3 uFog; uniform float uDen; uniform vec3 uMoon; uniform float uTime; uniform float uView;
   varying vec3 vN; varying vec3 vW; varying vec4 vInfo;
+  ${DAY_GLSL}
   float h3(vec3 p){ return fract(sin(dot(p, vec3(127.1, 311.7, 74.7))) * 43758.5453); }
   float n3(vec3 p){ vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
     return mix(mix(mix(h3(i), h3(i + vec3(1,0,0)), f.x), mix(h3(i + vec3(0,1,0)), h3(i + vec3(1,1,0)), f.x), f.y),
@@ -445,14 +447,15 @@ const FRAG = /* glsl */ `
     float moon = max(dot(n, uMoon), 0.0);
     // Relleno frío del lado de la persona: desde el jardín las montañas se ven a contraluz y quedaban planas.
     float fill = max(dot(n, vec3(0.78, 0.28, 0.56)), 0.0);
-    c *= 0.15 + 0.8 * moon + 0.46 * fill * fill + 0.06 * max(n.y, 0.0);
+    c *= 0.15 + 0.22 * uDay + 0.8 * moon + 0.46 * fill * fill + 0.06 * max(n.y, 0.0);
     c += sn * vec3(0.05, 0.055, 0.1) * (0.6 + 0.4 * n.y) * max(snow, hill); // la luz azul del cielo adentro de la nieve
     // El pie se funde con la nieve del suelo (sin borde) y las lomas son de la misma nieve.
     vec3 gnd = vec3(0.135, 0.165, 0.39) * (0.72 + 0.45 * max(dot(n, normalize(vec3(-0.45, 0.8, -0.4))), 0.0));
     c = mix(gnd, c, smoothstep(-1.0, 7.0, vW.y + (g - 0.5) * 6.0) * mix(1.0, 0.25 + 0.75 * forest, hill));
     // La aurora tiñe de verde las laderas que miran al norte.
     float north = clamp(-n.z, 0.0, 1.0);
-    c += vec3(0.04, 0.17, 0.12) * north * (0.55 + 0.45 * sin(uTime * 0.2 + vW.x * 0.004)) * (0.25 + snow) * 0.8;
+    c = dayLit(c);
+    c += (1.0 - uDay) * vec3(0.04, 0.17, 0.12) * north * (0.55 + 0.45 * sin(uTime * 0.2 + vW.x * 0.004)) * (0.25 + snow) * 0.8;
     // Destellos de la nieve bajo la luna (sólo cerca, si no titila todo).
     // De cerca, granitos de 2 cm; de lejos, celdas grandes (de cerca ésas eran baldosas blancas).
     float gl = step(0.9965, h3(floor(vW * 1.4))) * smoothstep(55.0, 90.0, d) * (1.0 - smoothstep(120.0, 300.0, d))
@@ -491,6 +494,7 @@ export function createMountains(root, { tier, fog, moon }) {
     uMoon: { value: moon.clone().normalize() },
     uView: { value: low ? 760 : TERRAIN_VIEW },
     uTime,
+    ...DAY_U,
   };
   GRID.peak = low ? [48, 16] : [76, 24];
   GRID.hill = low ? [22, 6] : [30, 8];

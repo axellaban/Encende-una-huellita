@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="es">
+  <head><meta charset="UTF-8" /><title>Las cositas que trae tu mascota</title><style>html,body{margin:0;height:100%;background:#1a1230}canvas{display:block;width:100%;height:100%}</style></head>
+  <body><canvas id="c"></canvas>
+    <script type="module">
+      // Los 14 modelitos de scene/finds.js juntos (npm run dev → /lab/cositas.html).
+      import * as THREE from 'three';
+      import { FINDS, findMesh } from '../src/scene/finds.js';
+      const r = new THREE.WebGLRenderer({ canvas: document.querySelector('#c'), antialias: true });
+      r.toneMapping = THREE.ACESFilmicToneMapping;
+      r.setPixelRatio(devicePixelRatio);
+      r.setSize(innerWidth, innerHeight, false);
+      const s = new THREE.Scene();
+      s.background = new THREE.Color('#2a2350');
+      s.add(new THREE.HemisphereLight('#cfd6ff', '#6a4a3a', 2.2));
+      const d = new THREE.DirectionalLight('#ffe2b8', 2.6);
+      d.position.set(2, 4, 5);
+      s.add(d);
+      const cam = new THREE.PerspectiveCamera(30, innerWidth / innerHeight, 0.1, 50);
+      cam.position.set(0, 0.6, 9.4);
+      cam.lookAt(0, 0, 0);
+      FINDS.forEach((f, i) => { const m = findMesh(f.id); m.position.set(((i % 7) - 3) * 1.35, i < 7 ? 0.8 : -0.8, 0); m.rotation.set(0.25, 0.4, 0); s.add(m); });
+      r.render(s, cam);
+      window.ready = true;
+    </script></body>
+</html>

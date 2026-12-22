@@ -6,6 +6,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { CREEK_HALF, BRIDGE, creekZ, uTime, lampGlass } from './world.js';
 import { peek } from './peek.js';
+import { DAY_U, DAY_GLSL } from './daylight.js';
 import { uFrost } from './flora.js';
 import { glowTexture, labelTexture, woodTexture, twoSided } from './textures.js';
 import { paintedWallTexture, talaveraTexture, marigoldCluster, picadoBanner, PALETTE } from './muertos.js';
@@ -90,6 +91,7 @@ export function buildRiver({ ground, animated, colliders, r, density = 1, kit = 
   const uniforms = THREE.UniformsUtils.merge([THREE.UniformsLib.fog, { uLamps: { value: lamps }, uMovers: { value: movers }, uBio: { value: 1 } }]);
   uniforms.uTime = uTime;
   uniforms.uFrost = uFrost;
+  Object.assign(uniforms, DAY_U);
   const water = new THREE.Mesh(
     ribbon((t, v) => (v - 0.5) * 2 * widthAt(t), 0.045),
     new THREE.ShaderMaterial({
@@ -111,6 +113,7 @@ export function buildRiver({ ground, animated, colliders, r, density = 1, kit = 
           return mix(mix(h(i), h(i + vec2(1, 0)), f.x), mix(h(i + vec2(0, 1)), h(i + vec2(1, 1)), f.x), f.y); }
         float fbm(vec2 p){ float v = 0.0, a = 0.5; for (int i = 0; i < 4; i++) { v += a * n2(p); p = p * 2.07 + 3.1; a *= 0.5; } return v; }
         // El cielo que se refleja: violeta oscuro arriba, rosado y naranja contra el horizonte.
+        ${DAY_GLSL}
         vec3 skyAt(vec3 d){
           float y = clamp(d.y, 0.0, 1.0);
           vec3 c = mix(vec3(0.22, 0.06, 0.16), vec3(0.06, 0.025, 0.11), smoothstep(0.0, 0.2, y));
@@ -118,7 +121,7 @@ export function buildRiver({ ground, animated, colliders, r, density = 1, kit = 
           // Navidad: azul de nieve contra el horizonte y la aurora verde hacia el norte.
           vec3 w = mix(vec3(0.13, 0.18, 0.34), vec3(0.03, 0.05, 0.14), smoothstep(0.0, 0.35, y));
           w += vec3(0.03, 0.26, 0.2) * smoothstep(0.08, 0.3, y) * (1.0 - smoothstep(0.35, 0.75, y)) * clamp(-d.z * 1.3, 0.0, 1.0);
-          return mix(c, w, uFrost);
+          return daySky(mix(c, w, uFrost), y);
         }
         void main(){
           float across = vUv.y;                 // 0..1 de orilla a orilla
@@ -152,7 +155,7 @@ export function buildRiver({ ground, animated, colliders, r, density = 1, kit = 
             float sh = h(cell);
             float tw = 0.55 + 0.45 * sin(uTime * (1.5 + sh * 3.0) + sh * 50.0);
             float st = step(0.975, sh) * (1.0 - smoothstep(0.0, 0.32, length(fract(sp) - 0.5)));
-            refl += vec3(0.75, 0.82, 1.2) * st * tw * smoothstep(0.02, 0.2, R.y) * 1.6;
+            refl += vec3(0.75, 0.82, 1.2) * st * tw * smoothstep(0.02, 0.2, R.y) * 1.6 * (1.0 - uDay);
           }
           #endif
           // La luna (lejos, detrás del salón) deja un camino de luz que tiembla.
@@ -184,6 +187,9 @@ export function buildRiver({ ground, animated, colliders, r, density = 1, kit = 
           vec3 body = mix(vec3(0.035, 0.032, 0.022), vec3(0.01, 0.03, 0.035), smoothstep(0.0, 0.3, mid));
           body = mix(body, vec3(0.003, 0.012, 0.028), depth);
           body *= 0.75 + f0 * 0.5;
+          // De día se ve el agua: verdosa en la orilla, azul en el medio.
+          body = mix(body, mix(vec3(0.16, 0.22, 0.17), vec3(0.045, 0.17, 0.24), smoothstep(0.0, 0.55, mid)) * (0.7 + f0 * 0.6), uDay);
+          fres = min(1.0, fres + 0.12 * uDay);
           #ifdef ULTRA
           // Reflejos de luz que bailan en el fondo (cáusticas), más visibles donde el agua es poco profunda.
           {
@@ -217,7 +223,7 @@ export function buildRiver({ ground, animated, colliders, r, density = 1, kit = 
             float ring = 0.5 + 0.5 * sin(sqrt(dd) * 8.0 - uTime * 4.5);
             bio += exp(-dd * 0.8) * uMovers[i].w * (0.5 + ring * 0.9);
           }
-          bio *= 0.8 + 0.2 * sin(uTime * 0.8 + vUv.x * 7.0);
+          bio *= (0.8 + 0.2 * sin(uTime * 0.8 + vUv.x * 7.0)) * (1.0 - 0.88 * uDay);
           c += vec3(0.1, 0.9, 1.65) * bio * uBio;
           // Navidad: hielo que avanza desde las orillas, con el borde quebrado, grietas claras y nieve encima.
           if (uFrost > 0.5) {
@@ -228,7 +234,7 @@ export function buildRiver({ ground, animated, colliders, r, density = 1, kit = 
             crack = max(crack, 1.0 - smoothstep(0.0, 0.035, abs(n2(vW.xz * 4.3 + 2.0) - 0.5)));
             float dust = smoothstep(0.35, 0.75, n2(vW.xz * 1.3 + 4.0) + (0.1 - bank) * 2.5);
             vec3 ic = mix(vec3(0.1, 0.19, 0.31), vec3(0.2, 0.31, 0.45), n2(vW.xz * 0.9)) + vec3(0.16, 0.2, 0.24) * crack * 0.7 + skyAt(reflect(-V, vec3(0.0, 1.0, 0.0))) * 0.35;
-            ic = mix(ic, vec3(0.42, 0.48, 0.64), dust);
+            ic = dayLit(mix(ic, vec3(0.42, 0.48, 0.64), dust));
             float rim = smoothstep(iw - 0.05, iw, bank) * ice;
             c = mix(c, ic + vec3(0.14, 0.17, 0.2) * rim, ice * 0.96);
           }

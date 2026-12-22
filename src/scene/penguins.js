@@ -188,6 +188,7 @@ export function createPenguins(root, { tier, colliders, reduced = false, area, g
   }
 
   // Un pingüino (o pichón) al que tocaste: se da vuelta, aletea y salta.
+  const aims = birds.map((b, i) => ({ pos: new THREE.Vector3(), r: b.chick ? 0.22 : 0.32, y: b.chick ? 0.25 : 0.5, h: b.chick ? 0.6 : 1, penguin: i, chick: !!b.chick }));
   function poke(index) {
     const b = birds[index];
     if (!b) return null;
@@ -342,6 +343,7 @@ export function createPenguins(root, { tier, colliders, reduced = false, area, g
     birds,
     setActive,
     get active() { return active; },
+    targets() { aims.forEach((t, i) => t.pos.set(birds[i].x, 0, birds[i].z)); return aims; },
     poke,
     // El pingüino más cercano a `p` (a menos de `R` m), para el botón de acción.
     nearest(p, R = 2.5) {

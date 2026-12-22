@@ -1167,6 +1167,113 @@ export function createSpirits(scene, { blocked, tier }) {
       },
       next: () => 'follow',
     },
+    // La bola de nieve se deshizo: corre hasta donde cayó, olfatea, mira para todos lados… ¿dónde está?
+    snowhunt: {
+      enter(a, at) {
+        a.goal = { x: at.x + (R() - 0.5) * 0.7, z: at.z + (R() - 0.5) * 0.7, speed: 5 * Math.max(0.8, a.s), stop: 0.25 };
+        a.d.hunt = 0;
+        a.dur = 8;
+        a.excite = 1;
+        a.want = {};
+        a.look = null;
+      },
+      tick(a, dt) {
+        if (!a.d.hunt && !arrived(a, 0.1)) return a.t > a.dur;
+        if (!a.d.hunt) { a.goal = null; a.want = { sniff: true }; say('snowhunt', a); }
+        a.d.hunt += dt;
+        if (a.d.hunt > 1.1) { a.want = { tilt: true }; const o = companionOwner(a); a.look = tmp.copy(o.pos).setY(o.pos.y + 1.2); }
+        return a.d.hunt > 2.6;
+      },
+    },
+    // Olfatea algo, sale corriendo adelante tuyo, escarba, lo levanta con la boca y te lo trae (scene/finds.js).
+    seek: {
+      enter(a, item) {
+        const o = companionOwner(a);
+        a.d.item = item;
+        a.d.phase = 0;
+        a.d.pt = 0;
+        a.dur = 26;
+        a.excite = 1;
+        let best = null;
+        for (let i = 0; i < 14 && !best; i++) {
+          const ang = o.heading + (R() - 0.5) * (1.2 + i * 0.35);
+          const r = (5 + R() * 4) * (1 - i * 0.045);
+          const x = o.pos.x + Math.sin(ang) * r;
+          const z = o.pos.z + Math.cos(ang) * r;
+          // Que haya paso libre de ida y de vuelta (si no, queda trabado atrás de un banco).
+          let free = up || !inWet(x, z);
+          for (let k = 1; free && k <= 8; k++) free = !blocked(o.pos.x + ((x - o.pos.x) * k) / 8, o.pos.z + ((z - o.pos.z) * k) / 8, 0.4);
+          if (free) best = { x, z };
+        }
+        best ??= { x: a.pos.x, z: a.pos.z };
+        a.goal = { ...best, speed: 4.4 * Math.max(0.8, a.s), stop: 0.2 };
+        item.mesh.visible = false;
+        item.mesh.scale.setScalar(0.2 * Math.max(0.8, a.s));
+        scene.add(item.mesh);
+        say('scent', a);
+      },
+      tick(a, dt) {
+        const o = companionOwner(a);
+        const it = a.d.item;
+        const m = it?.mesh;
+        if (!m) return true;
+        a.d.pt += dt;
+        a.excite = 1;
+        if (a.d.phase === 0) {
+          a.want = {};
+          if (arrived(a, 0.15) || a.d.pt > 5) { a.d.phase = 1; a.d.pt = 0; a.d.digT = 0; a.goal = null; }
+        } else if (a.d.phase === 1) {
+          // Olfatea un segundo y escarba; vuelan nieve o pastito.
+          a.want = a.d.pt < 0.9 ? { sniff: true } : { bow: true };
+          a.d.digT += dt;
+          if (a.d.pt > 0.9 && a.d.digT > 0.12) {
+            a.d.digT = 0;
+            fx.emit(a.pet.pawWorld(R() < 0.5 ? 0 : 1, tmp2), digColor, 3, { spread: 0.16, up: 0.75, speed: 0.6, sz: 0.036, lifeT: 0.6 });
+          }
+          if (a.d.pt > 2.6) {
+            a.d.phase = 2;
+            a.d.pt = 0;
+            a.want = { carry: true };
+            a.pet.anim.trigger('jump', { h: 0.35, d: 0.55 });
+            m.visible = true;
+            fx.emit(a.pet.mouthWorld(tmp), new THREE.Color(1.7, 1.35, 0.7), 22, { spread: 0.3, up: 0.9, speed: 0.7 });
+            say('found', a);
+          }
+        } else if (a.d.phase === 2) {
+          a.want = { carry: true };
+          a.goal = { x: o.pos.x, z: o.pos.z, speed: clamp(3.4 * a.s + o.vel.length(), 1, 6), stop: 0.85 + 0.2 * a.s };
+          a.look = null;
+          if ((a.d.pt > 0.5 && arrived(a, 0.2)) || a.d.pt > 9) {
+            a.d.phase = 3;
+            a.d.pt = 0;
+            a.goal = { x: a.pos.x, z: a.pos.z, stop: 1, face: o.pos };
+            say('brought', a);
+          }
+        } else {
+          // Te lo ofrece: se sienta, la cosita sube despacio hasta tus manos y se hace luz.
+          a.want = { sit: true, tilt: a.d.pt > 1 };
+          a.look = tmp.copy(o.pos).setY(o.pos.y + 1.2);
+          const k = clamp(a.d.pt / 2.4, 0, 1);
+          const e = k * k * (3 - 2 * k);
+          a.pet.mouthWorld(tmp2);
+          m.position.lerpVectors(tmp2, tmp.set(o.pos.x + (a.pos.x - o.pos.x) * 0.25, o.pos.y + 1.0, o.pos.z + (a.pos.z - o.pos.z) * 0.25), e);
+          m.position.y += Math.sin(Math.PI * k) * 0.25;
+          m.rotation.y += dt * 2.2;
+          m.scale.setScalar((0.2 + 0.1 * Math.sin(Math.PI * Math.min(1, k * 1.2))) * Math.max(0.8, a.s));
+          if (k >= 1) {
+            fx.emit(m.position, new THREE.Color(1.8, 1.4, 0.8), 30, { spread: 0.35, up: 0.8, speed: 0.8 });
+            stopSeek(a);
+            say('gave', a);
+            go(a, 'present', o);
+            return null;
+          }
+          return false;
+        }
+        if (a.d.phase === 2) { a.pet.mouthWorld(m.position); m.rotation.set(0.2, a.heading, 0.35); }
+        return a.t > a.dur;
+      },
+      next: () => 'follow',
+    },
     called: {
       enter(a) { a.want = {}; a.excite = 1; a.dur = 8; },
       tick(a) {
@@ -1180,7 +1287,15 @@ export function createSpirits(scene, { blocked, tier }) {
     },
   };
 
+  // Si algo corta la búsqueda (lo llamás, sube al trineo, cambia de piso), la cosita no queda flotando.
+  const digColor = new THREE.Color(1.3, 1.1, 0.7);
+  function stopSeek(a) {
+    if (!a.d.item) return;
+    scene.remove(a.d.item.mesh);
+    a.d.item = null;
+  }
   function go(a, state, arg) {
+    if (a.d.item && state !== 'seek') stopSeek(a);
     a.state = state;
     a.t = 0;
     a.goal = null;
@@ -1356,6 +1471,7 @@ export function createSpirits(scene, { blocked, tier }) {
     return a;
   }
   function removeAgent(a) {
+    stopSeek(a);
     if (ball.held === a) dropBall(a, 0);
     scene.remove(a.pet.group);
     const i = pickables.indexOf(a.pet.hit);
@@ -1608,6 +1724,24 @@ export function createSpirits(scene, { blocked, tier }) {
       a.dur = 2.6;
       fx.emit(tmp.copy(a.pos).setY(0.6 * a.s), a.rim, 10, { spread: 0.3, up: 0.6, speed: 0.3 });
     },
+    // Bolas de nieve: a quiénes se les puede pegar (salen corriendo contentos) y quiénes corren a buscarla.
+    snowTargets() { return allAgents().filter((a) => a.fade > 0.8 && !a.d.orb && a.state !== 'ride' && a !== companion && dist2(a.pos, player.pos) < 16).map((a) => ({ pos: a.pos, r: 0.3 * a.s + 0.08, y: 0.35 * a.s, h: 0.95 * a.s, spirit: a })); },
+    snowed(a) {
+      a.pet.anim.trigger('shake');
+      if (free(a) || a.state === 'rest') go(a, 'zoomies');
+    },
+    chaseSnow(at) {
+      const c = companion;
+      if (c && c.role === 'companion' && c.fade > 0.8 && !c.d.orb && c.kind !== 'otro' && (c.state === 'follow' || c.state === 'present' || c.state === 'snowhunt')) go(c, 'snowhunt', at);
+      for (const a of pack) if (a.kind === 'perro' && free(a) && dist2(a.pos, at) < 11 && R() < 0.55) go(a, 'snowhunt', at);
+    },
+    // Que tu mascota salga a buscar algo y te lo traiga. `item`: { id, mesh }. Falso si ahora está en otra cosa.
+    seek(item) {
+      if (!companion || companion.role !== 'companion' || companion.state !== 'follow' || companion.d.orb || companion.fade < 1 || dist2(companion.pos, player.pos) > 6) return false;
+      go(companion, 'seek', item);
+      return true;
+    },
+    setDigColor(r, g, b) { digColor.setRGB(r, g, b); },
     // Subir a tu mascota al trineo (se sienta a tu lado) y bajarla al lado tuyo.
     seat(seat) {
       if (!companion) return false;

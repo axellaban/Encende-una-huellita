@@ -6,6 +6,8 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { glowTexture, lightConeTexture } from './textures.js';
 import { HALL_CENTER, HALL_RADIUS, ROOM_R, uTime } from './world.js';
 import { createSkyMagic } from './skymagic.js';
+import { uFrost } from './flora.js';
+import { dayAt, DAY_U } from './daylight.js';
 import { createValley, WRAP_GLSL } from './valley.js';
 
 export const FLOORS = 99;
@@ -208,11 +210,24 @@ export function createHeaven(scene, world, { renderer, bloom = null, hideUp = []
   let k = 0;
   let target = 0;
   const tmp = new THREE.Color();
+  const tmpV = new THREE.Vector3();
   // El piso del salón: madera abajo, madera blanqueada con brillo perlado arriba.
   const deckMats = world.deck ? (world.deck.userData.mats || [world.deck.material]) : [];
   const deckBases = deckMats.map((m) => m.color.clone());
 
-  function apply() {
+  // La hora del jardín: NIGHT (lo de abajo de todo) se repinta con los colores de esa hora.
+  const night0 = { ...NIGHT };
+  let hour = 0;
+  let hourTo = 0;
+  let shower = false; // noche con lluvia de estrellas
+  function paintHour() {
+    dayAt(hour, night0, NIGHT);
+    // Sin nieve el suelo devuelve menos luz: hace falta más sol.
+    if (!uFrost.value) { NIGHT.hemiK += 0.75 * NIGHT.day; NIGHT.moonK += 0.9 * NIGHT.day; }
+    if (shower && NIGHT.day < 0.02) NIGHT.top = '#03051c';
+  }
+  // Los colores y las luces, según el piso y la hora (al pasar las horas no se toca nada más: la niebla la maneja el vuelo).
+  function paint() {
     const kk = k;
     const u = world.sky.material.uniforms;
     mixPalette(kk, 'top', u.top.value);
@@ -220,22 +235,32 @@ export function createHeaven(scene, world, { renderer, bloom = null, hideUp = []
     mixPalette(kk, 'low', u.low.value);
     mixPalette(kk, 'horizon', u.horizon.value);
     u.uK.value = kk;
-    world.stars.material.uniforms.uFade.value = Math.max(0, 1 - kk * 2.4);
-    world.moon.material.opacity = Math.max(0, 1 - kk * 2);
+    const d = (NIGHT.day || 0) * (1 - smooth(Math.min(1, kk / 0.25)));
+    DAY_U.uDay.value = d;
+    const dark = 1 - smooth(Math.min(1, d / 0.6));
+    world.stars.material.uniforms.uFade.value = Math.max(0, 1 - kk * 2.4) * dark;
+    world.moon.material.opacity = Math.max(0, 1 - kk * 2) * dark;
     world.moon.visible = world.moon.material.opacity > 0.01;
     mixPalette(kk, 'fog', world.fog.color);
-    world.fog.density = 0.0085 * (1 - smooth(kk) * 0.82);
     if (scene.background?.isColor) mixPalette(kk, 'bg', scene.background);
     mixPalette(kk, 'hemiSky', world.hemi.color);
     mixPalette(kk, 'hemiGround', world.hemi.groundColor);
     world.hemi.intensity = NIGHT.hemiK + kk * (1.85 - NIGHT.hemiK);
     mixPalette(kk, 'key', world.moonLight.color);
     world.moonLight.intensity = NIGHT.moonK + kk * (1.5 - NIGHT.moonK);
-    world.moonLight.position.set(-30 + kk * 60, 50 + kk * 30, -40);
-    world.warmFill.intensity = 0.35 * (1 - kk);
-    if (world.flies) world.flies.visible = kk < 0.35;
+    // La luz: la luna de noche, el sol de día (nunca tan rasante que deje todo en sombra), y el sol fijo de los pisos altos.
+    const S = DAY_U.uSun.value;
+    world.moonLight.position.set(-30, 50, -40).lerp(tmpV.set(S.x * 70, Math.max(0.42, S.y) * 70, S.z * 70), Math.min(1, d * 1.6)).lerp(tmpV.set(30, 80, -40), kk);
+    world.warmFill.intensity = 0.35 * (1 - kk) * (1 - 0.6 * d);
+    if (world.flies) world.flies.visible = kk < 0.35 && d < 0.45;
     if (renderer) renderer.toneMappingExposure = 1.12 - kk * 0.12;
-    if (bloom) bloom.strength = 0.5 - kk * 0.18;
+    if (bloom) bloom.strength = 0.5 - Math.max(kk * 0.18, d * 0.2);
+    magic.setDay(d);
+  }
+  function apply() {
+    const kk = k;
+    paint();
+    world.fog.density = 0.0085 * (1 - smooth(kk) * 0.82);
     // El jardín de abajo sólo en el piso 1.
     const above = kk > 0.001;
     world.ground.visible = !above;
@@ -273,10 +298,22 @@ export function createHeaven(scene, world, { renderer, bloom = null, hideUp = []
     rayMat.opacity = smooth(Math.max(0, (kk - 0.25) / 0.75)) * 0.16;
     valley.setK(kk, world.fog.color, world.sky.material.uniforms.horizon.value);
   }
+  paintHour();
   apply();
 
   return {
     get k() { return k; },
+    // 0 de noche, 1 en pleno día (en el jardín; arriba no cuenta).
+    get day() { return DAY_U.uDay.value; },
+    get hour() { return hour; },
+    // La hora del jardín (0..24). Si no es `instant`, las horas pasan rápido hasta llegar, siempre para adelante.
+    setHour(h, instant = false, stars = false) {
+      hourTo = ((h % 24) + 24) % 24;
+      const was = shower;
+      shower = stars;
+      magic.setShower(stars);
+      if (instant || was !== stars) { if (instant) hour = hourTo; paintHour(); paint(); }
+    },
     // Arma el cielo de arriba si todavía no está (el ascensor lo pide mientras elegís el piso) y devuelve el
     // grupo, para compilar sus shaders antes de que se vea.
     prepare() { return buildUp().group; },
@@ -296,6 +333,13 @@ export function createHeaven(scene, world, { renderer, bloom = null, hideUp = []
         k += (target - k) * Math.min(1, dt * 2.2);
         if (Math.abs(target - k) < 0.0005) k = target;
         apply();
+      }
+      if (hour !== hourTo) {
+        const left = (hourTo - hour + 24) % 24;
+        const go = dt * 4.5 * Math.min(1, 0.15 + left / 2);
+        hour = left > 23 || left <= go ? hourTo : (hour + go) % 24;
+        paintHour();
+        paint();
       }
       magic.update(dt, t);
       if (!up) return;

@@ -77,6 +77,7 @@
     <div class="joy-ghost" id="joy-ghost" aria-hidden="true" hidden><i></i><span>Arrastrá acá<br />para caminar</span></div>
     <!-- un solo botón de acción según lo que tengas cerca, y los gestos -->
     <button class="act-btn" id="act-btn" aria-label="Gestos y frases"><span class="ic" id="act-ic">🤍</span><span class="lbl" id="act-lbl">Gestos</span></button>
+    <button class="emote-btn snow-btn" id="snow-btn" aria-label="Tirar una bola de nieve" title="Bola de nieve (tecla B)" hidden>❄️</button>
     <button class="emote-btn" id="emote-btn" aria-label="Gestos y frases" hidden>🤍</button>
     <div class="emote-tray" id="emote-tray" hidden>
       <div class="emotes" id="emotes"></div>
@@ -473,6 +474,7 @@
         <button data-then="me">👤 Mi nombre y personaje</button>
         <button data-list="waiting">🌙 Esperando una vela</button>
         <button data-list="birthday">🎂 Cumpleaños</button>
+        <button data-then="finds" id="finds-item" hidden>🧺 <span id="finds-label">Lo que me trajo</span></button>
         <button data-then="places" id="places-item" hidden>🗺️ Mapa de mis viajes</button>
         <button data-then="help">💡 Cómo funciona</button>
         <button data-then="home">🚪 Volver a la entrada</button>
@@ -486,6 +488,13 @@
       <p class="lead" id="places-sub"></p>
       <canvas id="places-map" role="img" aria-label="Mapa con el jardín en el centro y los lugares descubiertos alrededor"></canvas>
       <ul id="places-list"></ul>
+    </dialog>
+    <!-- ---------- las cositas que te trajo tu mascota ---------- -->
+    <dialog class="modal small-modal finds" id="finds">
+      <button class="x" data-close aria-label="Cerrar">✕</button>
+      <h2><em id="finds-title">Lo que me trajo</em></h2>
+      <p class="lead" id="finds-sub"></p>
+      <ul id="finds-list"></ul>
     </dialog>
     <!-- ---------- más opciones ---------- -->
     <dialog class="modal small-modal" id="menu">
@@ -510,10 +519,12 @@
           <small class="quality-status" id="quality-status">Auto empieza en Alta y se ajusta sólo si hace falta.</small>
         </div>
         <div class="quality">
-          <span>🌙 Cielo del jardín</span>
+          <span>🌗 Cielo del jardín</span>
           <div class="seg" id="opt-sky">
-            <button data-sky="night">Noche</button>
+            <button data-sky="auto">Según la hora</button>
+            <button data-sky="day">Día</button>
             <button data-sky="sunset">Atardecer</button>
+            <button data-sky="night">Noche</button>
             <button data-sky="meteors">Estrellas</button>
           </div>
         </div>

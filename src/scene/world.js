@@ -8,6 +8,7 @@ import { paperLantern, flickerLantern } from './lanterns.js';
 import { createTreePool, ahuehuete, crownGeometry, leafMaterial, tuftGeometry, tuftMaterial, uFrost } from './flora.js';
 import { creek, openStreamX, openStreamZ, openPondAt, riverEdge, EDGE } from './streams.js';
 import { createOpenWater } from './openwater.js';
+import { DAY_U, DAY_GLSL } from './daylight.js';
 
 // Plano del jardín (en metros). Todo lo demás se ubica a partir de estos números.
 export const HALL_CENTER = new THREE.Vector3(0, 0, -16);
@@ -183,12 +184,13 @@ function withWind(material, key, glsl) {
 // tiembla y gotas que dibujan anillos (como las del río, pero quieta).
 function pondUltraMaterial() {
   return new THREE.ShaderMaterial({
-    uniforms: { uTime },
+    uniforms: { uTime, ...DAY_U },
     transparent: true,
     depthWrite: false,
     vertexShader: `varying vec3 vW; varying vec2 vL;
       void main(){ vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz; vL = position.xz; gl_Position = projectionMatrix * viewMatrix * w; }`,
     fragmentShader: `uniform float uTime; varying vec3 vW; varying vec2 vL;
+      ${DAY_GLSL}
       float h(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
       float n2(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
         return mix(mix(h(i), h(i + vec2(1, 0)), f.x), mix(h(i + vec2(0, 1)), h(i + vec2(1, 1)), f.x), f.y); }
@@ -225,6 +227,7 @@ function pondUltraMaterial() {
         sky += vec3(0.75, 0.82, 1.2) * st * (0.55 + 0.45 * sin(uTime * (1.5 + sh * 3.0) + sh * 50.0)) * smoothstep(0.02, 0.2, R.y) * 1.5;
         float km = max(dot(R, normalize(vec3(-150.0, 150.0, -300.0) - vW)), 0.0);
         sky += vec3(0.85, 0.88, 1.0) * (pow(km, 600.0) * 4.0 + pow(km, 50.0) * 0.12);
+        sky = daySky(sky, y);
         vec3 body = mix(vec3(0.01, 0.04, 0.05), vec3(0.004, 0.014, 0.03), smoothstep(0.1, 0.9, rad));
         body += vec3(0.04, 0.12, 0.14) * pow(1.0 - abs(n2(vW.xz * 2.2 + uTime * 0.3) - n2(vW.xz * 2.9 - uTime * 0.25)), 9.0) * (1.0 - rad * 0.6);
         vec3 c = mix(body, sky, clamp(fres, 0.0, 1.0));
@@ -459,9 +462,11 @@ export function buildWorld(scene, tier, kit = null) {
         uK: { value: 0 },
         uWinter: { value: 0 }, // Navidad: cielo más frío y aurora boreal (scene/navidad.js)
         uTime,
+        uDay: DAY_U.uDay, // la hora del jardín (scene/daylight.js)
+        uSun: DAY_U.uSun,
       },
       vertexShader: 'varying vec3 vP; void main(){ vP = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }',
-      fragmentShader: `uniform vec3 top; uniform vec3 mid; uniform vec3 low; uniform vec3 horizon; uniform float uK; uniform float uWinter; uniform float uTime; varying vec3 vP;
+      fragmentShader: `uniform vec3 top; uniform vec3 mid; uniform vec3 low; uniform vec3 horizon; uniform float uK; uniform float uWinter; uniform float uTime; uniform float uDay; uniform vec3 uSun; varying vec3 vP;
         float h3(vec3 p){ return fract(sin(dot(p, vec3(127.1, 311.7, 74.7))) * 43758.5453); }
         float n3(vec3 p){ vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
           return mix(mix(mix(h3(i), h3(i + vec3(1,0,0)), f.x), mix(h3(i + vec3(0,1,0)), h3(i + vec3(1,1,0)), f.x), f.y),
@@ -474,15 +479,24 @@ export function buildWorld(scene, tier, kit = null) {
           c = mix(horizon, c, smoothstep(-0.04, 0.07, h));
           // Resplandor del atardecer hacia el oeste.
           float sunset = pow(max(0.0, dot(normalize(vec3(-0.2, 0.0, -1.0)), normalize(vec3(vP.x, 0.0, vP.z) + vec3(1e-4, 0.0, 0.0)))), 6.0);
-          c += vec3(0.45, 0.18, 0.06) * sunset * (1.0 - smoothstep(0.0, 0.35, h)) * (1.0 - uK);
+          c += vec3(0.45, 0.18, 0.06) * sunset * (1.0 - smoothstep(0.0, 0.35, h)) * (1.0 - uK) * (1.0 - uDay);
           float band = smoothstep(0.25, 0.45, h) * (1.0 - smoothstep(0.45, 0.75, h));
           float wave = sin(atan(vP.z, vP.x + 1e-5) * 5.0 + h * 9.0) * 0.5 + 0.5;
-          c += mix(vec3(0.25, 0.04, 0.18), vec3(0.04, 0.16, 0.18), wave) * band * 0.55 * (1.0 - uK);
+          c += mix(vec3(0.25, 0.04, 0.18), vec3(0.04, 0.16, 0.18), wave) * band * 0.55 * (1.0 - uK) * (1.0 - uDay);
           // Arriba de todo: luz de cielo, más clara cerca del sol.
-          float sun = pow(max(0.0, dot(normalize(vP), normalize(vec3(0.35, 0.55, -0.75)))), 12.0);
-          c += vec3(1.0, 0.95, 0.85) * sun * 0.55 * uK;
-          float night = 1.0 - smoothstep(0.0, 0.4, uK);
-          float day = smoothstep(0.4, 0.9, uK);
+          vec3 sunD = normalize(mix(uSun, vec3(0.35, 0.55, -0.75), smoothstep(0.0, 0.2, uK)));
+          float sdot = max(0.0, dot(normalize(vP), sunD));
+          c += vec3(1.0, 0.95, 0.85) * pow(sdot, 12.0) * 0.55 * uK;
+          // El sol del jardín: disco, corona y el aire que se dora alrededor (más cuanto más bajo está).
+          float gd = uDay * (1.0 - smoothstep(0.0, 0.1, uK));
+          if (gd > 0.0) {
+            float lowSun = 1.0 - smoothstep(0.05, 0.6, sunD.y);
+            vec3 sc = mix(vec3(1.0, 0.93, 0.78), vec3(1.0, 0.6, 0.32), lowSun);
+            c += sc * (pow(sdot, 14.0) * 0.16 + pow(sdot, 220.0) * 0.26 + smoothstep(0.99945, 0.99975, sdot) * 0.9) * gd;
+            c += vec3(0.32, 0.12, 0.03) * lowSun * pow(max(0.0, 1.0 - abs(h) * 2.2), 3.0) * (0.35 + 0.65 * pow(sdot, 3.0)) * gd;
+          }
+          float night = (1.0 - smoothstep(0.0, 0.4, uK)) * (1.0 - smoothstep(0.08, 0.6, uDay));
+          float day = max(smoothstep(0.4, 0.9, uK), uDay);
           vec3 d = normalize(vP);
           float alt = smoothstep(0.02, 0.25, h);
           if (night > 0.0) {
@@ -537,7 +551,7 @@ export function buildWorld(scene, tier, kit = null) {
             float ci = smoothstep(0.5, 0.85, fbm3(cq)) * smoothstep(0.08, 0.35, h) * (1.0 - smoothstep(0.7, 0.95, h));
             c = mix(c, vec3(1.0, 1.0, 1.02), ci * 0.45 * day);
             // Halo de 22° alrededor del sol, con un leve arcoíris.
-            float ang = acos(clamp(dot(d, normalize(vec3(0.35, 0.55, -0.75))), -1.0, 1.0));
+            float ang = acos(clamp(dot(d, sunD), -1.0, 1.0));
             float ra = (ang - 0.38) * 26.0;
             float ring = exp(-ra * ra);
             vec3 rc = mix(vec3(1.0, 0.55, 0.45), vec3(0.6, 0.75, 1.0), smoothstep(0.36, 0.41, ang));
@@ -549,7 +563,7 @@ export function buildWorld(scene, tier, kit = null) {
           // Dos "parhelios" (soles falsos) a los costados, el círculo parhélico que los une, un pilar de luz que sube
           // del sol, el arco circuncenital (un arcoíris boca abajo cerca del cenit) y el halo grande de 46°.
           if (uWinter > 0.0 && day > 0.0) {
-            vec3 sd = normalize(vec3(0.35, 0.55, -0.75));
+            vec3 sd = sunD;
             float sAlt = asin(sd.y);
             float dAlt = asin(clamp(d.y, -1.0, 1.0));
             float sAz = atan(sd.z, sd.x);
@@ -1734,29 +1748,6 @@ export function buildWorld(scene, tier, kit = null) {
     updateOpen(SPAWN.x, SPAWN.z);
   }
 
-  function setSkyMood(mode = 'night') {
-    const U = sky.material.uniforms;
-    if (mode === 'sunset') {
-      U.top.value.set('#1b1038');
-      U.mid.value.set('#5e2366');
-      U.low.value.set('#d4486a');
-      U.horizon.value.set('#ffb347');
-      warmFill.intensity = 1.65;
-    } else if (mode === 'meteors') {
-      U.top.value.set('#050418');
-      U.mid.value.set('#1f1246');
-      U.low.value.set('#7a2868');
-      U.horizon.value.set('#e87838');
-      warmFill.intensity = 1.25;
-    } else {
-      U.top.value.set('#0c0824');
-      U.mid.value.set('#34195e');
-      U.low.value.set('#a3337a');
-      U.horizon.value.set('#ff8a3d');
-      warmFill.intensity = 1.2;
-    }
-  }
-
   // Reducir el costo de dibujar sin reconstruir el jardín ni reiniciar la visita.
   function setQuality(quality) {
     for (const { mesh, key, count } of qualityMeshes) mesh.count = Math.min(count, Math.round(count * (mesh.userData.snowKeep ?? 1) * quality[key] / tier[key]));
@@ -1769,5 +1760,5 @@ export function buildWorld(scene, tier, kit = null) {
     sky.userData.flies.geometry.setDrawRange(0, Math.min(tier.fireflies, quality.fireflies));
   }
 
-  return { colliders, animated, walkable, ground: groundRoot, deck, sky, stars: sky.userData.stars, moon, hemi, moonLight, warmFill, fog, flies: sky.userData.flies, updateOpen, setSkyMood, setQuality };
+  return { colliders, animated, walkable, ground: groundRoot, deck, sky, stars: sky.userData.stars, moon, hemi, moonLight, warmFill, fog, flies: sky.userData.flies, updateOpen, setQuality };
 }

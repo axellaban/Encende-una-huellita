@@ -6,6 +6,7 @@
 // de hojas y no hay tarjetas de canto. Adentro va un corazón oscuro para que no se vea el cielo a través.
 // Pesan menos triángulos que las facetadas de antes (~260 por árbol).
 import * as THREE from 'three';
+import { DAY_U } from './daylight.js';
 import { mergeGeometries, mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { releaseAfterUpload } from './release.js';
 import { uTime, rand, WIND_GLSL } from './world.js';
@@ -175,6 +176,7 @@ export function leafMaterial() {
     sh.uniforms.uTime = uTime;
     sh.uniforms.uFrost = uFrost;
     sh.uniforms.uMoonDir = { value: MOON_DIR };
+    sh.uniforms.uDay = DAY_U.uDay;
     sh.vertexShader = `uniform float uTime; attribute vec4 aCard; varying float vCard; varying vec3 vLeafV;\n${WIND_GLSL}${sh.vertexShader}`
       .replace('#include <defaultnormal_vertex>', `#include <defaultnormal_vertex>
         // Cada tarjeta es una almohadita: la normal se abre hacia sus puntas (en pantalla).
@@ -204,7 +206,7 @@ export function leafMaterial() {
         mvPosition.z += aCard.w * 0.12;
         vLeafV = mvPosition.xyz;
         gl_Position = projectionMatrix * mvPosition;`);
-    sh.fragmentShader = `uniform float uFrost; uniform vec3 uMoonDir; varying float vCard; varying vec3 vLeafV; float leafL;\n${sh.fragmentShader}`
+    sh.fragmentShader = `uniform float uFrost; uniform float uDay; uniform vec3 uMoonDir; varying float vCard; varying vec3 vLeafV; float leafL;\n${sh.fragmentShader}`
       .replace('#include <map_fragment>', `vec4 lfT = vec4(0.5, 0.5, 0.5, 1.0);
         if (vCard > 0.5) {
           lfT = texture2D(map, vMapUv);
@@ -213,7 +215,8 @@ export function leafMaterial() {
           lfT.a *= 1.0 + max(0.0, log2(max(lfd.x, lfd.y))) * 0.3;
         }
         leafL = lfT.r;
-        diffuseColor *= lfT;`)
+        diffuseColor *= lfT;
+        diffuseColor.rgb *= 1.0 + uDay * mix(1.3, 0.7, uFrost); // de día las hojas se ven verdes`)
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
         {
           vec3 Nl = normalize(normal);
@@ -223,12 +226,12 @@ export function leafMaterial() {
           // La luna atraviesa las hojas del borde cuando queda detrás de la copa; abajo sube el calor de los faroles.
           float thru = pow(clamp(dot(-Vl, Ml), 0.0, 1.0), 3.0) * clamp(1.0 - dot(Nl, Vl), 0.0, 1.0);
           float edge = 1.0 - clamp(dot(Nl, Vl), 0.0, 1.0);
-          totalEmissiveRadiance += diffuseColor.rgb * (0.17 + 0.9 * thru + 0.2 * clamp(-upL, 0.0, 1.0) + 0.12 * leafL * leafL)
+          totalEmissiveRadiance += diffuseColor.rgb * (0.17 + 0.12 * uDay + 0.9 * thru + 0.2 * clamp(-upL, 0.0, 1.0) + 0.12 * leafL * leafL)
             + vec3(0.09, 0.15, 0.34) * edge * edge * clamp(upL * 0.7 + 0.3, 0.0, 1.0) * leafL * 0.55
             + vec3(0.2, 0.09, 0.03) * clamp(-upL, 0.0, 1.0) * 0.1;
         }`);
   };
-  leafMat.customProgramCacheKey = () => 'hojas-1';
+  leafMat.customProgramCacheKey = () => 'hojas-2';
   peek(leafMat);
   return leafMat;
 }
@@ -555,7 +558,7 @@ export function tuftMaterial(ground = '#ffffff') {
   tuftMat.userData.noSnow = true; // el invierno lo resuelve su propio color (nace de la nieve)
   const uBase = { value: new THREE.Color(ground) };
   tuftMat.onBeforeCompile = (sh) => {
-    Object.assign(sh.uniforms, { uTime, uFrost, uBase, uFeet });
+    Object.assign(sh.uniforms, { uTime, uFrost, uBase, uFeet, uDay: DAY_U.uDay });
     sh.vertexShader = `uniform float uTime; uniform float uFrost; uniform vec3 uFeet[4]; varying float vTh; varying float vTr;\n${WIND_GLSL}${sh.vertexShader}`
       .replace('#include <begin_vertex>', `#include <begin_vertex>
         vec3 ip = vec3(0.0);
@@ -582,7 +585,7 @@ export function tuftMaterial(ground = '#ffffff') {
         // Cerca de la cámara se achican (no tapan la vista); de lejos se funden con el suelo.
         float camD = distance((modelMatrix * vec4(ip, 1.0)).xz, cameraPosition.xz);
         transformed *= mix(0.25, 1.0, smoothstep(1.1, 4.0, camD)) * (1.0 - smoothstep(46.0, 62.0, camD));`);
-    sh.fragmentShader = `uniform float uFrost; uniform vec3 uBase; varying float vTh; varying float vTr;\n${sh.fragmentShader}`
+    sh.fragmentShader = `uniform float uFrost; uniform float uDay; uniform vec3 uBase; varying float vTh; varying float vTr;\n${sh.fragmentShader}`
       .replace('#include <map_fragment>', `vec4 tfT = texture2D(map, vMapUv);
         vec2 tfd = max(abs(dFdx(vMapUv)) * 512.0, abs(dFdy(vMapUv)) * 128.0);
         tfT.a *= 1.0 + max(0.0, log2(max(tfd.x, tfd.y))) * 0.35;
@@ -595,6 +598,7 @@ export function tuftMaterial(ground = '#ffffff') {
           vec3 dry = mix(vec3(0.5, 0.36, 0.19), vec3(0.42, 0.4, 0.36), vTr) * mix(0.6, 1.15, tfT.r);
           vec3 cold = mix(dry, vec3(0.86, 0.91, 1.0), smoothstep(0.45, 0.95, t + (tfT.r - 0.6) * 0.5) * 0.75);
           tip = mix(tip, cold, uFrost);
+          tip *= 1.0 + 0.45 * uDay * (1.0 - uFrost);
           vec3 low = mix(uBase, vec3(0.86, 0.89, 0.98), uFrost);
           diffuseColor.rgb = mix(low * mix(0.9, 0.92, uFrost), tip, smoothstep(mix(0.02, 0.24, uFrost), mix(0.5, 0.6, uFrost), t));
         }`)
@@ -605,6 +609,6 @@ export function tuftMaterial(ground = '#ffffff') {
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
         totalEmissiveRadiance += diffuseColor.rgb * vTh * vTh * 0.14;`);
   };
-  tuftMat.customProgramCacheKey = () => 'mata-2';
+  tuftMat.customProgramCacheKey = () => 'mata-3';
   return tuftMat;
 }

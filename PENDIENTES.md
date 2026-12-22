@@ -13,8 +13,12 @@ Prioridad: **P0** = verificar/arreglar antes de mostrarlo a más gente, **P1** =
 - [x] Ventiscas, pasto que se abre al caminar, pantalla de entrada nueva.
 - [x] Alas de mariposa monarca en el piso 99 (con tu mascota volando al lado), valle nuevo con agujas de piedra, arboledas en flor, bruma
       en capas y cintas de viento. En el ascensor, un cartel cuenta qué hay arriba de todo.
-- [ ] Ideas: tirarse bolas de nieve, que dé frío en la ventisca y se pase junto al fuego, día y noche según la hora, que tu mascota
-      encuentre y te traiga cosas del mundo infinito.
+- [x] Las cuatro ideas del dueño: tu mascota te trae cositas (14, en «Lo que me trajo»), bolas de nieve (botón ❄️ o tecla B), frío que
+      escarcha la pantalla y se va con el fuego, el chocolate o tu mascota pegada, y día y noche según la hora real del dispositivo.
+- [ ] **Próxima tanda, pedida por el dueño: llevar la imagen a una estética esculpida y tibia** (referencia de nivel: juegos de aldea
+      hechos en Unreal; arte propio, sin copiar personajes ni diseños). En orden: (1) pasto, agua y árboles; (2) tu personaje y Luca;
+      (3) el salón; (4) luz horneada en todo el jardín; (5) animaciones más ricas. En la compu hay margen; en el celular, hasta
+      donde alcance la memoria del iPhone (medir con `?perf`).
 
 ## 🐾 22/12/2026: el personaje, los perros y los gatos
 

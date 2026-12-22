@@ -17,11 +17,11 @@ import './styles.css';
 inject();
 import { connect, myTokens } from './api.js';
 import { downloadDemoBackup } from './migrate.js';
-import { regionsNear, TYPES as PLACE_TYPES } from './scene/regions.js';
+import { regionsNear, regionAt, TYPES as PLACE_TYPES } from './scene/regions.js';
 import { crossedTogether, crossedLabel } from './bridge.js';
 import { buildWorld, SPAWN, HALL_CENTER, ROOM_R, uTime, creekZ, CREEK_HALF, onPath, insideHall, inCorridor, onBridge, inWet, groundY, setIceLake, onIce } from './scene/world.js';
 import { buildHall, SLOTS_PER_FLOOR, EASEL_POS } from './scene/hall.js';
-import { createControls } from './scene/controls.js';
+import { createControls, createBlocker } from './scene/controls.js';
 import { createLanterns, setXmasLanterns } from './scene/lanterns.js';
 import { createCozy, JAR_POS } from './scene/cozy.js';
 import { createAvatars } from './scene/avatars.js';
@@ -29,6 +29,7 @@ import { createElevator } from './scene/elevator.js';
 import { createSpirits, MEADOW } from './scene/spirits.js';
 import { loadPetKit, setPetFur, setUltraPets, setXmasPets } from './scene/petRig.js';
 import { createHeaven, FLOORS, NIGHT } from './scene/heaven.js';
+import { MOODS } from './scene/daylight.js';
 import { updatePeek } from './scene/peek.js';
 import { setFrost, uFeet } from './scene/flora.js';
 import { navidadOn, setNavidadChoice, loadNavidadKit, applyWinter, snowCover, createNavidad, SNOW_GOAL } from './scene/navidad.js';
@@ -113,8 +114,11 @@ import { GUIDE_STEPS, ART, renderGuide } from './guide.js';
   void PICADO_COLORS;
 }
 import { portraitCanvas } from './scene/textures.js';
-import { setMusic, setSounds, isMusicOn, isSoundsOn, sparkle, tick, pauseAll, ding, setRiver, setMood, step, boop, clink, liftDoors, liftHum, petVoice, jingle, setWinter, setFire, setFlightWind, skate, penguinChirp, pageTurn, bells, starChime, crash, heart, wingFlap } from './audio.js';
+import { setDaylight, setMusic, setSounds, isMusicOn, isSoundsOn, sparkle, tick, pauseAll, ding, setRiver, setMood, step, boop, clink, liftDoors, liftHum, petVoice, jingle, setWinter, setFire, setFlightWind, snowSound, skate, penguinChirp, pageTurn, bells, starChime, crash, heart, wingFlap } from './audio.js';
 import { createIndoors } from './indoors.js';
+import { createCold } from './cold.js';
+import { FINDS, pickFind, findMesh } from './scene/finds.js';
+import { createSnowballs } from './scene/snowballs.js';
 import { TIERS, isMobile, pickTier, savedQuality, saveQuality, stepDownForSession, bootOk, bootAlive, createQualityMonitor, createAdaptiveResolution, reducedMotion } from './quality.js';
 import { FEATURED } from '../server/seed.js';
 
@@ -624,8 +628,6 @@ async function buildScene() {
   setupRenderer();
   world = buildWorld(scene, tier, ultra?.kit ?? null);
   if (NAVIDAD) applyWinter(scene, world, NIGHT, tier);
-  const savedSky = store.get('huellita.sky') || 'night';
-  world.setSkyMood?.(savedSky);
   mark('mundo');
   await fonts;
   mark('tipografias');
@@ -664,6 +666,7 @@ async function buildScene() {
   spirits = createSpirits(scene, { blocked: controls.blocked, tier });
   await breathe();
   heaven = createHeaven(scene, world, { renderer, bloom: bloomPass, tier });
+  syncHour(true);
   if (NAVIDAD) heaven.setWinter(true);
   if (ultra) {
     // Relieve y brillo en las superficies horneadas, y el cielo como ambiente (antes de precompilar los shaders).
@@ -677,7 +680,9 @@ async function buildScene() {
     if (xmas.cabinKit) heaven?.setCabins(xmas.cabinKit);
     offerFx.setSnowKick(true);
     setWinter(true);
+    setupWinterPlay();
     // Los otros visitantes también dejan pisadas en la nieve (en el jardín).
+    avatars.onSnow = (from, heading) => { if (snowballs && !indoors?.on) { snowballs.throw(from, heading, snowAims(), false); snowSound(false, 0.5); } };
     avatars.onStep = (x, z, h, side) => { if (!world.colliders.up) xmas.footprint(x, z, h, side); };
   }
   // Bruma en capas sobre el río y a lo lejos (se esconde con el jardín en los pisos del cielo).
@@ -778,7 +783,7 @@ async function buildScene() {
     },
   });
   $('#home-exit').onclick = () => indoors.leave();
-  if (new URLSearchParams(location.search).has('debug')) window.__huellita = { controls, camera, scene, renderer, get aoPass() { return aoPass; }, THREE, get xmas() { return xmas; }, boardSleigh: () => boardSleigh(), get wings() { return wings; }, boardWings, regions: (x, z, R) => regionsNear(x, z, R), eve: () => { eveTest = true; eveAt = -1e9; }, lanterns, get sleighing() { return sleighing; }, spirits, elevator, get indoors() { return indoors; }, get me() { return me; }, get world() { return world; }, hall, qualityMonitor, adaptive, get quality() { return activeTierName; }, startWalk: (id) => startWalk(memorials.find((m) => m.id === id)),
+  if (new URLSearchParams(location.search).has('debug')) window.__huellita = { controls, get heaven() { return heaven; }, camera, scene, renderer, get aoPass() { return aoPass; }, THREE, get xmas() { return xmas; }, boardSleigh: () => boardSleigh(), get wings() { return wings; }, boardWings, regions: (x, z, R) => regionsNear(x, z, R), eve: () => { eveTest = true; eveAt = -1e9; }, lanterns, get sleighing() { return sleighing; }, spirits, elevator, get indoors() { return indoors; }, get me() { return me; }, get cold() { return cold; }, get snowballs() { return snowballs; }, throwSnow: () => throwSnow(), findNow: () => { findT = 0; }, get world() { return world; }, hall, qualityMonitor, adaptive, get quality() { return activeTierName; }, startWalk: (id) => startWalk(memorials.find((m) => m.id === id)),
     goFloor: (f) => goFloor(f, true, true),
     ogCard: async (id) => { const m = memorials.find((x) => x.id === id); return (await drawOgCard(m, photoSrc(m))).toDataURL('image/jpeg', 0.88); } };
 
@@ -889,6 +894,8 @@ async function buildScene() {
     if ((calmT > 0) !== hudAway) { hudAway = calmT > 0; document.body.classList.toggle('moving', hudAway); }
     heaven.follow(camera.position);
     heaven.update(dt, t);
+    hourT -= dt;
+    if (hourT < 0) { hourT = 20; syncHour(); }
     indoors?.update(dt, t);
     mist?.update(world.fog);
     if (sunShadows) {
@@ -904,6 +911,7 @@ async function buildScene() {
     hall.animate(t);
     lanterns.update(dt, t);
     offerFx.update(dt);
+    playTick(dt, P);
     // Pasos que suenan según el piso: piedra en el camino y el salón, madera en el puente, pasto o nube.
     if (P.moving && P.speed > 0.4 && introDone) {
       stepT -= dt * P.speed / 0.62;
@@ -928,6 +936,7 @@ async function buildScene() {
     moodT -= dt;
     if (moodT < 0) {
       moodT = 1;
+      setDaylight(indoors?.on || world.colliders.up ? 0.3 : heaven.day);
       setMood(heaven.k > 0.4 ? 'sky' : indoors?.on || insideHall(P.pos.x, P.pos.z) ? 'hall' : 'garden');
     }
     // Al caminar se levantan pétalos de cempasúchil de los pies (en el jardín y el salón).
@@ -2470,6 +2479,7 @@ function openHub() {
   syncMusicBtn();
   updateTodayBadge();
   $('#places-item').hidden = !NAVIDAD;
+  $('#finds-item').hidden = !Object.keys(finds).length;
   $('#hub').showModal();
   haptic(6);
 }
@@ -2494,17 +2504,32 @@ function openMenu() {
   syncQualityStatus();
   $('#q-ultra').hidden = isMobile(); // Ultra es sólo para escritorio
   $$('#opt-quality button').forEach((b) => b.classList.toggle('on', b.dataset.q === q));
-  const skyMood = store.get('huellita.sky') || 'night';
+  const skyMood = skyChoice();
   $$('#opt-sky button').forEach((b) => b.classList.toggle('on', b.dataset.sky === skyMood));
   $('#menu').showModal();
+}
+// ---------- la hora del jardín ----------
+// 'auto' sigue el reloj de quien lo visita; lo demás se elige en Opciones. `?hora=18.5` la fuerza para probar.
+const HOUR_TEST = parseFloat(new URLSearchParams(location.search).get('hora'));
+let hourT = 20;
+let nightUntil = 0; // la Nochebuena se enciende de noche, sea la hora que sea
+const skyChoice = () => (store.get('huellita.sky') in MOODS ? store.get('huellita.sky') : 'auto');
+function syncHour(instant = false) {
+  if (!heaven) return;
+  const mood = skyChoice();
+  const now = new Date();
+  let h = mood === 'auto' ? now.getHours() + now.getMinutes() / 60 : MOODS[mood];
+  if (HOUR_TEST >= 0) h = HOUR_TEST;
+  if (performance.now() < nightUntil) h = 22;
+  heaven.setHour(h, instant, mood === 'meteors');
 }
 $$('#opt-sky button').forEach((b) => {
   b.onclick = () => {
     const mood = b.dataset.sky || 'night';
     store.set('huellita.sky', mood);
-    world?.setSkyMood?.(mood);
+    syncHour();
     $$('#opt-sky button').forEach((x) => x.classList.toggle('on', x.dataset.sky === mood));
-    toast(mood === 'sunset' ? '🌅 Cielo de atardecer dorado' : mood === 'meteors' ? '🌠 Noche de estrellas brillantes' : '🌙 Noche estrellada del jardín');
+    toast({ auto: '🕰️ El jardín sigue la hora de tu reloj', day: '☀️ Pleno día en el jardín', sunset: '🌅 Cielo de atardecer dorado', meteors: '🌠 Noche de estrellas fugaces' }[mood] || '🌙 Noche estrellada del jardín');
   };
 });
 $('#opt-music').onchange = (e) => { setMusic(e.target.checked); syncMusicBtn(); store.set('huellita.music', e.target.checked ? '1' : '0'); };
@@ -2539,6 +2564,7 @@ const THEN = {
   featured: visitFeatured,
   help: () => $('#help').showModal(),
   places: openPlaces,
+  finds: openFinds,
   home: () => goHome(),
   floors: () => callElevator(),
   install: () => installPrompt?.prompt(),
@@ -3222,7 +3248,7 @@ $$('[data-jar]').forEach((b) => { b.onclick = () => { b.closest('dialog')?.close
 {
   const tray = $('#emote-tray');
   const em = $('#emotes');
-  for (const e of EMOTES) {
+  for (const e of EMOTES.filter((x) => x !== '❄️')) {
     const b = document.createElement('button');
     b.textContent = e;
     b.onclick = () => gesture({ emote: e });
@@ -3447,6 +3473,7 @@ function computeAction() {
 function updateAction() {
   const a = computeAction();
   actionNow = a;
+  $('#snow-btn').hidden = !snowOk();
   const key = a ? a.key + a.lbl : '';
   if (key === actionKey) return;
   actionKey = key;
@@ -5029,6 +5056,10 @@ const eveReady = () => !!xmas && !!lanterns && isEve() && performance.now() - ev
 function lightEve() {
   if (!eveReady()) return;
   eveAt = performance.now();
+  // De día cae la noche un ratito, para que se vean las luces.
+  nightUntil = performance.now() + 75000;
+  setTimeout(syncHour, 75500);
+  syncHour();
   const c = xmas.ornaments.center;
   // Luca, las tuyas y después las demás: hasta 24 para que se lean y no pesen.
   const rank = (m) => (m.featured ? 0 : isMine(m) ? 1 : 2);
@@ -5054,6 +5085,143 @@ function throwBall() {
   haptic(8);
   const P = controls.player;
   setTimeout(() => spirits.throwBall(me.handWorld(), P.heading), 230);
+}
+// ---------- las cositas que te trae tu mascota (scene/finds.js) ----------
+const FINDS_KEY = 'huellita.cositas';
+let finds = (() => { try { return JSON.parse(store.get(FINDS_KEY) || '{}') || {}; } catch { return {}; } })();
+let findT = 38; // paseando, a los ~40 s la primera; después cada uno a dos minutos y medio
+let findNow = null;
+function findTick(dt, P) {
+  if (!walking || !introDone || sleighing || indoors?.on || me?.sitting || !sheetEl.hidden || document.querySelector('dialog[open]')) return;
+  findT -= dt;
+  if (findT > 0) return;
+  findT = 3; // si ahora no puede (está jugando, lejos…), prueba en un ratito
+  const x = P.pos.x;
+  const z = P.pos.z;
+  if (insideHall(x, z)) return;
+  const up = world.colliders.up;
+  const region = up ? 'cielo' : regionAt(x, z).type;
+  const f = pickFind({
+    winter: NAVIDAD, region, night: heaven.day < 0.35, garden: !up && Math.hypot(x, z) < 40,
+    water: !up && Math.abs(z - creekZ(x)) < 11, village: !up && !!xmas?.village?.nearestDoor(P.pos, 16),
+  }, finds);
+  spirits.setDigColor(...(NAVIDAD || up ? [1.25, 1.35, 1.6] : [0.75, 0.6, 0.35]));
+  if (spirits.seek({ id: f.id, mesh: findMesh(f.id) })) { findNow = f; findT = 75 + Math.random() * 75; }
+}
+function gotFind(a) {
+  const f = findNow;
+  if (!f) return;
+  const fresh = !finds[f.id];
+  finds[f.id] = { n: (finds[f.id]?.n || 0) + 1, at: Date.now(), by: a.name };
+  store.set(FINDS_KEY, JSON.stringify(finds));
+  if (fresh) starChime(Object.keys(finds).length); else sparkle();
+  petVoice(a.kind);
+  me?.smile(5);
+  cold?.hug(0.12);
+  haptic([10, 40, 16]);
+  toast(`${f.ic} ${a.name} te trajo ${f.n.charAt(0).toLowerCase()}${f.n.slice(1)}. ${fresh ? f.line : '¡Otra más!'}`, { label: 'Ver', fn: openFinds });
+}
+function openFinds() {
+  const names = [...new Set(Object.values(finds).map((x) => x.by).filter(Boolean))];
+  const n = Object.keys(finds).length;
+  $('#finds-title').textContent = names.length === 1 ? `Lo que me trajo ${names[0]}` : 'Lo que me trajeron';
+  $('#finds-sub').textContent = n === FINDS.length ? 'Están todas. Igual va a seguir trayéndote cositas: es su manera de decirte que está con vos.' : 'Cuando salen a pasear, de golpe olfatea algo, sale corriendo y te lo trae.';
+  const ul = $('#finds-list');
+  ul.replaceChildren();
+  for (const f of FINDS) {
+    const got = finds[f.id];
+    const li = document.createElement('li');
+    const i = document.createElement('i');
+    const b = document.createElement('b');
+    const s = document.createElement('small');
+    li.className = got ? '' : 'no';
+    i.textContent = got ? f.ic : '🐾';
+    b.textContent = got ? f.n + (got.n > 1 ? ` ×${got.n}` : '') : 'Todavía no';
+    s.textContent = got ? f.line : 'Sigan paseando';
+    li.append(i, b, s);
+    if (got) ul.prepend(li); else ul.append(li);
+  }
+  $('#finds').showModal();
+}
+// ---------- bolas de nieve (scene/snowballs.js) y el frío (cold.js) ----------
+let snowballs = null;
+let cold = null;
+let snowT = 0;
+let snowSent = 0;
+let breathT = 0;
+let solidAt = null;
+const snowOk = () => !!(NAVIDAD && snowballs && introDone && !sleighing && !indoors?.on && !me?.sitting && !controls.skating && !insideHall(controls.player.pos.x, controls.player.pos.z) && (currentFloor() === 0 || currentFloor() === FLOORS - 1));
+function snowAims() {
+  const up = world.colliders.up;
+  return [{ pos: controls.player.pos, r: 0.32, y: 0.8, h: 1.35, me: true }, ...avatars.snowTargets(), ...spirits.snowTargets(), ...(xmas?.snowTargets(up) ?? [])];
+}
+function throwSnow() {
+  if (!snowOk() || snowT > 0) return;
+  snowT = 0.55;
+  me.throw();
+  haptic(8);
+  const btn = $('#snow-btn');
+  btn.classList.remove('hit');
+  void btn.offsetWidth;
+  btn.classList.add('hit');
+  setTimeout(() => {
+    if (!snowOk()) return;
+    const r = snowballs.throw(me.handWorld(), controls.player.heading, snowAims());
+    snowSound(false);
+    if (!r.target) setTimeout(() => spirits.chaseSnow(r.landing), 260);
+  }, 230);
+  // Los demás ven que tiraste una (como mucho un aviso cada 5 s: cada latido cuesta).
+  if (performance.now() - snowSent > 5000) { snowSent = performance.now(); pendingGesture = { emote: '❄️' }; heartbeat(); }
+}
+$('#snow-btn').onclick = throwSnow;
+addEventListener('keydown', (e) => { if (e.key.toLowerCase() === 'b' && !e.repeat && !e.metaKey && !e.ctrlKey && !e.target.closest?.('input, textarea, select, [contenteditable], dialog')) throwSnow(); });
+let snowTold = false;
+function snowHit(t, p, mine) {
+  snowSound(true, Math.max(0, 1 - p.distanceTo(controls.player.pos) / 22));
+  if (!t) return;
+  if (t.me) { me.smile(3); haptic([12, 30, 12]); return toast('❄️ ¡Te dieron! Devolvele una bola de nieve.', null, true); }
+  if (t.spirit) { spirits.snowed(t.spirit); petVoice(t.spirit.kind); if (mine && !snowTold && t.spirit.name) { snowTold = true; toast(`❄️ ¡Le diste a ${t.spirit.name}! Se sacude y sale corriendo, feliz.`, null, true); } }
+  else if (t.deer) { t.deer.shake = 0.9; jingle(4, 0.6); }
+  else if (t.who) { avatars.snowed(t.who); if (mine) toast(`❄️ ¡Le diste a ${t.who.data.name}!`, null, true); }
+  else if (t.penguin !== undefined) { xmas.penguins.poke(t.penguin); penguinChirp(t.chick); }
+  else if (t.man) { t.man.userData.wob = 1; clink(); }
+  if (mine) me.smile(3);
+}
+function setupWinterPlay() {
+  if (!NAVIDAD) return;
+  solidAt = createBlocker(world.colliders);
+  snowballs = createSnowballs(scene, { pixelRatio: renderer.getPixelRatio() * (innerHeight / 800), groundAt: (x, z) => groundY(x, z, world.colliders.up), solid: (x, z) => solidAt(x, z, 0.02), water: (x, z) => !world.colliders.up && inWet(x, z) });
+  cold = createCold({
+    on(type, from) {
+      if (type === 'cold') toast(walking ? `🥶 Tenés frío. ${walking.name} se te pega para darte calor… y en las casitas del pueblito hay fuego prendido.` : '🥶 Tenés frío. Acercate a la fogata o entrá a una casita del pueblito.');
+      else if (type === 'pet') { if (walking) toast(`🤍 ${walking.name} se pega a vos para darte calor`, null, true); }
+      else if (type === 'warm') { me?.smile(5); toast(from === 'chocolate' ? '☕ El chocolate te devolvió el calorcito' : '🔥 Ahora sí, calentito', null, true); }
+    },
+  });
+}
+// Lo que pasa en cada cuadro: la mascota que busca, la nieve en el aire, el vaho y el frío.
+const breathP = new THREE.Vector3();
+function playTick(dt, P) {
+  findTick(dt, P);
+  if (!snowballs) return;
+  snowT = Math.max(0, snowT - dt);
+  snowballs.update(dt, snowballs.flying ? snowAims() : [], snowHit);
+  for (const t of xmas?.snowTargets(false) ?? []) { const m = t.man; if (m?.userData.wob > 0) { m.userData.wob = Math.max(0, m.userData.wob - dt * 1.4); m.rotation.z = Math.sin(m.userData.wob * 22) * 0.09 * m.userData.wob; } }
+  const inHall = insideHall(P.pos.x, P.pos.z);
+  const outside = introDone && !indoors?.on && !inHall && !(world.colliders.up && currentFloor() !== FLOORS - 1);
+  const c = spirits.companion;
+  const warm = indoors?.on ? 'casita' : me.mug || me.cup ? 'chocolate' : !world.colliders.up && xmas?.fire && P.pos.distanceTo(xmas.fire.center) < 3.4 ? 'fuego' : outside ? '' : 'salon';
+  if (introDone) cold.update(dt, { warm, storm: world.colliders.up ? 0 : xmas?.storm || 0, wind: sleighing ? 1 : 0, moving: P.moving, pet: !!(c && !c.d.orb && c.fade > 0.8 && P.pos.distanceTo(c.pos) < 3) });
+  me.cold = outside && !sleighing ? Math.max(0, (cold.k - 0.55) / 0.45) : 0;
+  // El vaho: una nubecita cada vez que respirás afuera (más seguido si corrés).
+  breathT -= dt;
+  if (outside && !sleighing && breathT < 0) {
+    breathT = P.moving ? 1.5 : 2.8;
+    const s = Math.sin(P.heading);
+    const k = Math.cos(P.heading);
+    breathP.set(P.pos.x + s * 0.3, P.pos.y + 1.0, P.pos.z + k * 0.3);
+    for (let i = 0; i < 5; i++) snowballs.puff(breathP.x, breathP.y, breathP.z, { vx: s * (0.32 + i * 0.06) + (Math.random() - 0.5) * 0.08, vy: 0.08 + Math.random() * 0.07, vz: k * (0.32 + i * 0.06) + (Math.random() - 0.5) * 0.08, size: 0.05, grow: 0.24, life: 1.1 + i * 0.12, a: 0.17 });
+  }
 }
 $('#walk-call').onclick = () => { spirits?.call(); haptic(8); if (walking) toast(`📣 ¡${walking.name}, vení!`); };
 $('#walk-treat').onclick = () => {
@@ -5143,6 +5311,10 @@ function wireSpirits() {
       return;
     }
     if (!a) return;
+    if (type === 'scent') { petVoice(a.kind); once('scent', () => toast(`🐾 ${a.name} olfateó algo…`, null, true)); return; }
+    if (type === 'found') { sparkle(); return; }
+    if (type === 'gave') return gotFind(a);
+    if (type === 'snowhunt') { if (a.role === 'companion') once('snowhunt', () => toast(`❄️ ${a.name} busca la bola de nieve… ¿dónde está?`, null, true)); return; }
     if (type === 'reunion') {
       // Te das vuelta hacia tu mascota, la abrazás y sale el corazón.
       petVoice(a.kind);

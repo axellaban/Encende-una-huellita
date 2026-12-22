@@ -206,34 +206,38 @@ export function createSkyMagic(scene, { uTime, rnd = Math.random }) {
   }
 
   let k = 0;
+  let sun = 0; // de día en el jardín
+  let shower = false;
   return {
+    setDay(v) { if (v !== sun) { sun = v; this.setK(k); } },
+    setShower(v) { shower = v; if (v) nextShoot = 0.5; },
     setK(v) {
       k = v;
       const night = 1 - smooth(v / 0.4);
       const day = smooth((v - 0.35) / 0.5);
       for (const o of comets) {
         // De noche brillan; de día quedan como un trazo pálido.
-        const a = 0.35 + night * 0.65;
+        const a = (0.35 + night * 0.65) * (1 - 0.92 * sun * night);
         o.tail.material.uniforms.uA.value = a;
         o.dust.material.uniforms.uA.value = a * 0.45;
         o.head.material.opacity = a;
         o.core.material.opacity = a;
       }
-      high.visible = day > 0.01;
-      for (const b of banks) b.sp.material.opacity = day * 0.8;
-      birdMat.opacity = day;
+      high.visible = day > 0.01 || sun > 0.01;
+      for (const b of banks) { b.sp.material.opacity = day * 0.8; b.sp.visible = day > 0.01; }
+      birdMat.opacity = Math.max(day, sun);
     },
     // Cometas y fugaces van con la cámara: están lejísimos.
     follow(p) { far.position.set(p.x, 0, p.z); },
     update(dt, t) {
       for (const o of comets) o.pivot.rotation.y = t * o.c.speed;
       // Estrellas fugaces, sólo de noche (o al amanecer).
-      if (k < 0.5) {
+      if (k < 0.5 && sun < 0.4) {
         nextShoot -= dt;
         if (nextShoot < 0) {
           const s = shoots.find((x) => !x.m.visible);
           if (s) launch(s);
-          nextShoot = 4 + rnd() * 9;
+          nextShoot = shower ? 0.4 + rnd() * 1.4 : 4 + rnd() * 9;
         }
       }
       for (const s of shoots) {
