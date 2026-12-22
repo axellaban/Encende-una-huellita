@@ -9,6 +9,7 @@
 // Los colores de las piezas vienen pintados en los vértices (con la oclusión de Cycles ya multiplicada):
 // cada pieza es un solo material, sin texturas.
 import * as THREE from 'three';
+import { gardenLamp } from './gardenlight.js';
 import { createDeer } from './deer.js';
 import {
   uTime, HALL_CENTER, HALL_RADIUS, ROOM_R, ROOM_WALL_H, ROOM_ARCS, CORRIDOR, corridorFrame, CORRIDOR_DEG, PLAZA, LAMP_SPOTS,
@@ -1279,6 +1280,7 @@ function createIceLake(root, colliders, tier, kit, glowTex, reduced) {
     o.updateMatrix();
     pm.setMatrixAt(i, o.matrix);
     colliders.circles.push({ x: L.x + px, z: L.z + pz, r: 0.15 });
+    gardenLamp(L.x + px, 2.2, L.z + pz, 0.5, 8);
     const lamp = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, color: new THREE.Color(2.2, 1.5, 0.7), blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, opacity: 0.6 }));
     lamp.position.set(px, 2.38, pz);
     lamp.scale.setScalar(1.1);
@@ -1430,6 +1432,7 @@ function createFireplace(root, colliders, tier, kit, glowTex, reduced) {
   const ring = new THREE.Mesh(kit.fire_ring, mat);
   g.add(ring);
   colliders.circles.push({ x: cx, z: cz, r: 0.85, ground: true, low: true });
+  gardenLamp(cx, 0.7, cz, 2.4, 9);
   // Troncos alrededor, dejando abierto el lado que mira al camino (+x).
   const seats = [];
   const R = 1.8;
@@ -1790,6 +1793,7 @@ export function createNavidad(scene, { kit, tier, colliders, ground, pixelRatio 
     pool.renderOrder = 2;
     root.add(pool);
     colliders.circles.push({ x: PLAZA.x, z: PLAZA.z, r: 3.05, cam: 4.3, ground: true });
+    gardenLamp(PLAZA.x, 3, PLAZA.z, 2.6, 15);
     // Regalos debajo del árbol.
     if (kit.gift_box && kit.gift_ribbon) {
       const N = 18;

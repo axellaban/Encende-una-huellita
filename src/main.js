@@ -122,6 +122,7 @@ import { createIndoors } from './indoors.js';
 import { createCold } from './cold.js';
 import { FINDS, pickFind, findMesh } from './scene/finds.js';
 import { createReminders } from './remind.js';
+import { bakeGardenLight, setGardenFloor, setGardenLight } from './scene/gardenlight.js';
 import { createSnowballs } from './scene/snowballs.js';
 import { createPetalSteps } from './scene/petalsteps.js';
 import { TIERS, isMobile, pickTier, savedQuality, saveQuality, stepDownForSession, bootOk, bootAlive, createQualityMonitor, createAdaptiveResolution, reducedMotion } from './quality.js';
@@ -695,6 +696,7 @@ async function buildScene() {
     if (spirits) spirits.pawPrint = xmas.pawPrint;
     avatars.onStep = (x, z, h, side) => { if (!world.colliders.up) xmas.footprint(x, z, h, side); };
   }
+  bakeGardenLight(insideHall);
   // Bruma en capas sobre el río y a lo lejos (se esconde con el jardín en los pisos del cielo).
   mist = createMist(world.ground, { tier, reduced });
   // Sombras de día en los pisos del cielo (sólo calidad alta): el sol proyecta tu sombra y la de los
@@ -810,6 +812,7 @@ async function buildScene() {
   $('#home-exit').onclick = () => indoors.leave();
   if (new URLSearchParams(location.search).has('debug')) window.__huellita = { controls, get heaven() { return heaven; }, camera, scene, renderer, get aoPass() { return aoPass; }, THREE, get xmas() { return xmas; }, boardSleigh: () => boardSleigh(), get wings() { return wings; }, boardWings, regions: (x, z, R) => regionsNear(x, z, R), eve: () => { eveTest = true; eveAt = -1e9; }, lanterns, get sleighing() { return sleighing; }, spirits, elevator, get indoors() { return indoors; }, get me() { return me; }, get cold() { return cold; }, get snowballs() { return snowballs; }, throwSnow: () => throwSnow(), findNow: () => { findT = 0; }, get stories() { return stories; }, beginStory: (id) => beginStory(id), invite: () => { inviteIn = 0; }, get world() { return world; }, hall, qualityMonitor, adaptive, get quality() { return activeTierName; }, startWalk: (id) => startWalk(memorials.find((m) => m.id === id)),
     goFloor: (f) => goFloor(f, true, true),
+    gardenLight: setGardenLight,
     ogCard: async (id) => { const m = memorials.find((x) => x.id === id); return (await drawOgCard(m, photoSrc(m))).toDataURL('image/jpeg', 0.88); } };
 
   const clock = new THREE.Clock();
@@ -1402,6 +1405,7 @@ function goFloor(f, quiet = false, instant = false) {
   tome3d?.setFloor(f);
   heaven?.setFloor(f, instant);
   xmas?.setTopFloor(f === FLOORS - 1);
+  setGardenFloor(f > 0);
   if (f > 0) ensureWings();
   spirits?.setFloor(f, memorials, walking?.id);
   renderFloors();

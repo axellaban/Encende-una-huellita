@@ -115,7 +115,7 @@ function patch(mat) {
         vSl = (modelMatrix * slP).xyz; }`);
     const glsl = /uniform float uDay;/.test(sh.fragmentShader) ? GLSL.replace(' uniform float uDay;', '') : GLSL;
     sh.fragmentShader = sh.fragmentShader
-      .replace('void main() {', `${floor ? '#define SALON_FLOOR\n' : ''}${glsl}\nvoid main() {`)
+      .replace('void main() {', `#define SALON_LIT\n${floor ? '#define SALON_FLOOR\n' : ''}${glsl}\nvoid main() {`)
       .replace('#include <opaque_fragment>', `outgoingLight = salonLit(outgoingLight, diffuseColor.rgb, inverseTransformDirection(normalize(normal), viewMatrix));
       #include <opaque_fragment>`);
     if (floor) {

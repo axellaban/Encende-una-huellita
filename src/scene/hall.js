@@ -4,6 +4,7 @@
 // bronce; cuando llega una huellita, la puertita se abre y queda la foto en un marco claro detrás de un
 // vidrio, con una guirnalda de lucecitas de colores alrededor y, adentro, lo que le dejaron.
 import * as THREE from 'three';
+import { gardenLamp, updateGardenLight } from './gardenlight.js';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { HALL_CENTER, ROOM_R, ROOM_WALL_H, CORRIDOR, CORRIDOR_DEG, ROOM_ARCS, LIFT_ARCS, LAMP_SPOTS, corridorFrame, rand, uTime } from './world.js';
@@ -777,6 +778,9 @@ export function buildHall(scene, colliders, tier, kit = null) {
   // La luz del salón (salonlight.js): dónde está cada cosa que alumbra.
   salonPlan({ center: HALL_CENTER, radius: ROOM_R, wallH: ROOM_WALL_H, dirs: CORRIDOR_DEG.map((_, c) => corridorFrame(c).u) });
   salonLamp(EASEL_POS.x, 2.6, EASEL_POS.z + 0.9, 2.6);
+  gardenLamp(EASEL_POS.x, 1.6, EASEL_POS.z + 1.2, 1.5, 9);
+  // Lo que se derrama por la entrada: un camino de luz tibia hacia la nieve.
+  gardenLamp(HALL_CENTER.x, 2.4, HALL_CENTER.z + ROOM_R + 1.6, 2, 13);
   salonLamp(HALL_CENTER.x, 1.0, HALL_CENTER.z - 5.6, 1.5);
   for (const [x, z] of LAMP_SPOTS) if (Math.hypot(x - HALL_CENTER.x, z - HALL_CENTER.z) < ROOM_R) salonLamp(x, 3.2, z, 1.25);
   // Copia de un material para usarlo con una pieza del kit (no se prende vertexColors en el compartido).
@@ -2806,6 +2810,7 @@ export function buildHall(scene, colliders, tier, kit = null) {
         }
       }
       updateSalonLight(t);
+      updateGardenLight(t);
       animators.forEach((fn) => fn(t));
       if (fountain.visible) {
         for (const f of floaters) { const a = f.a + t * f.s; f.c.position.x = Math.cos(a) * f.d; f.c.position.z = Math.sin(a) * f.d; f.c.position.y = 0.35 + Math.sin(t * 1.3 + f.a) * 0.01; }

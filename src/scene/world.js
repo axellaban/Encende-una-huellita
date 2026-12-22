@@ -1,6 +1,7 @@
 // El jardín: cielo con luna y estrellas, colinas, pasto con viento, flores, árboles, cerco de ligustros,
 // camino con balizas, faroles, bancos y luciérnagas. Todo procedural (sin modelos ni imágenes externas).
 import { salon } from './salonlight.js';
+import { gardenLamp, gardenShade } from './gardenlight.js';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { grassTexture, stoneTexture, woodTexture, floorTexture, glowTexture, blobShadowTexture, moonTexture } from './textures.js';
@@ -1014,6 +1015,7 @@ export function buildWorld(scene, tier, kit = null) {
       const s = 0.82 + r() * 0.5;
       pool.add(x, z, r() * Math.PI * 2, s, kind, pal[Math.floor(r() * pal.length)]);
       colliders.circles.push({ x, z, r: 0.5, ground: true });
+      gardenShade(x, z, 3.7 * s, 0.5);
       addBlob(x, z, 3.4 * s);
       placed++;
     }
@@ -1078,6 +1080,7 @@ export function buildWorld(scene, tier, kit = null) {
     glow.position.set(x, 3.27, z);
     into.add(glow);
     colliders.circles.push({ x, z, r: 0.25, ground: i < PATH_LAMPS });
+    gardenLamp(x, 3.27, z, i < PATH_LAMPS ? 1.5 : 1.1);
     addBlob(x, z, 0.9);
     const rank = lightOrder.indexOf(i);
     if (rank >= 0 && rank < tier.lights) {
@@ -1266,6 +1269,7 @@ export function buildWorld(scene, tier, kit = null) {
     tree.position.set(AX, 0, AZ);
     groundRoot.add(tree);
     colliders.circles.push({ x: AX, z: AZ, r: 1.3, ground: true });
+    gardenShade(AX, AZ, 7.5, 0.55);
     // Farolitos colgando de las ramas (el ahuehuete se ve desde lejos de noche).
     const TINTS = [[2.2, 0.9, 1.3], [2.2, 1.3, 0.5], [0.8, 1.8, 1.6], [2.2, 1.7, 0.6], [1.3, 0.9, 2.0]];
     for (let i = 0; i < 7; i++) {
