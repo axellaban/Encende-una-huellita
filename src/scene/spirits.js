@@ -963,9 +963,10 @@ export function createSpirits(scene, { blocked, tier }) {
     },
     // Sentado al lado tuyo en el trineo: la posición la pone el trineo (`a.d.seat`), mira el paisaje y menea la cola.
     ride: {
-      enter(a, seat) { a.d.seat = seat; a.goal = null; a.speed = 0; a.turn = 0; a.want = { sit: true }; a.excite = 0.7; a.look = null; },
+      enter(a, seat) { a.d.seat = seat; a.goal = null; a.speed = 0; a.turn = 0; a.want = seat.run ? {} : { sit: true }; a.excite = 0.7; a.look = null; },
       tick(a) {
-        a.want = { sit: true, tilt: Math.sin(a.t * 0.7) > 0.85 };
+        // Con las alas galopa en el aire; en el trineo va sentada.
+        a.want = a.d.seat?.run ? {} : { sit: true, tilt: Math.sin(a.t * 0.7) > 0.85 };
         return false;
       },
     },
@@ -1708,7 +1709,7 @@ export function createSpirits(scene, { blocked, tier }) {
         if (a.state === 'ride' && a.d.seat) {
           a.pos.copy(a.d.seat.pos);
           a.heading = a.d.seat.heading;
-          a.speed = 0;
+          a.speed = (a.d.seat.run || 0) * a.s;
           a.turn = 0;
         } else move(a, dt);
         // Lejos de la cámara (y sin ser tu mascota), la animación se calcula unas 8 veces por segundo.

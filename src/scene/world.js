@@ -631,6 +631,9 @@ export function buildWorld(scene, tier, kit = null) {
             c += vec3(0.5, 0.6, 0.85) * exp(-ma * ma * 18.0) * 0.18 * night * uWinter;
           }
           gl_FragColor = vec4(c, 1.0);
+          // Sin composer (calidad Ahorro) el tono y el sRGB van acá; con composer, three no los agrega.
+          #include <tonemapping_fragment>
+          #include <colorspace_fragment>
         }`,
     }),
   );

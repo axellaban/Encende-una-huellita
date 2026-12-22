@@ -546,6 +546,24 @@ async function full(b, tag, dev) {
   await wait(p, 1500);
   check(tag, 'piso 99: leer el libro de la sexta etapa', bookAct && (await isOpen(p, '#tome')) && page1.startsWith('1 de') && (await text(p, '#tome-count')).startsWith('2 de'), `${page1} → ${await text(p, '#tome-count')}`);
   await closeTop(p);
+  // Las alas de monarca: en la terraza se ofrecen, se vuela, se juntan enjambres y se vuelve al mismo lugar.
+  await p.evaluate(() => { const H = window.__huellita; H.controls.placePlayer(new H.THREE.Vector3(-2, 0, 36), new H.THREE.Vector3(-2, 0, 60)); H.controls.snapFollow(); });
+  const wingAct = await p.waitForFunction(() => document.querySelector('#act-btn')?.dataset.kind === 'wings', null, { timeout: 15000 * SLOW }).then(() => true, () => false);
+  if (wingAct) await p.evaluate(() => document.querySelector('#act-btn').click());
+  await wait(p, 600);
+  // (El vuelo se adelanta a mano: con el emulador serían minutos.)
+  const wing = await p.evaluate(() => {
+    const W = window.__huellita.wings; if (!W?.flying) return null;
+    const step = (s, inp) => { for (let t = 0; t < s; t += 1 / 30) W.update(1 / 30, performance.now() / 1000, inp); };
+    step(6, { x: 0, y: 0 });
+    const r = { mode: W.mode, y: W.altitude, got: W.stars.got, hud: !document.querySelector('#sleigh-hud').hidden };
+    const v0 = W.speed; step(1, { x: 0, y: 1 }); r.dive = W.speed > v0;
+    document.querySelector('#sh-home').click();
+    for (let i = 0; i < 90 && W.flying; i++) step(1, { x: 0, y: 0 });
+    r.end = W.mode; r.free = !document.body.classList.contains('sleighing');
+    return r;
+  });
+  check(tag, 'piso 99: volar con las alas de monarca y volver', wingAct && !!wing && wing.mode === 'fly' && wing.y > 6 && wing.hud && wing.dive && wing.end === 'parked' && wing.free, JSON.stringify(wing));
   // Navidad: el trineo del piso 99 (valle infinito). Se ofrece al lado y el valle está nevado.
   if (await p.evaluate(() => !!window.__huellita.xmas?.rideUp)) {
     await p.evaluate(() => { const H = window.__huellita; const r = H.xmas.rideUp; const s = r.seatWorld(new H.THREE.Vector3(), 2.0);

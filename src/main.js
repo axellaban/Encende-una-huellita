@@ -113,7 +113,7 @@ import { GUIDE_STEPS, ART, renderGuide } from './guide.js';
   void PICADO_COLORS;
 }
 import { portraitCanvas } from './scene/textures.js';
-import { setMusic, setSounds, isMusicOn, isSoundsOn, sparkle, tick, pauseAll, ding, setRiver, setMood, step, boop, clink, liftDoors, liftHum, petVoice, jingle, setWinter, setFire, setFlightWind, skate, penguinChirp, pageTurn, bells, starChime, crash, heart } from './audio.js';
+import { setMusic, setSounds, isMusicOn, isSoundsOn, sparkle, tick, pauseAll, ding, setRiver, setMood, step, boop, clink, liftDoors, liftHum, petVoice, jingle, setWinter, setFire, setFlightWind, skate, penguinChirp, pageTurn, bells, starChime, crash, heart, wingFlap } from './audio.js';
 import { createIndoors } from './indoors.js';
 import { TIERS, isMobile, pickTier, savedQuality, saveQuality, stepDownForSession, bootOk, bootAlive, createQualityMonitor, createAdaptiveResolution, reducedMotion } from './quality.js';
 import { FEATURED } from '../server/seed.js';
@@ -778,7 +778,7 @@ async function buildScene() {
     },
   });
   $('#home-exit').onclick = () => indoors.leave();
-  if (new URLSearchParams(location.search).has('debug')) window.__huellita = { controls, camera, scene, renderer, get aoPass() { return aoPass; }, THREE, get xmas() { return xmas; }, boardSleigh: () => boardSleigh(), regions: (x, z, R) => regionsNear(x, z, R), eve: () => { eveTest = true; eveAt = -1e9; }, lanterns, get sleighing() { return sleighing; }, spirits, elevator, get indoors() { return indoors; }, get me() { return me; }, get world() { return world; }, hall, qualityMonitor, adaptive, get quality() { return activeTierName; }, startWalk: (id) => startWalk(memorials.find((m) => m.id === id)),
+  if (new URLSearchParams(location.search).has('debug')) window.__huellita = { controls, camera, scene, renderer, get aoPass() { return aoPass; }, THREE, get xmas() { return xmas; }, boardSleigh: () => boardSleigh(), get wings() { return wings; }, boardWings, regions: (x, z, R) => regionsNear(x, z, R), eve: () => { eveTest = true; eveAt = -1e9; }, lanterns, get sleighing() { return sleighing; }, spirits, elevator, get indoors() { return indoors; }, get me() { return me; }, get world() { return world; }, hall, qualityMonitor, adaptive, get quality() { return activeTierName; }, startWalk: (id) => startWalk(memorials.find((m) => m.id === id)),
     goFloor: (f) => goFloor(f, true, true),
     ogCard: async (id) => { const m = memorials.find((x) => x.id === id); return (await drawOgCard(m, photoSrc(m))).toDataURL('image/jpeg', 0.88); } };
 
@@ -833,6 +833,8 @@ async function buildScene() {
         sleighFog(ride);
       }
     }
+    // En los pisos del cielo se ve correr el viento (las cintas de wings.js).
+    if (ribbons) ribbons.update(dt, world.colliders.up && heaven.k > 0.17 && !reduced ? (sleighing ? 1 : 0.55) : 0);
     if (!world.colliders.up) world.updateOpen?.(P.pos.x, P.pos.z);
     // El pasto se abre bajo tus pies y los de tu mascota.
     uFeet.value[0].set(P.pos.x, P.pos.z, sleighing || controls.gliding ? 0 : 1);
@@ -850,7 +852,7 @@ async function buildScene() {
     me.leashing = !!(walking && spirits.companion && spirits.companion.state === 'follow');
     const skating = controls.skating;
     if (me.mug && !me.sitting && !me.cup) me.holdMug(null);
-    me.update(dt, { speed: skating ? P.speed * 0.42 : P.speed, turn: P.turn, gliding: controls.gliding || (skating && (P.speed > 2.4 || controls.spinning)) });
+    me.update(dt, { speed: skating ? P.speed * 0.42 : P.speed, turn: P.turn, gliding: controls.gliding || (sleighing && sleighRide?.wings) || (skating && (P.speed > 2.4 || controls.spinning)) });
     if (skating && xmas?.lake) skateTick(dt, P);
     else skateMarkD = 0;
     // Planeando: una estela de viento detrás tuyo.
@@ -1098,10 +1100,12 @@ function prepareUp() {
   upPrepared = true;
   const group = heaven.prepare();
   precompile(group, scene).catch(() => {});
+  ensureWings();
 }
 
 // Que se vea el piso donde estás (la lista va del 99 al 1: sin esto, en el piso 1 había que bajar todo).
 // Sólo mueve la lista (scrollIntoView podía desplazar la página entera y correr los toques).
+$('#floor-top').onclick = () => { $('#floors').close(); rideTo(FLOORS - 1); };
 function showFloorsDialog() {
   $('#floors').showModal();
   setTimeout(prepareUp, 60);
@@ -1133,6 +1137,7 @@ function renderFloors() {
     };
     list.append(b);
   }
+  $('#floor-top').hidden = currentFloor() === FLOORS - 1;
   $$('.floor-num').forEach((el) => { el.textContent = currentFloor() + 1; });
   const here = $('#floor-here');
   if (here) here.textContent = `Estás en el piso ${currentFloor() + 1} · ${floorName(currentFloor())}`;
@@ -1359,11 +1364,16 @@ function goFloor(f, quiet = false, instant = false) {
   tome3d?.setFloor(f);
   heaven?.setFloor(f, instant);
   xmas?.setTopFloor(f === FLOORS - 1);
+  if (f > 0) ensureWings();
   spirits?.setFloor(f, memorials, walking?.id);
   renderFloors();
   elevator?.setFloor(f);
   heartbeat();
   if (!quiet) toast(`🛗 Llegaste al piso ${f + 1}`);
+  if (f === FLOORS - 1 && !wingsSaid) {
+    wingsSaid = true;
+    setTimeout(() => { if (currentFloor() === f && !sleighing && introDone) toast('🦋 Salí a la terraza: ahí te esperan unas alas de mariposa para volar por el valle.', null, true); }, 9000);
+  }
 }
 
 // ---------- visitar ----------
@@ -3428,8 +3438,9 @@ function computeAction() {
   const c = spirits?.companion;
   // Paseando, el botón es la pelota; si te quedás quieto un rato al lado de tu mascota, acariciarla.
   if (c && c.fade > 0.5 && stillFor > 2.5 && P.pos.distanceTo(c.pos) < 2.4) return { kind: 'pet', ic: '🐾', lbl: 'Acariciar', key: 'pet', run: () => { stillFor = 0; tapSpirit(c); } };
-  if (walking) return { kind: 'ball', ic: '🎾', lbl: 'Tirar', key: 'ball-w', run: throwBall };
-  // En los pisos del cielo, afuera de los pasillos: saltar y planear con el sarape abierto.
+  if (walking && !canFly()) return { kind: 'ball', ic: '🎾', lbl: 'Tirar', key: 'ball-w', run: throwBall };
+  // En la terraza del cielo: las alas de monarca. Adentro del salón (o en los pisos bajos), planear con el sarape abierto.
+  if (canFly()) return { kind: 'wings', ic: '🦋', lbl: walking ? `Volar con ${walking.name}` : 'Volar', key: `wings:${walking?.id || ''}`, run: () => boardWings() };
   if (currentFloor() > 0 && !inCorridor(P.pos.x, P.pos.z) && !controls.gliding) return { kind: 'glide', ic: '🌬️', lbl: 'Planear', key: 'glide', run: startGlide };
   return { kind: 'gestures', ic: '🤍', lbl: 'Gestos', key: 'g', run: null };
 }
@@ -4460,8 +4471,64 @@ function activeRide() {
   if (f === FLOORS - 1 && world.colliders.up) return xmas.rideUp;
   return null;
 }
-function boardSleigh() {
-  const ride = activeRide();
+// Alas de monarca (scene/wings.js): se bajan recién cuando alguien sube a los pisos del cielo.
+let wings = null;
+let ribbons = null;
+let wingsAsk = null;
+let wingsSaid = false;
+function ensureWings() {
+  if (wingsAsk || !scene) return wingsAsk;
+  wingsAsk = import('./scene/wings.js').then(async (W) => {
+    const low = activeTierName === 'low' || activeTierName === 'mid';
+    ribbons = W.createWindRibbons(scene, { low });
+    const w = W.createWings(scene, { low, reduced, flutter: wingFlap, wind: setFlightWind });
+    await Promise.all([precompile(w.root, scene), precompile(ribbons.mesh, scene)]).catch(() => {});
+    wings = w;
+  }).catch(() => { wingsAsk = null; });
+  return wingsAsk;
+}
+// ¿Se puede saltar desde acá? Afuera del salón, en los pisos donde el valle ya salió de las nubes.
+function canFly() {
+  if (!wings || sleighing || !world.colliders.up || !(heaven?.k > 0.18) || controls.gliding) return false;
+  const p = controls.player.pos;
+  return !insideHall(p.x, p.z) && !inCorridor(p.x, p.z);
+}
+const WING_TIPS = [
+  'Dicen que las monarcas que llegan en noviembre son las almas que vienen de visita.',
+  'Cada mariposa que te sigue es alguien que alguien quiso mucho.',
+  'Las monarcas viajan miles de kilómetros para volver al mismo árbol.',
+];
+function boardWings() {
+  if (!canFly() || !me) return;
+  if (me.sitting) me.sitting = false;
+  const P = controls.player;
+  // Se salta para afuera: hacia donde mira la cámara, si no es para el lado del salón.
+  const out = Math.atan2(P.pos.x - HALL_CENTER.x, P.pos.z - HALL_CENTER.z);
+  camera.getWorldDirection(_v);
+  const look = Math.atan2(_v.x, _v.z);
+  const off = Math.atan2(Math.sin(look - out), Math.cos(look - out));
+  wings.from(P.pos, out + THREE.MathUtils.clamp(off, -0.9, 0.9));
+  const pet = walking?.name;
+  boardSleigh(wings, {
+    onStar: (n, total, all) => {
+      updateSleighStars(n, total, true);
+      starChime(n - 1, all);
+      wingFlap(0.9);
+      haptic(all ? [20, 40, 20, 40, 60] : 14);
+      me.smile(all ? 8 : 3);
+      if (all) {
+        store.set('huellita.wings.best', String(total));
+        toast(`🦋 Las juntaste a todas. ${WING_TIPS[1]}`);
+      } else if (n === 1) toast('🦋 ¡Se sumaron a tu vuelo! Seguí la flechita hasta el próximo enjambre.');
+      else if (n === 5) toast(`🦋 ${WING_TIPS[0]}`, null, true);
+      else if (n === 9) toast(`🦋 ${WING_TIPS[2]}`, null, true);
+    },
+    onDone: leaveSleigh,
+  }, matchMedia('(pointer: fine)').matches
+    ? `🦋 ${pet ? `¡A volar, ${pet}!` : '¡A volar!'} Bajá para tomar velocidad y subí para gastarla. Flechas o W A S D, Shift para aletear, E y Q para dar vueltas.`
+    : `🦋 ${pet ? `¡A volar, ${pet}!` : '¡A volar!'} Deslizá el dedo: abajo te tirás en picada y tomás velocidad, arriba subís. Mantené apretado 🦋 para aletear.`);
+}
+function boardSleigh(ride = activeRide(), on = null, hello = '') {
   if (!ride || sleighing || ride.flying || !controls || !me) return;
   sleighing = true;
   controls.freeStick = true;
@@ -4474,12 +4541,13 @@ function boardSleigh() {
   P.speed = 0;
   P.moving = false;
   ride.seatWorld(P.pos);
-  me.sitting = true;
+  me.sitting = !ride.wings;
   me.smile(6);
   haptic(12);
   hideHint();
   ride.risk = store.get('huellita.choques') !== '0';
   const pet = walking && spirits?.seat(ride.seat) ? walking.name : null;
+  ride.seat.on = !!pet;
   sleighPet = pet;
   sleighFogBase = scene.fog ? scene.fog.density : null;
   ride.camera(camera, 0, true);
@@ -4488,7 +4556,9 @@ function boardSleigh() {
   hud.hidden = false;
   $('#sh-home').disabled = false;
   $('#sh-home').textContent = '🏡 Volver';
+  hudFor(!!ride.wings);
   updateSleighStars(0, ride.stars.total);
+  if (on) { ride.takeOff(on); toast(hello); return; }
   ride.takeOff({
     onStar: (n, total, all) => {
       updateSleighStars(n, total, true);
@@ -4513,6 +4583,16 @@ function boardSleigh() {
   toast(desk
     ? `🛷 ¡Arriba${pet ? `, ${pet}` : ''}! Flechas o W A S D para manejar, Shift para ir más rápido, E para la vuelta al mundo y Q para una pirueta. Pasá por los aros de las estrellas ✨`
     : `🛷 ¡Arriba${pet ? `, ${pet}` : ''}! Deslizá el dedo: a los costados doblás, arriba subís, abajo bajás. Mantené apretado 💨 para el turbo y probá las acrobacias de la derecha. Pasá por los aros de las estrellas ✨`);
+}
+// La misma pantalla de vuelo para el trineo y para las alas: cambian los dibujitos.
+function hudFor(w) {
+  $('#sleigh-hud').classList.toggle('alas', w);
+  $('#sh-kind').textContent = w ? '🦋' : '⭐';
+  $('#sh-turbo b').textContent = w ? '🦋' : '💨';
+  $('#sh-turbo span').textContent = w ? 'Aletear' : 'Turbo';
+  $('#sh-turbo').setAttribute('aria-label', w ? 'Aletear (mantené apretado)' : 'Turbo (mantené apretado)');
+  $('#sh-loop span').textContent = w ? 'Voltereta' : 'Vuelta al mundo';
+  $('#sh-loop').setAttribute('aria-label', w ? 'Voltereta' : 'Vuelta al mundo');
 }
 function updateSleighStars(n, total, pop = false) {
   $('#sh-n').textContent = n;
@@ -4632,7 +4712,7 @@ function leaveSleigh({ quiet = false } = {}) {
   controls.held = false;
   me.sitting = false;
   me.group.quaternion.identity();
-  controls.placePlayer(out, out.clone().multiplyScalar(2).sub(ride.home));
+  controls.placePlayer(out, ride.wings ? out.clone().add(new THREE.Vector3(HALL_CENTER.x - out.x, 0, HALL_CENTER.z - out.z)) : out.clone().multiplyScalar(2).sub(ride.home));
   spirits?.unseat(out.clone().add(new THREE.Vector3(Math.sin(P.heading + 1.6), 0, Math.cos(P.heading + 1.6))));
   controls.follow({ duration: 1.2 });
   sleighing = false;
@@ -4651,6 +4731,11 @@ function leaveSleigh({ quiet = false } = {}) {
   if (away) {
     toast(sleighSaid.land ? '🛷 El trineo te espera acá' : '🛷 Bajaste. Caminá, mirá, quedate un rato: el trineo y los renos te esperan acá.');
     sleighSaid.land = true;
+    return;
+  }
+  if (ride.wings) {
+    toast(got >= total ? '🦋 Volviste con todas las monarcas. Se quedan un ratito y siguen viaje.'
+      : got ? `🦋 ¡Qué vuelo! Te siguieron ${got} de ${total} enjambres.` : '🦋 ¡Qué lindo vuelo! Las alas te esperan acá.');
     return;
   }
   toast(got >= total ? '🛷 ¡Qué viaje! Los renos se quedan contentos y con la nariz fría 🦌✨'
@@ -4906,7 +4991,7 @@ $('#sh-home').onclick = () => {
   if (!sleighRide?.flying) return;
   sleighRide.goHome();
   $('#sh-home').disabled = true;
-  $('#sh-home').textContent = '🦌 Volviendo…';
+  $('#sh-home').textContent = sleighRide.wings ? '🦋 Volviendo…' : '🦌 Volviendo…';
   haptic(8);
 };
 

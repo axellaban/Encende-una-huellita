@@ -748,7 +748,7 @@ export function createSleighRide({ root, scene, kit, tier, glowTex, mats, pivot,
         rig.rotation.y += f.yawVel * dt;
         const climb = THREE.MathUtils.clamp(-input.y, -1, 1);
         const vUser = climb * (input.boost ? CLIMB * 1.3 : CLIMB);
-        if (avoid) avoid(rig.position);
+        if (avoid) { const w = avoid(rig.position, fwd, f.speed, dt); f.yawVel += (w - f.yawVel) * Math.min(1, dt * 6 * Math.abs(w)); }
         const wantBrave = crash && risk && input.boost && Math.hypot(rig.position.x, rig.position.z) > 95 ? smooth(0.32, 0.62, f.turbo || 0) : 0;
         f.brave += (wantBrave - f.brave) * Math.min(1, dt * (wantBrave > f.brave ? 4 : 9));
         const dodge = upper || f.brave > 0.5 ? 0 : colliders?.wonderPush?.(rig.position, fwd, f.speed, dt) || 0; // y para pasar un arco por arriba o por abajo
@@ -761,6 +761,8 @@ export function createSleighRide({ root, scene, kit, tier, glowTex, mats, pivot,
         f.fl = fl;
         const over = rig.position.y - fl;
         let vNeed = -over * 2.6 + Math.max(0, f.flV) * smooth(9, 0, over);
+        // En el valle las agujas son paredes: se las esquiva de costado (`avoid`) y se trepa sin tirones.
+        if (upper) vNeed = Math.min(vNeed, 20);
         if (f.brave > 0.01) vNeed = THREE.MathUtils.lerp(vNeed, Math.min(vNeed, -60), f.brave);
         // Sobre una montaña alta, el techo sube con ella.
         const top = Math.max(maxAlt(), fl + 45);

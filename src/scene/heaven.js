@@ -23,8 +23,8 @@ const DAWN = {
 };
 // Arriba de todo: celeste, blanco y luz dorada.
 const HEAVEN = {
-  top: '#2f7fe0', mid: '#5fb0f0', low: '#a8d8fb', horizon: '#eef8ff',
-  fog: '#b9dcfa', bg: '#7fc0f2', hemiSky: '#fff7ea', hemiGround: '#9cc6ea', key: '#fff1d6',
+  top: '#4f8ed6', mid: '#86bce8', low: '#c0dcf0', horizon: '#efe6da',
+  fog: '#a3c3df', bg: '#86bce8', hemiSky: '#fff7ea', hemiGround: '#9cc6ea', key: '#fff1d6',
 };
 
 const c3 = (hex) => new THREE.Color(hex);
@@ -56,6 +56,11 @@ function cloudSea() {
         float c2 = fbm(p * 2.3 - uTime * 0.01);
         float puff = smoothstep(0.4, 0.78, c * 0.7 + c2 * 0.45);
         vec3 col = mix(uShade, uTint, puff);
+        // Relieve: cada lomo de nube tiene su lado de luz y su lado de sombra.
+        vec2 q = p + vec2(0.16, 0.11);
+        float c3 = 0.5 * n(q) + 0.25 * n(q * 2.03) + 0.125 * n(q * 4.12);
+        float c4 = 0.5 * n(p) + 0.25 * n(p * 2.03) + 0.125 * n(p * 4.12);
+        col *= 1.0 + 0.75 * clamp(c4 - c3, -0.22, 0.14);
         // Sombras suaves entre nubes y brillo arriba.
         col += vec3(0.05) * smoothstep(0.7, 0.95, c2);
         float d = length(vW.xz - vec2(${HALL_CENTER.x.toFixed(1)}, ${HALL_CENTER.z.toFixed(1)}));
@@ -63,6 +68,8 @@ function cloudSea() {
         float a = uK * smoothstep(uHole - 1.2, uHole + 1.0, d) * (0.94 + 0.06 * puff);
         a *= 1.0 - smoothstep(300.0, 420.0, length(vW.xz - uCam.xz));
         gl_FragColor = vec4(col, a);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
       }`,
   });
   const mesh = new THREE.Mesh(geo, mat);
@@ -110,7 +117,7 @@ function puffyClouds(rnd) {
   const geo = mergeGeometries(parts);
   geo.computeVertexNormals();
   // Nubes de algodón: iluminadas desde arriba, con la panza un poco más oscura y borde luminoso.
-  const mat = new THREE.MeshLambertMaterial({ color: '#ffffff', emissive: '#c9d9f2', emissiveIntensity: 0.45, transparent: true, opacity: 0, fog: true });
+  const mat = new THREE.MeshLambertMaterial({ color: '#ffffff', emissive: '#c9d9f2', emissiveIntensity: 0.3, transparent: true, opacity: 0, fog: true });
   const uCam = { value: new THREE.Vector3(HALL_CENTER.x, 0, HALL_CENTER.z) };
   mat.onBeforeCompile = (sh) => {
     sh.uniforms.uCam = uCam;
@@ -250,13 +257,14 @@ export function createHeaven(scene, world, { renderer, bloom = null, hideUp = []
     const isUp = kk > 0.001;
     sea.visible = isUp;
     sea.material.uniforms.uK.value = Math.min(1, kk * 5);
-    sea.material.uniforms.uTint.value.copy(tmp.set('#ebf3fc').lerp(c3('#f7dce9'), 1 - kk));
-    sea.material.uniforms.uShade.value.copy(c3('#9884c4').lerp(c3('#8eb8e6'), smooth(kk)));
+    sea.material.uniforms.uTint.value.copy(tmp.set('#dfe8f1').lerp(c3('#f7dce9'), 1 - kk));
+    sea.material.uniforms.uShade.value.copy(c3('#9884c4').lerp(c3('#86a9d0'), smooth(kk)));
     clouds.visible = isUp;
     clouds.material.opacity = Math.min(0.92, kk * 3.5);
     clouds.material.transparent = clouds.material.opacity < 0.99;
     clouds.material.depthWrite = !clouds.material.transparent;
-    clouds.material.emissive.copy(c3('#c998b8').lerp(c3('#bed4ec'), smooth(kk)));
+    clouds.material.color.set('#ffffff').lerp(c3('#c9d6e4'), smooth(kk));
+    clouds.material.emissive.copy(c3('#c998b8').lerp(c3('#8fb0d4'), smooth(kk)));
     halo.visible = isUp;
     halo.material.opacity = Math.min(0.22, kk * 1.4) * (1 - smooth(kk) * 0.6);
     sun.visible = kk > 0.15;
@@ -274,7 +282,7 @@ export function createHeaven(scene, world, { renderer, bloom = null, hideUp = []
     prepare() { return buildUp().group; },
     // El valle (si ya se armó): pilares para que el trineo del piso 99 no los atraviese.
     get valley() { return up?.valley || null; },
-    setWinter(v) { winter = !!v; up?.valley.setSnow(winter ? 1 : 0); magic.setWinter(winter); },
+    setWinter(v) { winter = !!v; up?.valley.setSnow(winter ? 1 : 0); },
     setCabins(list) { cabinKit = list; up?.valley.setCabins(list); },
     // Piso 0..98 (se muestra como 1..99). `instant`: cambia de una (con las puertas cerradas).
     setFloor(f, instant = false) {

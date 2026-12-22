@@ -1965,7 +1965,7 @@ export function createNavidad(scene, { kit, tier, colliders, ground, pixelRatio 
       const UZ = 9;
       const upSpots = [new THREE.Vector3(UX + 38, 15, UZ + 2)];
       // Lo que hay cerca del salón en el valle (sale de la semilla: siempre lo mismo), ordenado alrededor.
-      const near = valleyItemsNear(HALL_CENTER.x, HALL_CENTER.z, 215)
+      const near = valleyItemsNear(HALL_CENTER.x, HALL_CENTER.z, 215).filter((p) => !p.needle && p.kind !== 'isle')
         .map((p) => ({ ...p, a: Math.atan2(p.z - HALL_CENTER.z, p.x - HALL_CENTER.x) }))
         .sort((p, q) => p.a - q.a);
       const a0 = Math.atan2(UZ - HALL_CENTER.z, UX + 38 - HALL_CENTER.x);
@@ -1985,6 +1985,7 @@ export function createNavidad(scene, { kit, tier, colliders, ground, pixelRatio 
         const mx = p.x + ux * k;
         const mz = p.z + uz * k;
         const c = clear(mx, mz);
+        if (c > 40) continue; // justo ahí hay una aguja altísima
         upSpots.push(new THREE.Vector3(mx, c > -Infinity ? c + 4 : 10 + Math.min(p.topY, q.topY, 30) * 0.4, mz));
       }
       const upRoot = new THREE.Group();
@@ -2001,15 +2002,30 @@ export function createNavidad(scene, { kit, tier, colliders, ground, pixelRatio 
         spots: upSpots,
         extraFloor: clear,
         // Si te metés de costado en un pilar (por debajo de su cima), te empuja hacia afuera.
-        avoid(pos) {
+        // Antes de eso, dobla solo para pasar por al lado (devuelve cuánto girar): los renos ven venir la pared.
+        avoid(pos, fwd, speed, dt) {
           const n = valleyNearest(pos.x, pos.z, pos.y);
-          if (!n || n.d > 2.5) return;
-          const dx = pos.x - n.x;
-          const dz = pos.z - n.z;
-          const l = Math.hypot(dx, dz) || 1;
-          const push = (2.5 - n.d) * 0.35;
-          pos.x += (dx / l) * push;
-          pos.z += (dz / l) * push;
+          if (n && n.d < 3.2) {
+            const dx = pos.x - n.x;
+            const dz = pos.z - n.z;
+            const l = Math.hypot(dx, dz) || 1;
+            const push = Math.min(3.2 - n.d, (4 + (3.2 - n.d) * 9) * dt) + Math.max(0, 0.6 - n.d);
+            pos.x += (dx / l) * push;
+            pos.z += (dz / l) * push;
+          }
+          let turn = 0;
+          for (const d of [5, 11, 18, 27]) {
+            if (d > 9 + speed * 0.9) break;
+            const x = pos.x + fwd.x * d;
+            const z = pos.z + fwd.z * d;
+            const a = valleyNearest(x, z, pos.y);
+            if (!a || a.d > 2.6) continue;
+            // El centro de la aguja, ¿a la izquierda o a la derecha del rumbo? Se va para el otro lado.
+            const side = (a.x - pos.x) * fwd.z - (a.z - pos.z) * fwd.x;
+            const w = (side > 0 ? -1 : 1) * Math.min(1.7, (2.6 - a.d + 2) * 5 / d);
+            if (Math.abs(w) > Math.abs(turn)) turn = w;
+          }
+          return turn;
         },
       });
       rideUp.root = upRoot;

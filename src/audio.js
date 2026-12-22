@@ -212,15 +212,18 @@ const WINTER_WALTZ = [
   [43, G, [[83, 0], [86, 2]]], [40, EM, [[88, 0], [86, 1], [83, 2]]], [50, D7, [[81, 0], [84, 1], [78, 2]]], [43, G, [[79, 0]]],
 ];
 let noiseBuf = null;
-// Cascabeles del vals: un soplo de ruido agudo muy corto.
-function shaker(t, vel = 1) {
+function whiteNoise() {
   if (!noiseBuf) {
     noiseBuf = ctx.createBuffer(1, Math.floor(ctx.sampleRate * 0.25), ctx.sampleRate);
     const d = noiseBuf.getChannelData(0);
     for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
   }
+  return noiseBuf;
+}
+// Cascabeles del vals: un soplo de ruido agudo muy corto.
+function shaker(t, vel = 1) {
   const src = ctx.createBufferSource();
-  src.buffer = noiseBuf;
+  src.buffer = whiteNoise();
   const hp = ctx.createBiquadFilter();
   hp.type = 'highpass';
   hp.frequency.value = 6500;
@@ -742,6 +745,25 @@ export function setFlightWind(k) {
   windBp.frequency.setTargetAtTime(380 + 900 * k, ctx.currentTime, 0.4);
 }
 
+// Un aleteo: una bocanada de aire suave y grave, como una sábana que se sacude.
+export function wingFlap(k = 0.6) {
+  if (!ctx || !soundsOn) return;
+  const t = ctx.currentTime;
+  const src = ctx.createBufferSource();
+  src.buffer = whiteNoise();
+  const bp = ctx.createBiquadFilter();
+  bp.type = 'bandpass';
+  bp.Q.value = 0.7;
+  bp.frequency.setValueAtTime(260, t);
+  bp.frequency.exponentialRampToValueAtTime(620, t + 0.08);
+  bp.frequency.exponentialRampToValueAtTime(190, t + 0.24);
+  const g = ctx.createGain();
+  g.gain.setValueAtTime(0.0001, t);
+  g.gain.exponentialRampToValueAtTime(0.16 * k, t + 0.07);
+  g.gain.exponentialRampToValueAtTime(0.0001, t + 0.245);
+  src.connect(bp).connect(g).connect(sfx);
+  src.start(t);
+}
 // Una estrella del vuelo: campanitas que suben (cada estrella, un escalón más arriba en la escala pentatónica).
 const PENTA = [0, 2, 4, 7, 9];
 export function starChime(n = 0, big = false) {

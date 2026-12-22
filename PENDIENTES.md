@@ -11,6 +11,8 @@ Prioridad: **P0** = verificar/arreglar antes de mostrarlo a más gente, **P1** =
 - [x] Entrar a las cuatro casitas del pueblito (fuego, gata, reloj cucú, árbol, tazas; la panadería vende chocolate).
 - [x] Estrellarse volando con el turbo a fondo: el trineo se prende fuego, te apagás un ratito y tu mascota te trae de vuelta.
 - [x] Ventiscas, pasto que se abre al caminar, pantalla de entrada nueva.
+- [x] Alas de mariposa monarca en el piso 99 (con tu mascota volando al lado), valle nuevo con agujas de piedra, arboledas en flor, bruma
+      en capas y cintas de viento. En el ascensor, un cartel cuenta qué hay arriba de todo.
 - [ ] Ideas: tirarse bolas de nieve, que dé frío en la ventisca y se pase junto al fuego, día y noche según la hora, que tu mascota
       encuentre y te traiga cosas del mundo infinito.
 
@@ -18,7 +20,7 @@ Prioridad: **P0** = verificar/arreglar antes de mostrarlo a más gente, **P1** =
 
 - [x] Personaje nuevo: cara de calaverita con ojos que parpadean, pelo con volumen, lana tejida, bordados de cempasúchil, calaveritas y
       papel picado, bufanda, mitones, botas y gorro. Mascotas con cuerpo continuo, pelaje, ojos y orejas nuevos, y algo abrigado o florido.
-- [ ] Sacar las piezas `char_*` de `blender/bake_models.py` y de `public/ultra/models.bin` (ya no se usan; al volver a hornear).
+- [x] Las piezas `char_*` ya no bajan (`scripts/empaquetar-ultra.mjs` las saltea). Falta borrarlas de `blender/bake_models.py` al volver a hornear.
 - [ ] Mirarlo en un teléfono real: cada personaje tiene ~17.000 vértices (los demás visitantes, ~9.000).
 
 ## ⚡ 22/12/2026: que cargue más rápido
@@ -27,8 +29,8 @@ Prioridad: **P0** = verificar/arreglar antes de mostrarlo a más gente, **P1** =
       dispositivo (AGENTS → Carga, segunda tanda).
 - [ ] Medirlo en un iPhone y un Android reales (los números son de un emulador con la red y el procesador frenados).
 - [ ] Menos programas gráficos: al entrar en Navidad se compilan ~150. Muchos son variantes casi iguales del mismo material.
-- [ ] Partir `main.js` (lo que no hace falta para entrar: guía, libro, tarjetas) y achicar `public/ultra/models.bin` igual que el
-      de Navidad (sólo escritorio).
+- [x] Modelos de la compu (`public/ultra/models.bin`): de 1,2 MB a 0,24 MB de descarga. Partir `main.js` se midió y no conviene
+      (~11 kB de 299; ver AGENTS → Carga, 5b).
 
 ## 🆕 20/12/2026: modo Navidad (nieve, árbol gigante, renos), horneado con Blender
 

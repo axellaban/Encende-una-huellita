@@ -14,7 +14,8 @@ import { glowTexture } from './textures.js';
 // Se puede apagar (false) si en algún teléfono pesa demasiado.
 export const VALLEY_READY = true;
 
-const SUN = new THREE.Vector3(-0.45, 0.8, -0.4).normalize();
+// El sol, más bien bajo: cada columna tiene su lado de luz y su lado de sombra azul.
+const SUN = new THREE.Vector3(-0.66, 0.56, -0.44).normalize();
 
 // Las nubes de algodón y la bruma (heaven.js) se repiten en baldosas de TILE metros alrededor de la cámara.
 export const TILE = 600;
@@ -46,10 +47,10 @@ export function cellItem(ix, iz) {
   if (cellCache.size > 5000) cellCache.clear();
   let it = null;
   const roll = hash(ix, iz, 1);
-  const kind = roll < 0.085 ? 'peak' : roll < 0.24 ? 'mesa' : roll < 0.66 ? 'pillar' : null;
+  const kind = roll < 0.085 ? 'peak' : roll < 0.24 ? 'mesa' : roll < 0.66 ? 'pillar' : roll < 0.74 ? 'isle' : null;
   if (kind) {
     const h2 = hash(ix, iz, 2);
-    const r = kind === 'peak' ? 27 + h2 * 13 : kind === 'mesa' ? 16 + h2 * 9 : 7 + h2 * 9;
+    const r = kind === 'peak' ? 27 + h2 * 13 : kind === 'mesa' ? 16 + h2 * 9 : kind === 'isle' ? 7 + h2 * 6 : 7 + h2 * 9;
     const room = Math.max(0, CELL / 2 - r - 4);
     const x = (ix + 0.5) * CELL + (hash(ix, iz, 3) - 0.5) * 2 * room;
     const z = (iz + 0.5) * CELL + (hash(ix, iz, 4) - 0.5) * 2 * room;
@@ -58,15 +59,19 @@ export function cellItem(ix, iz) {
       const h5 = hash(ix, iz, 5);
       // Cerca del salón más bajitos (no tapan el horizonte); más lejos, más altos.
       const grow = Math.min(1, (dh - CLEAR_R) / 160);
-      const topY = kind === 'peak' ? 50 + h5 * 48 : kind === 'mesa' ? 6 + h5 * 8 + grow * 5 : 8 + h5 * 14 + grow * 12;
+      // Una de cada tres columnas es una aguja altísima: entre ellas se vuela.
+      const tall = kind === 'pillar' && dh > CLEAR_R + 45 && hash(ix, iz, 12) < 0.36 ? 0.45 + 0.55 * grow : 0;
+      const topY = kind === 'peak' ? 50 + h5 * 48 : kind === 'mesa' ? 6 + h5 * 8 + grow * 5 : kind === 'isle' ? 34 + h5 * 34 : 8 + h5 * 14 + grow * 12 + tall * (20 + h5 * 34);
       it = {
         kind, x, z, r, topY, ix, iz, key,
         tpl: Math.floor(hash(ix, iz, 6) * 4),
         rot: hash(ix, iz, 7) * Math.PI * 2,
-        fall: kind === 'mesa' ? hash(ix, iz, 8) < 0.8 : kind === 'pillar' ? hash(ix, iz, 8) < 0.4 : false,
+        fall: kind === 'mesa' ? hash(ix, iz, 8) < 0.8 : kind === 'pillar' ? hash(ix, iz, 8) < 0.4 : kind === 'isle',
         fallA: hash(ix, iz, 9) * Math.PI * 2,
         cabin: kind === 'mesa' && hash(ix, iz, 10) < 0.65,
         seed: hash(ix, iz, 11),
+        // Una arboleda en flor al pie, que asoma de la bruma.
+        grove: kind === 'pillar' && (tall > 0 || hash(ix, iz, 13) < 0.4),
       };
     }
   }
@@ -75,8 +80,51 @@ export function cellItem(ix, iz) {
 }
 
 // Todo lo que hay a menos de R metros de (x, z).
+// Los bosques de piedra: columnas finas y altísimas, agrupadas (hay zonas tupidas y zonas abiertas), entre las que se vuela.
+// Van en una grilla más chica (cuatro por celda) y nunca se meten adentro de lo que ya hay en esa celda.
+const HALF = CELL / 2;
+const needleCache = new Map();
+function needleItem(ix, iz) {
+  const key = `n${ix},${iz}`;
+  if (needleCache.has(key)) return needleCache.get(key);
+  if (needleCache.size > 8000) needleCache.clear();
+  let it = null;
+  const wood = Math.sin(ix * 0.36 + iz * 0.21 + 0.8) + Math.sin(iz * 0.33 - ix * 0.17 + 2.1); // -2..2: qué tan tupido
+  if (hash(ix, iz, 101) < 0.4 + wood * 0.2) {
+    const h = hash(ix, iz, 102);
+    const r = 4.4 + h * 5.2;
+    const room = HALF / 2 - r - 2;
+    const x = (ix + 0.5) * HALF + (hash(ix, iz, 103) - 0.5) * 2 * room;
+    const z = (iz + 0.5) * HALF + (hash(ix, iz, 104) - 0.5) * 2 * room;
+    const dh = Math.hypot(x - HALL_CENTER.x, z - HALL_CENTER.z);
+    const big = cellItem(Math.floor(ix / 2), Math.floor(iz / 2));
+    if (dh > CLEAR_R + 26 && !(big && Math.hypot(big.x - x, big.z - z) < big.r * 1.1 + r + 4)) {
+      const grow = Math.min(1, (dh - CLEAR_R) / 150);
+      it = {
+        kind: 'pillar', needle: true, x, z, r, ix, iz, key,
+        topY: 9 + grow * (12 + hash(ix, iz, 105) ** 1.6 * 62),
+        tpl: Math.floor(hash(ix, iz, 106) * 4),
+        rot: hash(ix, iz, 107) * Math.PI * 2,
+        fall: hash(ix, iz, 108) < 0.12,
+        fallA: hash(ix, iz, 109) * Math.PI * 2,
+        tree: hash(ix, iz, 110),
+        seed: hash(ix, iz, 111),
+        grove: false,
+      };
+    }
+  }
+  needleCache.set(key, it);
+  return it;
+}
+
 export function valleyItemsNear(x, z, R) {
   const out = [];
+  for (let i = Math.floor((x - R) / HALF), i9 = Math.floor((x + R) / HALF); i <= i9; i++) {
+    for (let j = Math.floor((z - R) / HALF), j9 = Math.floor((z + R) / HALF); j <= j9; j++) {
+      const it = needleItem(i, j);
+      if (it && Math.hypot(it.x - x, it.z - z) < R + it.r) out.push(it);
+    }
+  }
   const i0 = Math.floor((x - R) / CELL);
   const i1 = Math.floor((x + R) / CELL);
   const j0 = Math.floor((z - R) / CELL);
@@ -118,7 +166,7 @@ export function valleyNearest(x, z, y) {
       wall = it.r * Math.max(0, 1 - Math.max(0, y) / it.topY) ** (1 / 1.15);
       top = it.topY;
     }
-    if (y > top) continue;
+    if (y > top || (it.kind === 'isle' && y < it.topY - it.r * 1.7)) continue;
     const d = dc - wall;
     if (!best || d < best.d) best = { d, x: it.x, z: it.z, it };
   }
@@ -160,13 +208,24 @@ const VERT = /* glsl */ `
 
 // Bruma: lo lejano se aclara hacia el color del cielo y, al borde de lo que existe, ya es casi el horizonte (así no
 // se nota cuando algo aparece o desaparece); la base se funde con el mar de nubes (y = -0,4).
+//
+// Entre capa y capa, el aire se pone azul (lo de atrás siempre más pálido que lo de adelante) y la bruma sube desde las
+// nubes por las paredes, más alta cuanto más lejos: así se lee la profundidad del valle.
 const HAZE_GLSL = /* glsl */ `
+  #ifndef LOW_Y
+  #define LOW_Y 8.5
+  #endif
   uniform vec3 uHaze; uniform vec3 uHorizon;
   vec3 haze(vec3 c, vec3 w){
     float d = length(w.xz - cameraPosition.xz);
-    c = mix(c, uHaze, smoothstep(140.0, 360.0, d) * 0.5);
+    vec3 air = uHaze * vec3(0.66, 0.82, 1.02);
+    c = mix(c, air, (1.0 - exp(-d * 0.0052)) * 0.62);
+    c = mix(c, uHaze, smoothstep(120.0, 340.0, d) * 0.6);
     c = mix(c, mix(uHaze, uHorizon, 0.55), smoothstep(235.0, ${(VIEW_R - 18).toFixed(1)}, d));
-    float low = 1.0 - smoothstep(-0.3, 8.5, w.y);
+    float wave = sin(w.x * 0.045 + w.z * 0.03) + sin(w.z * 0.06 - w.x * 0.02 + 1.7);
+    float bank = 1.0 - smoothstep(2.0, 15.0 + wave * 3.0 + d * 0.06, w.y);
+    c = mix(c, uHaze, bank * smoothstep(20.0, 170.0, d) * 0.72);
+    float low = 1.0 - smoothstep(-0.3, LOW_Y, w.y);
     return mix(c, uHaze, low * 0.94);
   }`;
 
@@ -192,8 +251,27 @@ function terrainMaterial(U) {
         float st = sin(vW.y * 1.25 + n3(vW * 0.05 + seed) * 6.0);
         base *= 0.9 + 0.1 * st;
         base *= 0.82 + 0.26 * g + 0.1 * g2;
+        // Chorreaduras verticales de agua y tiempo, como en las columnas de piedra caliza.
+        float drip = n3(vec3(vW.x * 0.9, vW.y * 0.06, vW.z * 0.9) + seed);
+        // Relieve: la luz sigue los surcos y las grietas (el alto del dibujo inclina la normal).
+        float hgt = drip * 1.3 + g * 1.9 + g2 * 0.45;
+        if (vInfo.z > 1.5) hgt += n3(vW * 0.085 + seed) * 9.0 + abs(n3(vW * 0.16 + seed * 2.0) - 0.5) * 7.0;
+        vec3 dpx = dFdx(vW);
+        vec3 dpy = dFdy(vW);
+        vec3 r1 = cross(dpy, n);
+        vec3 r2 = cross(n, dpx);
+        float det = dot(dpx, r1);
+        vec3 slope = sign(det) * (dFdx(hgt) * r1 + dFdy(hgt) * r2) / max(abs(det), 1e-6);
+        slope *= min(1.0, 1.6 / max(length(slope), 1e-4));
+        // En las mesetas planas casi nada (la nieve de arriba es lisa).
+        slope *= 1.0 - 0.85 * smoothstep(0.55, 0.9, n.y);
+        vec3 ng = n;
+        n = normalize(n - slope * (0.85 / (1.0 + distance(vW, cameraPosition) * 0.004)) + vec3(0.0, 1e-4, 0.0));
+        base *= 0.72 + 0.5 * drip;
+        vec3 nS = normalize(mix(ng, n, 0.4)); // para la nieve: sin el grano de cada píxel
+        base = mix(base, vec3(0.16, 0.3, 0.27), smoothstep(0.55, 0.8, n3(vec3(vW.x * 0.3, vW.y * 0.09, vW.z * 0.3) + seed * 1.7)) * 0.5);
         float cr = abs(n3(vW * vec3(0.16, 0.045, 0.16) + seed * 3.0) - 0.5);
-        base *= mix(0.55, 1.0, smoothstep(0.0, 0.03, cr));
+        base *= mix(vInfo.z > 1.5 ? 0.9 : 0.68, 1.0, smoothstep(0.0, 0.03, cr));
         // Líquenes dorados sueltos.
         base = mix(base, vec3(0.7, 0.6, 0.36), smoothstep(0.6, 0.85, n3(vW * 0.21 + 9.0)) * 0.18);
         // Arriba: musgo (o nieve en invierno). En las montañas, nieve sobre la línea de nieve.
@@ -203,16 +281,16 @@ function terrainMaterial(U) {
         if (vInfo.z > 1.5) {
           float line = top * mix(0.68, 0.5, uSnow) + (n3(vW * 0.06 + seed) - 0.5) * 14.0;
           // Sobre la línea de nieve, la roca asoma en las caras más empinadas y en vetas.
-          float steep = smoothstep(0.18, 0.5, n.y + (g - 0.5) * 0.5 + (n3(vW * vec3(0.5, 0.08, 0.5) + seed) - 0.5) * 0.5);
+          float steep = smoothstep(0.18, 0.5, nS.y + (g - 0.5) * 0.5 + (n3(vW * vec3(0.5, 0.08, 0.5) + seed) - 0.5) * 0.5);
           cap = smoothstep(line - 3.0, line + 3.0, vW.y) * mix(steep, 1.0, smoothstep(top * 0.86, top * 0.95, vW.y));
-          cap = max(cap, smoothstep(0.6, 0.85, n.y + (g - 0.5) * 0.4) * smoothstep(line * 0.55, line, vW.y));
+          cap = max(cap, smoothstep(0.6, 0.85, nS.y + (g - 0.5) * 0.4) * smoothstep(line * 0.55, line, vW.y));
           // Canaletas de nieve que bajan por las laderas.
           float gully = smoothstep(0.62, 0.7, n3(vec3(atan(vW.z, vW.x + 1e-4) * 9.0, vW.y * 0.05, seed)));
           cap = max(cap, gully * smoothstep(line * 0.45, line * 0.9, vW.y) * 0.9);
         } else {
           float depth = top - vW.y;
           cap = 1.0 - smoothstep(1.2 + jag, 4.2 + jag * 1.8, depth);
-          cap = max(cap, smoothstep(0.62, 0.85, n.y + (g - 0.5) * 0.3) * (1.0 - smoothstep(8.0, 22.0, depth)));
+          cap = max(cap, smoothstep(0.62, 0.85, nS.y + (g - 0.5) * 0.3) * (1.0 - smoothstep(8.0, 22.0, depth)));
         }
         vec3 moss = vec3(0.34, 0.56, 0.26) * (0.8 + 0.4 * g);
         // La nieve no pasa de ~0,9 con el sol de frente: si no, el bloom la vuelve un manchón blanco.
@@ -222,13 +300,15 @@ function terrainMaterial(U) {
         base = mix(base, capC, cap);
         float snowK = cap * (vInfo.z > 1.5 ? 1.0 : uSnow);
         float sun = max(dot(n, uSun), 0.0);
-        float lit = 0.36 + 0.9 * sun + 0.18 * max(n.y, 0.0);
-        lit = mix(lit, 0.34 + 0.66 * sun + 0.1 * max(n.y, 0.0), snowK);
+        float lit = 0.3 + 1.05 * sun + 0.16 * max(n.y, 0.0);
+        lit = mix(lit, 0.3 + 0.62 * sun + 0.1 * max(n.y, 0.0), snowK);
         vec3 c = base * lit;
         // Al sol la nieve se entibia apenas; a la sombra, azul.
         c *= mix(vec3(1.0), vec3(1.04, 1.0, 0.95), sun * snowK);
         // Del lado de la sombra, la nieve toma el azul del cielo.
         c += vec3(0.03, 0.06, 0.12) * (1.0 - sun) * snowK;
+        // Y la piedra también: sombra azul, no gris.
+        c = mix(c * vec3(0.72, 0.92, 1.28), c * vec3(1.08, 1.0, 0.9), smoothstep(0.0, 0.5, sun));
         // Destellos de la nieve al sol.
         c += vec3(0.9) * step(0.9955, hh3(floor(vW * 7.0))) * snowK * (0.4 + sun);
         gl_FragColor = vec4(haze(c, vW), 1.0);
@@ -242,6 +322,7 @@ function terrainMaterial(U) {
 function plainMaterial(U) {
   return new THREE.ShaderMaterial({
     fog: false,
+    defines: { LOW_Y: '3.6' }, // las arboledas del pie asoman de la bruma
     vertexColors: true,
     uniforms: U,
     vertexShader: VERT,
@@ -254,12 +335,17 @@ function plainMaterial(U) {
         if (vW.y < -0.35) discard;
         vec3 n = normalize(vN);
         vec3 base = vC * (0.88 + 0.24 * n3(vW * 0.9));
+        float sat = max(max(vC.r, vC.g), vC.b) - min(min(vC.r, vC.g), vC.b);
+        float bloom = step(0.12, sat) * step(vC.g, vC.r) * step(0.12, vC.b);
+        // Las copas en flor: racimos (manchitas claras y huecos oscuros) y una superficie despareja, no una pelota.
+        float f1 = n3(vW * 1.9);
+        float f2 = n3(vW * 4.7 + 3.0);
+        n = normalize(n + (vec3(f1, f2, n3(vW * 2.7 + 9.0)) - 0.5) * 1.5 * bloom);
+        base = mix(base, vC * (0.5 + 0.55 * f1 + 0.45 * f2) + vec3(0.12, 0.05, 0.08) * step(0.72, f2), bloom);
         if (uSnow > 0.0) {
           float up = n.y + (hh3(floor(vW * 1.7)) - 0.5) * 0.35;
           float k = smoothstep(0.3, 0.6, up);
-          float sat = max(max(vC.r, vC.g), vC.b) - min(min(vC.r, vC.g), vC.b);
-          float bloom = step(0.18, sat) * step(vC.g, vC.r) * step(0.12, vC.b);
-          k = max(k, bloom * (0.45 + 0.4 * smoothstep(-0.2, 0.7, n.y)));
+          k = mix(k, 0.55 * smoothstep(0.35, 0.9, n.y), bloom);
           vec3 snow = vec3(0.72, 0.76, 0.83) * (0.92 + 0.08 * hh3(floor(vW * 6.0)));
           base = mix(base, snow, clamp(k, 0.0, 1.0) * uSnow);
           base += vec3(0.5) * step(0.995, hh3(floor(vW * 9.0))) * k * uSnow;
@@ -384,13 +470,18 @@ function tint(geo, palette, rnd, bands = 7) {
   geo.setAttribute('color', new THREE.BufferAttribute(a, 3));
   return geo;
 }
-const ROCK = [col('#7b6d90'), col('#665c80'), col('#857590'), col('#6e6488')];
+const ROCK = [col('#66688a'), col('#50587a'), col('#75708c'), col('#5a6082')];
 const MESA_ROCK = [col('#8a7a78'), col('#7a6c84'), col('#94847a')];
 const PEAK_ROCK = [col('#6a7088'), col('#555b74'), col('#7d7f92'), col('#636072')];
 
 // Pilar de radio 1 y alto 1 (de y = -1 a y = 0), facetado e irregular. La instancia lo estira a su tamaño.
 function pillarTpl(rnd) {
-  const g = new THREE.CylinderGeometry(0.72 + rnd() * 0.25, 1, 1, 18, 16, false).translate(0, -0.5, 0);
+  const w = 0.72 + rnd() * 0.25;
+  const prof = [];
+  for (let j = 0; j <= 15; j++) prof.push(new THREE.Vector2(1 + (w - 1) * (j / 15), -1 + (j / 15) * 0.93));
+  // La cabeza, redondeada por la lluvia.
+  for (const [r, y] of [[0.9, -0.03], [0.66, -0.012], [0.34, -0.003], [0.001, 0]]) prof.push(new THREE.Vector2(w * r, y));
+  const g = new THREE.LatheGeometry(prof, 18);
   const p = g.attributes.position;
   const seed = rnd() * 100;
   const ledges = 3 + Math.floor(rnd() * 3);
@@ -399,7 +490,7 @@ function pillarTpl(rnd) {
     const y = p.getY(i);
     const z = p.getZ(i);
     const a = Math.atan2(z, x);
-    const top = y > -0.001;
+    const top = y > -0.03;
     // Columnas de roca (pliegues verticales), cornisas que salen un poco (escalones por altura) y ruido fino.
     const ledge = 0.05 * Math.max(0, Math.sin((y * ledges + seed * 0.1) * Math.PI * 2 + Math.sin(a * 2 + seed)));
     const k = 1 + 0.14 * Math.sin(a * 3 + seed + y * 5) + 0.08 * Math.sin(a * 5 - y * 9 + seed * 2)
@@ -409,6 +500,61 @@ function pillarTpl(rnd) {
   // El índice se saca después de deformar: los vértices compartidos se mueven juntos y no quedan rajaduras.
   g.copy(g.toNonIndexed());
   tint(g, ROCK, rnd);
+  g.computeVertexNormals();
+  return g;
+}
+// Aguja: un racimo de columnas de distinta altura pegadas entre sí, con la punta quebrada en diagonal. LEDGES: dónde queda
+// el escalón más ancho de cada molde (x, z, alto), para plantarle un arbolito.
+const LEDGES = [];
+function needleTpl(rnd) {
+  const parts = [];
+  const a0 = rnd() * 6.28;
+  const cols = [[0, 0, 0.6, 1], [0.5, a0, 0.46, 0.95 - rnd() * 0.05], [0.54, a0 + 2 + rnd() * 0.5, 0.4, 0.86 - rnd() * 0.06], [0.56, a0 + 4 + rnd() * 0.6, 0.36, 0.76 - rnd() * 0.06]];
+  for (const [d, a, r, h] of cols) {
+    const g = new THREE.CylinderGeometry(r * (0.62 + rnd() * 0.16), r * 1.12, h, 11, 9, false).translate(0, -1 + h / 2, 0);
+    const p = g.attributes.position;
+    const seed = rnd() * 100;
+    const slant = rnd() * 6.28;
+    const top = -1 + h;
+    for (let i = 0; i < p.count; i++) {
+      const x = p.getX(i);
+      let y = p.getY(i);
+      const z = p.getZ(i);
+      const an = Math.atan2(z, x);
+      const up = (y + 1) / h;
+      const k = 1 + 0.13 * Math.sin(an * 3 + seed + y * 14) + 0.09 * Math.sin(an * 5 - y * 23 + seed) + 0.07 * Math.sin(y * 37 + seed);
+      // La punta, cortada en diagonal: un canto alto y otro más bajo (el centro queda en su lugar para el árbol).
+      if (up > 0.999) y += Math.min(0, (x * Math.cos(slant) + z * Math.sin(slant)) * 0.16) - 0.012 * Math.abs(Math.sin(an * 4 + seed));
+      p.setXYZ(i, x * k + Math.cos(a) * d + 0.05 * Math.sin(up * 5 + seed) * up, Math.min(y, top), z * k + Math.sin(a) * d);
+    }
+    const q = g.toNonIndexed();
+    paint(q, ROCK[Math.floor(rnd() * 4)]);
+    q.computeVertexNormals();
+    parts.push(q);
+  }
+  LEDGES.push([Math.cos(cols[1][1]) * cols[1][0], Math.sin(cols[1][1]) * cols[1][0], 1 - cols[1][3]]);
+  return mergeGeometries(parts);
+}
+// Isla flotante: de radio 1, arriba en y = 0; abajo la piedra se afina en puntas, como una raíz.
+function isleTpl(rnd) {
+  const g = new THREE.CylinderGeometry(1, 0.02, 1.5, 22, 12, false).translate(0, -0.75, 0);
+  const p = g.attributes.position;
+  const seed = rnd() * 100;
+  for (let i = 0; i < p.count; i++) {
+    const x = p.getX(i);
+    const y = p.getY(i);
+    const z = p.getZ(i);
+    if (y > -0.001) { p.setY(i, 0.02 * Math.sin(x * 5 + seed)); continue; }
+    const a = Math.atan2(z, x);
+    const d = -y / 1.5;
+    // Se afina rápido y después cuelga: puntas desparejas según el ángulo.
+    const w = (1 - d) ** 0.35 * (0.62 + 0.38 * (1 - d) ** 2);
+    const r0 = Math.max(1e-3, Math.hypot(x, z));
+    const k = (w * (1 + 0.16 * Math.sin(a * 3 + seed + d * 4) + 0.1 * Math.sin(a * 7 - d * 9 + seed)) + 0.05 * Math.abs(Math.sin(a * 11 + d * 13))) / r0;
+    p.setXYZ(i, x * k, y * (0.8 + 0.3 * Math.sin(a * 2 + seed) * d), z * k);
+  }
+  g.copy(g.toNonIndexed());
+  tint(g, ROCK, rnd, 5);
   g.computeVertexNormals();
   return g;
 }
@@ -438,31 +584,41 @@ function mesaTpl(rnd) {
 }
 // Montaña: cono con crestas, de la base (bajo las nubes) a la cumbre en y = 1.
 function peakTpl(rnd) {
-  const R = 22;
-  const H = 14;
+  const R = 44;
+  const H = 20;
   const pos = [];
+  const idx = [];
   const seed = rnd() * 100;
-  const ridge = 3 + Math.floor(rnd() * 3);
-  const at = (i, j) => {
-    const t = j / H;
-    const a = (i / R) * Math.PI * 2;
-    const rad = (1 - t) ** 0.85 * (1 + (0.16 * Math.sin(a * ridge + seed) + 0.08 * Math.sin(a * 7 + seed * 2 + t * 4)) * (1 - t * 0.5));
-    const y = -0.3 + t * 1.3 + (j === H ? 0 : 0.03 * Math.sin(a * 5 + seed + t * 9));
-    return [Math.cos(a) * rad, Math.min(1, y), Math.sin(a) * rad];
+  const ridge = 2 + Math.floor(rnd() * 2);
+  // Filos que bajan desde la cumbre y se abren (el seno en valor absoluto da un canto vivo), con otros más finos entre medio.
+  const at = (a, d) => {
+    const bend = d * 1.6 * Math.sin(seed) + 0.35 * Math.sin(d * 7 + seed);
+    const big = Math.abs(Math.sin(a * ridge * 0.5 + seed + bend));
+    const fine = Math.abs(Math.sin(a * (ridge * 1.5 + 1) + seed * 2 - bend * 2));
+    const cut = Math.min(1, d * 4) * (1 - d * 0.3);
+    const y = (1 - d) ** 1.22 * (1 - cut * (0.52 * (1 - big) ** 0.7 + 0.2 * (1 - fine)));
+    return y + 0.02 * Math.sin(a * 13 + d * 19 + seed) * cut * (1 - d);
   };
-  for (let j = 0; j < H; j++) {
+  for (let j = 0; j <= H; j++) {
+    const d = (j / H) ** 1.12;
     for (let i = 0; i < R; i++) {
-      const a = at(i, j);
-      const b = at(i + 1, j);
-      const c = at(i + 1, j + 1);
-      const d = at(i, j + 1);
-      pos.push(...a, ...d, ...b, ...b, ...d, ...c);
+      const a = (i / R) * Math.PI * 2 + (j % 2) * (Math.PI / R);
+      const rr = d * (1 + 0.1 * Math.sin(a * 3 + seed) + 0.05 * Math.sin(a * 7 + seed * 3));
+      pos.push(Math.cos(a) * rr, j === H ? -0.3 : at(a, d), Math.sin(a) * rr);
+      if (j < H) {
+        const n = (i + 1) % R;
+        const p = j * R;
+        if (j % 2) idx.push(p + i, p + R + n, p + R + i, p + i, p + n, p + R + n);
+        else idx.push(p + i, p + n, p + R + i, p + n, p + R + n, p + R + i);
+      }
     }
   }
-  const g = new THREE.BufferGeometry();
+  let g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-  tint(g, PEAK_ROCK, rnd);
+  g.setIndex(idx);
   g.computeVertexNormals();
+  g = g.toNonIndexed();
+  paint(g, PEAK_ROCK[Math.floor(rnd() * 4)]); // de un solo color: las vetas las pone el shader
   return g;
 }
 // Árboles en flor para un pilar de radio 1 (arriba en y = 0): tronquitos y copas facetadas en masas de color.
@@ -561,17 +717,19 @@ export function createValley(scene, { tier } = {}) {
   const fallMat = fallMaterial(U);
   const rnd = rand(4243);
 
-  const pillars = Array.from({ length: 4 }, () => pool(pillarTpl(rnd), rockMat, 26));
+  const pillars = Array.from({ length: 4 }, () => pool(pillarTpl(rnd), rockMat, 28));
   const mesas = Array.from({ length: 2 }, () => pool(mesaTpl(rnd), rockMat, 14));
   const peaks = Array.from({ length: 2 }, () => pool(peakTpl(rnd), rockMat, 12));
-  const blooms = Array.from({ length: 4 }, () => pool(bloomTpl(rnd), plainMat, 26));
+  const needles = Array.from({ length: 4 }, () => pool(needleTpl(rnd), rockMat, 48));
+  const isles = Array.from({ length: 2 }, () => pool(isleTpl(rnd), rockMat, 8));
+  const blooms = Array.from({ length: 4 }, () => pool(bloomTpl(rnd), plainMat, 56));
   const pines = pool(pineTpl(), plainMat, low ? 130 : 280);
   const lakes = pool(new THREE.CircleGeometry(1, 40), lakeMat, 14);
-  const falls = pool(new THREE.PlaneGeometry(1, 1).translate(0, -0.5, 0), fallMat, 40);
+  const falls = pool(new THREE.PlaneGeometry(1, 1).translate(0, -0.5, 0), fallMat, 64);
   falls.renderOrder = 2;
   const BRIDGE_L = [34, 52];
   const bridges = BRIDGE_L.map((L) => pool(bridgeTpl(L), plainMat, 10));
-  const all = [...pillars, ...mesas, ...peaks, ...blooms, pines, lakes, falls, ...bridges];
+  const all = [...pillars, ...needles, ...isles, ...mesas, ...peaks, ...blooms, pines, lakes, falls, ...bridges];
   group.add(...all);
   // Las cabañitas (con el paquete de Navidad): las mismas casas del pueblito, con sus ventanas encendidas.
   let cabins = null;
@@ -642,7 +800,7 @@ export function createValley(scene, { tier } = {}) {
       if (!born.has(it.key)) born.set(it.key, first ? -100 : now);
       info[0] = it.topY;
       info[1] = born.get(it.key);
-      info[2] = it.kind === 'pillar' ? 0 : it.kind === 'mesa' ? 1 : 2;
+      info[2] = it.kind === 'pillar' || it.kind === 'isle' ? 0 : it.kind === 'mesa' ? 1 : 2;
       info[3] = it.seed;
       Q.setFromAxisAngle(Y, it.rot);
       if (it.kind === 'peak') {
@@ -650,11 +808,41 @@ export function createValley(scene, { tier } = {}) {
         put(peaks[it.tpl % 2], M, info);
         continue;
       }
+      if (it.kind === 'isle') {
+        // Una isla que flota: la piedra cuelga abajo, el bosquecito arriba y un hilo de agua que se deshace en el aire.
+        M.compose(P.set(it.x, it.topY, it.z), Q, S.set(it.r, it.r * 1.25, it.r));
+        put(isles[it.tpl % 2], M, info);
+        M.compose(P.set(it.x, it.topY + 0.1, it.z), Q, S.set(it.r * 1.15, it.r * 1.1, it.r * 1.15));
+        put(blooms[it.tpl], M, info);
+        Q.setFromAxisAngle(Y, -it.fallA + Math.PI / 2);
+        M.compose(P.set(it.x + Math.cos(it.fallA) * it.r * 0.98, it.topY - 0.2, it.z + Math.sin(it.fallA) * it.r * 0.98), Q, S.set(1.6 + it.seed, it.r * 2.6, 1));
+        put(falls, M, info);
+        continue;
+      }
       M.compose(P.set(it.x, it.topY, it.z), Q, S.set(it.r, it.topY + 45, it.r));
-      put(it.kind === 'mesa' ? mesas[it.tpl % 2] : pillars[it.tpl], M, info);
-      if (it.kind === 'pillar') {
+      if (it.needle) {
+        put(needles[it.tpl], M, info);
+        // Un par de árboles arriba y otro en el escalón (los moldes de copas tienen de cinco a ocho: van chicos y apretados).
+        if (it.tree < (low ? 0.45 : 0.8)) {
+          M.compose(P.set(it.x, it.topY - 0.3, it.z), Q, S.set(it.r * 0.62, it.r * 0.8, it.r * 0.62));
+          put(blooms[(it.tpl + Math.floor(it.seed * 3)) % 4], M, info);
+        }
+        if (it.tree > 0.35) {
+          const [lx, lz, drop] = LEDGES[it.tpl];
+          P.set(lx * it.r, 0, lz * it.r).applyQuaternion(Q);
+          M.compose(P.set(it.x + P.x, it.topY - drop * (it.topY + 45) - 0.3, it.z + P.z), Q, S.set(it.r * 0.6, it.r * 0.75, it.r * 0.6));
+          if (P.y > 1) put(blooms[(it.tpl + 2) % 4], M, info);
+        }
+      } else put(it.kind === 'mesa' ? mesas[it.tpl % 2] : pillars[it.tpl], M, info);
+      if (it.needle) { /* ya está */ } else if (it.kind === 'pillar') {
         M.compose(P.set(it.x, it.topY, it.z), Q, S.set(it.r, it.r, it.r));
         put(blooms[(it.tpl + Math.floor(it.seed * 3)) % 4], M, info);
+        if (it.grove) {
+          const g = it.r * 1.5 + 5;
+          Q.setFromAxisAngle(Y, it.rot + 2.1);
+          M.compose(P.set(it.x, -1.2, it.z), Q, S.set(g, 15 + it.seed * 8, g));
+          put(blooms[(it.tpl + 1 + Math.floor(it.seed * 5)) % 4], M, info);
+        }
       } else {
         // El lago (corrido hacia la cascada) y pinos alrededor, menos en la salida del agua y junto a la cabaña.
         const lx = it.x + Math.cos(it.fallA) * it.r * 0.2;
@@ -678,7 +866,7 @@ export function createValley(scene, { tier } = {}) {
         }
       }
       if (it.fall) {
-        const w = it.kind === 'mesa' ? 4 + it.seed * 4 : 2.5 + it.r * 0.25;
+        const w = it.kind === 'mesa' ? 4 + it.seed * 4 : 2 + it.r * 0.22;
         const len = it.topY + 30;
         const rr = it.kind === 'mesa' ? it.r * 0.99 : it.r * 1.02;
         Q.setFromAxisAngle(Y, -it.fallA + Math.PI / 2);
@@ -688,7 +876,7 @@ export function createValley(scene, { tier } = {}) {
     }
     // Puentes colgantes entre pilares vecinos (hacia +x y hacia +z, para no repetirlos).
     for (const a of items) {
-      if (a.kind !== 'pillar') continue;
+      if (a.kind !== 'pillar' || a.needle) continue;
       for (const [di, dj, k] of [[1, 0, 20], [0, 1, 21]]) {
         if (hash(a.ix, a.iz, k) > 0.42) continue;
         const b = cellItem(a.ix + di, a.iz + dj);
@@ -700,6 +888,8 @@ export function createValley(scene, { tier } = {}) {
         if (gap < 14 || gap > 62) continue;
         const ux = dx / dd;
         const uz = dz / dd;
+        // Si una aguja quedó en el camino, no hay puente.
+        if (items.some((c) => { if (!c.needle) return false; const u = (c.x - a.x) * ux + (c.z - a.z) * uz; return u > 0 && u < dd && Math.abs((c.x - a.x) * uz - (c.z - a.z) * ux) < c.r + 2; })) continue;
         const pa = new THREE.Vector3(a.x + ux * a.r * 0.75, a.topY + 0.2, a.z + uz * a.r * 0.75);
         const pb = new THREE.Vector3(b.x - ux * b.r * 0.75, b.topY + 0.2, b.z - uz * b.r * 0.75);
         const ti = gap > 43 ? 1 : 0;
@@ -754,11 +944,11 @@ export function createValley(scene, { tier } = {}) {
       const e = Math.min(1, (k - 0.02) / 0.16);
       U.uRise.value = (1 - e * e * (3 - 2 * e)) * 55;
       if (cabins) for (const c of cabins) { c.visible = U.uRise.value < 0.5; c.userData.glow.visible = c.visible; }
-      if (fogColor) U.uHaze.value.copy(fogColor).lerp(tmp.set('#ffffff'), 0.18);
+      if (fogColor) U.uHaze.value.copy(fogColor).lerp(tmp.set('#ffffff'), 0.06);
       if (horizon) U.uHorizon.value.copy(horizon);
       for (const m of mists) {
-        m.material.color.copy(U.uHaze.value).lerp(tmp.set('#ffffff'), 0.35);
-        m.material.opacity = 0.28 * e;
+        m.material.color.copy(U.uHaze.value).lerp(tmp.set('#ffffff'), 0.12);
+        m.material.opacity = 0.26 * e;
       }
     },
     update(t) {

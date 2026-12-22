@@ -91,7 +91,7 @@ Node 22. Sin dependencias de servidor (sólo `three` y `vite`).
     `teleportCamera`). `follow({ path, duration, done })` vuela de vuelta detrás del personaje.
     La cámara se acorta si un muro (`colliders.segments`) o un poste/tronco (`colliders.circles`)
     queda en el medio. `createBlocker(colliders)` es la colisión compartida con los espíritus.
-  - `skymagic.js`: cometas, estrellas fugaces, bancos de nubes, islas flotantes y pájaros de luz
+  - `skymagic.js`: cometas, estrellas fugaces, bancos de nubes y pájaros de luz
     (`setK(k)` desde `heaven.js`). La Vía Láctea, las nebulosas y los cirros están en el shader del
     cielo de `world.js`. `watercolor.js`: el pase final de acuarela (Opciones → Estilo acuarela).
   - `src/floors.js`: nombres propios de los 99 pisos y de los 10 pasillos (no usar los del original).
@@ -164,8 +164,8 @@ Node 22. Sin dependencias de servidor (sólo `three` y `vite`).
     canvas más grandes y les multiplica el detalle (`setSurfacePack`), y `applySurfaces` cambia los Lambert
     marcados con `userData.surface` por Standard; (2) cielo HDR horneado como luz y reflejos
     (`scene.environment`); (3) un pase de color final (viñeta + tonos); (4) más pasto/flores/luces y sombras
-    del sol a 2048; (5) **modelos horneados** (`public/ultra/models.bin`, formato propio, sin glTF: cabecera JSON
-    + posiciones, normales con filos duros, oclusión por vértice e índices): `loadKit()` en `ultra.js` arma
+    del sol a 2048; (5) **modelos horneados** (`blender/salida/models.bin` → `node scripts/empaquetar-ultra.mjs` → `public/ultra/models.bin`, de
+    1,2 MB a 0,24 MB de descarga; lo lee `meshpack.js`: posiciones, normales con filos duros, oclusión por vértice e índices): `loadKit()` en `ultra.js` arma
     geometrías con la oclusión en `color`, y `buildHall(scene, colliders, tier, kit)` las usa: marco de los nichos
     (`kit.niche`), cuadritos de las vitrinas (`kit.cell`), mantel de los tres escalones de la ofrenda con cordón
     dorado (`kit.altar_cloth`/`altar_trim`; los papeles picados siguen aparte) y el marco de Luca con rosetones y
@@ -313,8 +313,8 @@ Node 22. Sin dependencias de servidor (sólo `three` y `vite`).
     antes de `VIEW_R`. Las cabañas son `house_b`/`house_a` del pueblito (`xmas.cabinKit` → `heaven.setCabins`), sólo en
     mesetas que ya terminaron de subir. Choques del trineo: `valleyClearance(x, z)` (alto de lo que hay debajo) y
     `valleyNearest(x, z, y)` (lo más cercano, para empujar). Las nubes de algodón (`heaven.js`) se repiten cada `TILE`
-    (600 m) con `WRAP_GLSL` y el mar de nubes va con la cámara. En Navidad (`heaven.setWinter(true)` → `valley.setSnow`
-    y `magic.setWinter`, que también neva las islas flotantes de `skymagic.js`) todo queda nevado. **La nieve, el hielo y
+    (600 m) con `WRAP_GLSL` y el mar de nubes va con la cámara. En Navidad (`heaven.setWinter(true)` → `valley.setSnow`)
+    todo queda nevado. **La nieve, el hielo y
     las cascadas no pasan de ~0,9 de brillo** con el sol de frente: más que eso y el bloom las vuelve un manchón blanco.
     Los pilares son cilindros con pliegues y cornisas deformados **antes** de sacar el índice (si no, se rajan) y el color
     de cada cara sale de franjas por altura (`tint`), no al azar.
@@ -425,6 +425,20 @@ Node 22. Sin dependencias de servidor (sólo `three` y `vite`).
     **Pasto que se abre** al caminar: `uFeet` (`flora.js`), vos y tu mascota.
     **La entrada** (`#splash`): el dibujo de la espera es un SVG en `index.html` (`.splash-scene`; `html.sin-nieve` lo saca de la Navidad, lo pone
     `boot.js`) y cuando el jardín está listo (`.ready`) se va y queda el 3D de verdad con la cámara que respira (`waitingShot`).
+    **Alas de monarca** (`src/scene/wings.js`, se baja al subir de piso: `ensureWings`): en la terraza de los pisos donde el valle ya salió de
+    las nubes, el botón de acción es "🦋 Volar" (`canFly`, `boardWings`). Por fuera es igual que un trineo (mismas funciones y misma
+    pantalla: `hudFor(true)` cambia los dibujitos). Planeo con peso: la picada acelera, la subida frena, el turbo aletea. 12 enjambres (un
+    dibujo, todo en el shader) que se suman y te acompañan **por delante y alrededor** (atrás taparían la cámara). Tu mascota vuela al lado
+    con sus alitas (`seat.run` en `spirits.js` = galopa en el aire). No se choca: `valleyNearest` desvía y las nubes devuelven. "Volver"
+    trepa los picos que haya en el medio. `createWindRibbons`: las cintas de viento de todos los pisos altos. En la tradición, las monarcas
+    son las almas que vuelven: no convertirlas en puntos ni premios.
+    **El valle** (22/12): agujas (`needleItem`, grilla de 46 m, zonas tupidas y abiertas, siempre lejos de lo que hay en su celda), islas
+    flotantes (`isle`; reemplazan a las toscas de `skymagic.js`), arboledas al pie, relieve en la luz de la roca (`hgt` con `dFdx`) y aire en
+    capas azules (`HAZE_GLSL`, `LOW_Y`). Los colores van en `HEAVEN` (`heaven.js`): nada pasa de ~0,9 o el bloom lava todo en blanco.
+    El trineo del 99 **esquiva** las agujas (`avoid` en `navidad.js` devuelve cuánto girar) y trepa a 20 m/s como mucho: sin ese tope
+    subía a 125 m/s al rozar un pico. Las estrellas no se ponen sobre agujas ni islas.
+    **Shaders propios en calidad Ahorro**: no hay composer, así que tienen que terminar con `#include <tonemapping_fragment>` y
+    `#include <colorspace_fragment>` (al cielo y al mar de nubes les faltaban y se veían mucho más oscuros que en Media/Alta).
   - **Emoción** (22/12): (1) `ornaments.js`: medallones con la foto de cada huellita en el árbol de la plazoleta (Luca y las tuyas
     primero, el resto rota por día; `dressTree()` en `main.js`); tocarlos abre su obituario. (2) **Reencuentro**: la primera vez
     que sacás a pasear a tu mascota en cada visita aparece lejos, te reconoce y viene corriendo (estado `reunion` en `spirits.js`,
@@ -548,6 +562,8 @@ Node 22. Sin dependencias de servidor (sólo `three` y `vite`).
     (4) **`renderer.capabilities.getMaxAnisotropy()` apenas se crea el renderer**: preguntado más tarde hace cola atrás de los
     shaders (0,5 s con la página frenada).
     (5) **Espíritus de a uno por cuadro** (`arriving` en `spirits.js`): los tres primeros ya, el resto mientras se ve la entrada.
+    (5b) **Medido y descartado** (22/12): cargar después la guía, el libro y el choque ahorra ~11 kB de los ~299 kB del programa; no
+    vale la pena. Pesan de verdad `main.js` (67), `hall.js` (32), `navidad.js` (29) y `world.js` (21), y los cuatro hacen falta para entrar.
     (6) **Guardado en el dispositivo** (`src/sw.js`, service worker; se registra 6 s después de poder entrar): `/assets/` y
     `/ultra/?v=` salen del dispositivo; **la página siempre de la red primero** (lo publicado se ve enseguida; la copia es sólo
     para cuando no hay red o tarda más de 5 s); la API nunca se guarda. Cada publicación borra lo de la anterior. Para

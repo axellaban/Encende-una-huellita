@@ -1,10 +1,9 @@
 // La magia del cielo, en todos los pisos: cometas que cruzan muy despacio con su cola larga, estrellas
 // fugaces de noche y, al subir, la inmensidad del cielo de día: bancos de nubes gigantes en el
-// horizonte, islas que flotan lejos con cascadas de luz y bandadas de pájaros de luz.
+// horizonte y bandadas de pájaros de luz.
 // `setK(k)`: 0 = piso 1 (noche), 1 = piso 99 (cielo de día).
 import * as THREE from 'three';
 import { glowTexture } from './textures.js';
-import { paperLantern, flickerLantern } from './lanterns.js';
 
 const smooth = (x) => { const c = Math.min(1, Math.max(0, x)); return c * c * (3 - 2 * c); };
 
@@ -177,82 +176,12 @@ export function createSkyMagic(scene, { uTime, rnd = Math.random }) {
   for (let i = 0; i < 18; i++) {
     const a = (i / 18) * Math.PI * 2 + rnd() * 0.2;
     const d = 230 + rnd() * 110;
-    const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: cumulusTexture(), transparent: true, depthWrite: false, fog: false, opacity: 0 }));
+    const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: cumulusTexture(), color: '#d3dfec', transparent: true, depthWrite: false, fog: false, opacity: 0 }));
     const w = 120 + rnd() * 110;
     sp.scale.set(w, w * 0.5, 1);
     sp.position.set(Math.cos(a) * d, -6 + rnd() * 30, Math.sin(a) * d);
     high.add(sp);
     banks.push({ sp, a, d, base: sp.position.y, ph: rnd() * 6 });
-  }
-  // Islas que flotan lejos, con árboles y una cascada de luz.
-  const islands = [];
-  const rockMat = new THREE.MeshLambertMaterial({ color: '#b9a6c9', emissive: '#4a3a5a', emissiveIntensity: 0.5, flatShading: true, fog: false });
-  const grassMat = new THREE.MeshLambertMaterial({ color: '#9fe0a2', emissive: '#3d7a52', emissiveIntensity: 0.45, flatShading: true, fog: false });
-  const treeMat = new THREE.MeshLambertMaterial({ color: '#f7c6dc', emissive: '#a05a80', emissiveIntensity: 0.45, flatShading: true, fog: false });
-  const trunkMat = new THREE.MeshLambertMaterial({ color: '#8a6a5a', emissive: '#3a2a2a', emissiveIntensity: 0.4, fog: false });
-  const stoneMat = new THREE.MeshLambertMaterial({ color: '#fff4e4', emissive: '#8a7a6a', emissiveIntensity: 0.5, fog: false });
-  const goldMat = new THREE.MeshLambertMaterial({ color: '#ffe7a8', emissive: '#a07a30', emissiveIntensity: 0.5, flatShading: true, fog: false });
-  for (let i = 0; i < 6; i++) {
-    const g = new THREE.Group();
-    const s = 9 + rnd() * 12;
-    // Roca de abajo: varias puntas colgando, como una estalactita grande.
-    const rock = new THREE.Mesh(new THREE.ConeGeometry(s, s * 1.6, 8, 3), rockMat);
-    rock.rotation.x = Math.PI;
-    rock.position.y = -s * 0.8;
-    g.add(rock);
-    for (let k = 0; k < 4; k++) {
-      const sub = new THREE.Mesh(new THREE.ConeGeometry(s * (0.3 + rnd() * 0.25), s * (0.7 + rnd() * 0.7), 6), rockMat);
-      sub.rotation.x = Math.PI;
-      const ang = rnd() * 6.28;
-      sub.position.set(Math.cos(ang) * s * 0.55, -s * (0.35 + rnd() * 0.3), Math.sin(ang) * s * 0.55);
-      g.add(sub);
-    }
-    // Arriba: una lomita de pasto.
-    g.add(new THREE.Mesh(new THREE.SphereGeometry(s * 1.02, 12, 6, 0, Math.PI * 2, 0, Math.PI / 2).scale(1, 0.28, 1), grassMat));
-    // Arbolitos con tronco y copa (rosa, blanco y dorado).
-    const crowns = [treeMat, stoneMat, goldMat];
-    for (let k = 0; k < 5; k++) {
-      const ang = rnd() * 6.28;
-      const rr = s * 0.6 * Math.sqrt(rnd());
-      const th = s * (0.25 + rnd() * 0.2);
-      const trunk = new THREE.Mesh(new THREE.CylinderGeometry(s * 0.025, s * 0.04, th, 5), trunkMat);
-      trunk.position.set(Math.cos(ang) * rr, s * 0.2 + th / 2, Math.sin(ang) * rr);
-      const crown = new THREE.Mesh(new THREE.IcosahedronGeometry(s * (0.14 + rnd() * 0.1), 0), crowns[k % 3]);
-      crown.position.set(trunk.position.x, s * 0.2 + th + s * 0.08, trunk.position.z);
-      g.add(trunk, crown);
-    }
-    // Un arquito de piedra blanca, como una puerta, en algunas.
-    if (i % 2 === 0) {
-      const arch = new THREE.Mesh(new THREE.TorusGeometry(s * 0.22, s * 0.04, 6, 14, Math.PI), stoneMat);
-      arch.position.set(-s * 0.25, s * 0.22, s * 0.1);
-      g.add(arch);
-    } else {
-      // Una casita blanca con techo rosa y la ventana encendida.
-      const house = new THREE.Group();
-      const walls = new THREE.Mesh(new THREE.BoxGeometry(s * 0.3, s * 0.24, s * 0.26), stoneMat);
-      walls.position.y = s * 0.12;
-      const roof = new THREE.Mesh(new THREE.ConeGeometry(s * 0.25, s * 0.18, 4).rotateY(Math.PI / 4), new THREE.MeshLambertMaterial({ color: '#e0457b', emissive: '#6a1a3a', emissiveIntensity: 0.5, fog: false }));
-      roof.position.y = s * 0.33;
-      const win = new THREE.Mesh(new THREE.PlaneGeometry(s * 0.07, s * 0.07), new THREE.MeshBasicMaterial({ color: new THREE.Color(2.4, 1.7, 0.8), fog: false }));
-      win.position.set(0, s * 0.13, s * 0.131);
-      house.add(walls, roof, win);
-      house.position.set(s * 0.2, s * 0.18, -s * 0.15);
-      g.add(house);
-    }
-    // Un farolito colgando del borde de la isla.
-    const lan = paperLantern({ scale: s * 0.09, tint: [[2.2, 0.9, 1.3], [2.2, 1.3, 0.5], [0.8, 1.8, 1.6]][i % 3], glow: 1.4 });
-    lan.position.set(-s * 0.85, -s * 0.15, s * 0.2);
-    g.add(lan);
-    g.userData.lantern = lan;
-    const fall = new THREE.Mesh(new THREE.PlaneGeometry(s * 0.25, s * 2.4), new THREE.MeshBasicMaterial({ map: glow, color: new THREE.Color(1.2, 1.4, 1.6), blending: THREE.AdditiveBlending, transparent: true, depthWrite: false, fog: false, opacity: 0.6 }));
-    fall.position.set(s * 0.9, -s * 1.1, 0);
-    g.add(fall);
-    const a = (i / 6) * Math.PI * 2 + 0.4;
-    const d = 120 + rnd() * 100;
-    g.position.set(Math.cos(a) * d, 25 + rnd() * 45, Math.sin(a) * d);
-    g.lookAt(0, g.position.y, 0);
-    high.add(g);
-    islands.push({ g, base: g.position.y, ph: rnd() * 6 });
   }
   // Pájaros de luz: bandadas que planean en círculos.
   const birds = [];
@@ -277,16 +206,7 @@ export function createSkyMagic(scene, { uTime, rnd = Math.random }) {
   }
 
   let k = 0;
-  // En Navidad las islas quedan nevadas: la lomita blanca, la roca escarchada y las copas con escarcha.
-  const summer = [grassMat, rockMat, treeMat, goldMat].map((m) => [m.color.clone(), m.emissive.clone()]);
-  const winterCols = [['#e8eef8', '#7a8aa8'], ['#aeb0cc', '#4a4c6a'], ['#f4e4ee', '#9a7a90'], ['#f6ecd2', '#9a8a60']];
-  const setWinter = (v) => {
-    [grassMat, rockMat, treeMat, goldMat].forEach((m, i) => {
-      if (v) { m.color.set(winterCols[i][0]); m.emissive.set(winterCols[i][1]); } else { m.color.copy(summer[i][0]); m.emissive.copy(summer[i][1]); }
-    });
-  };
   return {
-    setWinter,
     setK(v) {
       k = v;
       const night = 1 - smooth(v / 0.4);
@@ -300,7 +220,7 @@ export function createSkyMagic(scene, { uTime, rnd = Math.random }) {
         o.core.material.opacity = a;
       }
       high.visible = day > 0.01;
-      for (const b of banks) b.sp.material.opacity = day * 0.95;
+      for (const b of banks) b.sp.material.opacity = day * 0.8;
       birdMat.opacity = day;
     },
     // Cometas y fugaces van con la cámara: están lejísimos.
@@ -332,11 +252,6 @@ export function createSkyMagic(scene, { uTime, rnd = Math.random }) {
       }
       if (!high.visible) return;
       for (const b of banks) b.sp.position.y = b.base + Math.sin(t * 0.05 + b.ph) * 2;
-      for (const o of islands) {
-        o.g.position.y = o.base + Math.sin(t * 0.25 + o.ph) * 1.6;
-        o.g.rotation.y += dt * 0.01;
-        if (o.g.userData.lantern) flickerLantern(o.g.userData.lantern, t);
-      }
       for (const b of birds) {
         if (b.flock) {
           const a = b.a0 + t * b.sp;

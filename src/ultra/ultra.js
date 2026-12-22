@@ -12,6 +12,7 @@ import * as THREE from 'three';
 import { HDRLoader } from 'three/examples/jsm/loaders/HDRLoader.js';
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { setSurfacePack } from '../scene/textures.js';
+import { readPack } from '../meshpack.js';
 
 // Con ?v= (la huella de los archivos, vite.config.js) se guardan un año en el navegador.
 const at = (file) => `${import.meta.env.BASE_URL}ultra/${file}?v=${__ULTRA_V__}`;
@@ -26,7 +27,7 @@ function loadImage(url) {
 }
 
 // ---------- modelos horneados ----------
-// models.bin (blender/bake_models.py): 4 bytes con el largo de la cabecera JSON, la cabecera y los datos.
+// models.bin (blender/bake_models.py y después scripts/empaquetar-ultra.mjs, que lo achica; lo lee meshpack.js).
 // Cada pieza trae posiciones, normales (con filos duros), la oclusión ambiental por vértice y los triángulos.
 // La oclusión va como color de vértice: los materiales que la usan necesitan `vertexColors: true` (y se clonan,
 // nunca se prende en uno compartido: sin atributo de color sale negro).
@@ -70,25 +71,25 @@ function boxUV(g, k, grain) {
 
 async function loadKit() {
   try {
-    const buf = await (await fetch(at('models.bin'))).arrayBuffer();
-    const headLen = new DataView(buf).getUint32(0, true);
-    const head = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 4, headLen)));
-    const base = 4 + headLen;
+    const parts = readPack(await (await fetch(at('models.bin'))).arrayBuffer());
     const kit = {};
-    for (const [name, e] of Object.entries(head)) {
+    for (const [name, e] of Object.entries(parts)) {
+      if (name.endsWith('#2')) continue;
+      // `pieza#2`: los triángulos del segundo material (grupo 1), atrás de los del primero (grupo 0).
+      const two = parts[`${name}#2`];
+      const nv = e.position.length / 3;
+      const join = (A, B) => { if (!B) return A; const o = new A.constructor(A.length + B.length); o.set(A); o.set(B, A.length); return o; };
       const g = new THREE.BufferGeometry();
-      g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(buf.slice(base + e.pos, base + e.pos + e.vertices * 12)), 3));
-      g.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(buf.slice(base + e.nor, base + e.nor + e.vertices * 12)), 3));
+      g.setAttribute('position', new THREE.BufferAttribute(join(e.position, two?.position), 3));
+      g.setAttribute('normal', new THREE.BufferAttribute(Float32Array.from(join(e.normal, two?.normal), (v) => v / 127), 3));
       // La oclusión pura deja muy negros los huecos: se levanta un poco (la luz ambiente nunca es cero).
-      const ao = new Uint8Array(buf, base + e.ao, e.vertices);
-      const col = new Uint8Array(e.vertices * 3);
-      for (let i = 0; i < e.vertices; i++) col.fill(Math.round(255 * (0.3 + 0.7 * ao[i] / 255)), i * 3, i * 3 + 3);
+      const col = join(e.color, two?.color);
+      for (let i = 0; i < col.length; i++) col[i] = Math.round(255 * (0.3 + 0.7 * col[i] / 255));
       g.setAttribute('color', new THREE.BufferAttribute(col, 3, true));
-      g.setIndex(new THREE.BufferAttribute(new Uint32Array(buf.slice(base + e.idx, base + e.idx + e.triangles * 12)), 1));
-      // `split`: los primeros triángulos son de un material y el resto de otro (grupos 0 y 1).
-      if (e.split) {
-        g.addGroup(0, e.split * 3, 0);
-        g.addGroup(e.split * 3, (e.triangles - e.split) * 3, 1);
+      g.setIndex(new THREE.BufferAttribute(join(Uint32Array.from(e.index), two && Uint32Array.from(two.index, (v) => v + nv)), 1));
+      if (two) {
+        g.addGroup(0, e.index.length, 0);
+        g.addGroup(e.index.length, two.index.length, 1);
       }
       // Las piezas con textura de canvas no traen UV: se proyectan en caja, en metros (1 repetición cada 1,5 m).
       if (UV_BOX.has(name)) boxUV(g, 1 / 1.5, UV_BOX.get(name).grain);

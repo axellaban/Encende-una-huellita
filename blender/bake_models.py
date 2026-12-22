@@ -6,7 +6,7 @@ después Blender (Cycles) hornea la oclusión ambiental en los vértices: las ju
 entre escalones salen oscurecidos sin costar nada en tiempo real. Los colores y materiales los pone la app
 (`src/ultra/models.js`), para que el oro, el mantel y la madera sigan siendo los mismos de siempre.
 
-Salida: public/ultra/models.bin (cabecera JSON + posiciones, normales, oclusión e índices de cada pieza).
+Salida: blender/salida/models.bin (después `node scripts/empaquetar-ultra.mjs` lo achica a public/ultra/models.bin; cabecera JSON + posiciones, normales, oclusión e índices de cada pieza).
 
 Uso:  python blender/bake_models.py [pieza ...]        (sin nombres, las hornea todas)
       python blender/bake_models.py --preview          (además deja PNG de cada una en $TMPDIR/huellita-preview)
@@ -23,7 +23,7 @@ import numpy as np
 sys.path.insert(0, os.path.dirname(__file__))
 import common as C  # noqa: E402
 
-OUT = os.path.join(os.path.dirname(__file__), '..', 'public', 'ultra', 'models.bin')
+OUT = os.path.join(os.path.dirname(__file__), 'salida', 'models.bin')
 
 
 # ---------- malla en numpy ----------
