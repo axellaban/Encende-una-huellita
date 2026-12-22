@@ -22,7 +22,7 @@ const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 // ---------- el dibujo de las alas ----------
 // Un ala de monarca pintada: naranja con nervaduras negras, borde negro con pintitas blancas. Mitad izquierda del lienzo: la de
 // adelante; mitad derecha: la de atrás. La bisagra (el cuerpo) queda a la izquierda de cada mitad.
-function monarchTexture() {
+export function monarchTexture() {
   const c = document.createElement('canvas');
   c.width = 512;
   c.height = 256;

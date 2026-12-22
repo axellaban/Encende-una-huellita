@@ -649,7 +649,7 @@ export function idleGift(o, t) {
 export const GIFT_EMOJIS = Object.keys(SPECS);
 
 // ---------- efectos de los gestos ----------
-export function createOfferFx(scene) {
+export function createOfferFx(scene, camera = null) {
   const live = [];
   const glowTex = glowTexture();
 
@@ -782,6 +782,7 @@ export function createOfferFx(scene) {
   let pNext = 0;
   // Navidad: al caminar se levanta nieve en vez de pétalos (las flores que ofrecés siguen siendo de cempasúchil).
   let snowKick = false;
+  const burstCol = new THREE.Color();
   const snowCol = new THREE.Color('#eef3fb');
   function kick(at) {
     const d = pData[pNext];
@@ -805,7 +806,8 @@ export function createOfferFx(scene) {
       d.w = new THREE.Vector3(rnd(8), rnd(8), rnd(8));
       d.life = 1.8 + Math.random() * 1.2;
       d.floor = 0.02;
-      petals.setColorAt(pNext, petalCols[pNext % 4]);
+      // En invierno el material no trae su luz tibia (es el de la nieve): se la da el color.
+      petals.setColorAt(pNext, snowKick ? burstCol.copy(petalCols[pNext % 4]).multiplyScalar(2.6) : petalCols[pNext % 4]);
       pNext = (pNext + 1) % PET;
     }
     petals.instanceColor.needsUpdate = true;
@@ -815,7 +817,7 @@ export function createOfferFx(scene) {
 
   // Corazones del abrazo.
   const heartGeo = heartGeometry();
-  const heartMats = [[2.4, 0.6, 1.1], [2.2, 0.9, 1.4], [1.8, 0.5, 0.8]].map((c) => new THREE.MeshBasicMaterial({ color: new THREE.Color(...c), transparent: true, depthWrite: false }));
+  const heartMats = [[1.7, 0.24, 0.5], [1.75, 0.42, 0.72], [1.35, 0.16, 0.36]].map((c) => new THREE.MeshBasicMaterial({ color: new THREE.Color(...c), transparent: true, depthWrite: false }));
 
   function flameOrb() {
     const g = new THREE.Group();
@@ -888,9 +890,10 @@ export function createOfferFx(scene) {
             m.position.lerpVectors(start, end, e);
             m.position.y += Math.sin(k * Math.PI) * 0.6;
             m.position.x += Math.sin(k * 9 + i) * 0.06;
-            m.lookAt(end.x, m.position.y, end.z);
+            if (camera) m.quaternion.copy(camera.quaternion); else m.lookAt(end.x, m.position.y, end.z);
             const s = size * (k < 0.15 ? k / 0.15 : k > 0.8 ? (1 - k) / 0.2 : 1) * (1 + Math.sin(k * 30) * 0.06);
             m.scale.setScalar(Math.max(0.001, s));
+            m.visible = !camera || m.position.distanceToSquared(camera.position) > 1.7; // pegado a la cámara taparía todo
             if (Math.random() < dt * 20) spark(m.position, tmp.set(rnd(0.2), 0.2, rnd(0.2)), [1.6, 0.6, 1.0], 0.5, 2, 0);
           },
           done() { scene.remove(m); m.material.dispose(); },

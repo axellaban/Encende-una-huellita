@@ -65,6 +65,8 @@ const remote = {
   eternal: (id, who) => req(`/api/memorials/${encodeURIComponent(id)}/eternal`, { method: 'POST', body: who }),
   toAltar: (id, who) => req(`/api/memorials/${encodeURIComponent(id)}/altar`, { method: 'POST', body: who }),
   altar: () => req('/api/altar'),
+  pushKey: () => req('/api/push'),
+  pushSet: (body) => req('/api/push', { method: 'POST', body }),
   snowman: () => req('/api/snowman'),
   snowmanAdd: (sid) => req('/api/snowman', { method: 'POST', body: { sid } }),
   ref: (code) => req(`/api/ref/${encodeURIComponent(code)}`),
@@ -316,6 +318,8 @@ function makeLocal() {
       return pub(m);
     },
     // El muñeco de nieve de todos: en modo demo lo arma sólo este navegador (3 puñados por día, igual que en el servidor).
+    async pushKey() { throw new Error('Los avisos necesitan el jardín compartido, y ahora no hay conexión.'); },
+    async pushSet() { return { on: false, pets: [] }; },
     async snowman() { return { n: (db.snow || {})[day()] || 0, goal: 9 }; },
     async snowmanAdd() {
       db.snow = { [day()]: (db.snow || {})[day()] || 0, [`m${day()}`]: (db.snow || {})[`m${day()}`] || 0 };

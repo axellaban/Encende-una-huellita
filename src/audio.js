@@ -368,6 +368,32 @@ export function step(surface = 'grass') {
   }
 }
 
+// Pasos de cempasúchil: una notita de cajita de música por pisada. Va haciendo una melodía (en Sol, como la música del
+// jardín) que sube y baja sola; muy bajita, para que acompañe sin cansar.
+const WALK_TUNE = [0, 2, 4, 3, 2, 4, 5, 4, 3, 1, 2, 0, 1, 3, 5, 6, 5, 3, 4, 2, 1, 2, 0, 0];
+const WALK_NOTES = [392, 440, 493.9, 587.3, 659.3, 784, 880];
+let walkN = 0;
+let walkAt = 0;
+export function petalNote(vol = 1) {
+  if (!ctx || !soundsOn) return;
+  const t = ctx.currentTime;
+  if (t - walkAt > 6) walkN = 0; // paró un rato: la melodía vuelve a empezar
+  walkAt = t;
+  const f0 = WALK_NOTES[WALK_TUNE[walkN++ % WALK_TUNE.length]] * 2;
+  for (const [m, v, d] of [[1, 0.017, 0.9], [2.01, 0.006, 0.45], [3.98, 0.0025, 0.16]]) {
+    const o = ctx.createOscillator();
+    o.type = 'sine';
+    o.frequency.value = f0 * m;
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(v * vol, t + 0.006);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + d);
+    o.connect(g).connect(sfx);
+    o.start(t);
+    o.stop(t + d + 0.02);
+  }
+}
+
 // Al tocar un espíritu: un "bup" que sube, contento.
 export function boop() {
   if (!ctx || !soundsOn) return;

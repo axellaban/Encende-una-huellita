@@ -57,6 +57,35 @@ self.addEventListener('message', (e) => {
   })());
 });
 
+// Recordatorios (server/push.js): el aviso llega vacío y el texto se le pide a nuestra API, así ningún nombre pasa por
+// los servicios de Google, Apple o Mozilla. Siempre hay que mostrar algo: si no hay red, un saludo.
+self.addEventListener('push', (e) => {
+  e.waitUntil((async () => {
+    let list = [];
+    try {
+      const sub = await self.registration.pushManager.getSubscription();
+      const r = await fetch('/api/push/inbox', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ endpoint: sub.endpoint }) });
+      if (r.ok) ({ list } = await r.json());
+    } catch { /* sin conexión */ }
+    if (!list.length) list = [{ t: 'Encendé una huellita', b: 'Hay una luz nueva en el jardín.', u: '/', g: 'jardin' }];
+    await Promise.all(list.map((n) => self.registration.showNotification(n.t, { body: n.b, icon: '/icon-192.png', badge: '/icon-192.png', tag: n.g, lang: 'es', data: { u: n.u } })));
+  })());
+});
+self.addEventListener('notificationclick', (e) => {
+  e.notification.close();
+  const to = new URL(e.notification.data?.u || '/', location.origin);
+  if (to.origin !== location.origin) return;
+  e.waitUntil((async () => {
+    for (const c of await self.clients.matchAll({ type: 'window', includeUncontrolled: true })) {
+      if (new URL(c.url).origin !== location.origin) continue;
+      await c.focus();
+      c.postMessage({ open: to.pathname });
+      return;
+    }
+    await self.clients.openWindow(to.href);
+  })());
+});
+
 self.addEventListener('fetch', (e) => {
   const { request } = e;
   if (request.method !== 'GET') return;

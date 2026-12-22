@@ -117,11 +117,13 @@ import { GUIDE_STEPS, ART, renderGuide } from './guide.js';
   void PICADO_COLORS;
 }
 import { portraitCanvas } from './scene/textures.js';
-import { setDaylight, setMusic, setSounds, isMusicOn, isSoundsOn, sparkle, tick, pauseAll, ding, setRiver, setMood, step, boop, clink, liftDoors, liftHum, petVoice, jingle, setWinter, setFire, setFlightWind, snowSound, skate, penguinChirp, pageTurn, bells, starChime, crash, heart, wingFlap } from './audio.js';
+import { petalNote, setDaylight, setMusic, setSounds, isMusicOn, isSoundsOn, sparkle, tick, pauseAll, ding, setRiver, setMood, step, boop, clink, liftDoors, liftHum, petVoice, jingle, setWinter, setFire, setFlightWind, snowSound, skate, penguinChirp, pageTurn, bells, starChime, crash, heart, wingFlap } from './audio.js';
 import { createIndoors } from './indoors.js';
 import { createCold } from './cold.js';
 import { FINDS, pickFind, findMesh } from './scene/finds.js';
+import { createReminders } from './remind.js';
 import { createSnowballs } from './scene/snowballs.js';
+import { createPetalSteps } from './scene/petalsteps.js';
 import { TIERS, isMobile, pickTier, savedQuality, saveQuality, stepDownForSession, bootOk, bootAlive, createQualityMonitor, createAdaptiveResolution, reducedMotion } from './quality.js';
 import { FEATURED } from '../server/seed.js';
 
@@ -642,7 +644,7 @@ async function buildScene() {
   if (ultra?.hallLight) ultra.mod.createHallLight(scene, ultra.hallLight, HALL_CENTER, ROOM_R - 0.05);
   await breathe();
   lanterns = createLanterns(scene, tier);
-  offerFx = createOfferFx(scene);
+  offerFx = createOfferFx(scene, camera);
   if (!reduced) sparkles = createSparkles(scene, tier, renderer.getPixelRatio());
   if (!reduced && ultra) air = createAir(scene, renderer.getPixelRatio());
   cozy = createCozy(scene, tier, world.colliders, world.ground, ultra?.kit ?? null);
@@ -806,7 +808,7 @@ async function buildScene() {
     },
   });
   $('#home-exit').onclick = () => indoors.leave();
-  if (new URLSearchParams(location.search).has('debug')) window.__huellita = { controls, get heaven() { return heaven; }, camera, scene, renderer, get aoPass() { return aoPass; }, THREE, get xmas() { return xmas; }, boardSleigh: () => boardSleigh(), get wings() { return wings; }, boardWings, regions: (x, z, R) => regionsNear(x, z, R), eve: () => { eveTest = true; eveAt = -1e9; }, lanterns, get sleighing() { return sleighing; }, spirits, elevator, get indoors() { return indoors; }, get me() { return me; }, get cold() { return cold; }, get snowballs() { return snowballs; }, throwSnow: () => throwSnow(), findNow: () => { findT = 0; }, get world() { return world; }, hall, qualityMonitor, adaptive, get quality() { return activeTierName; }, startWalk: (id) => startWalk(memorials.find((m) => m.id === id)),
+  if (new URLSearchParams(location.search).has('debug')) window.__huellita = { controls, get heaven() { return heaven; }, camera, scene, renderer, get aoPass() { return aoPass; }, THREE, get xmas() { return xmas; }, boardSleigh: () => boardSleigh(), get wings() { return wings; }, boardWings, regions: (x, z, R) => regionsNear(x, z, R), eve: () => { eveTest = true; eveAt = -1e9; }, lanterns, get sleighing() { return sleighing; }, spirits, elevator, get indoors() { return indoors; }, get me() { return me; }, get cold() { return cold; }, get snowballs() { return snowballs; }, throwSnow: () => throwSnow(), findNow: () => { findT = 0; }, get stories() { return stories; }, beginStory: (id) => beginStory(id), invite: () => { inviteIn = 0; }, get world() { return world; }, hall, qualityMonitor, adaptive, get quality() { return activeTierName; }, startWalk: (id) => startWalk(memorials.find((m) => m.id === id)),
     goFloor: (f) => goFloor(f, true, true),
     ogCard: async (id) => { const m = memorials.find((x) => x.id === id); return (await drawOgCard(m, photoSrc(m))).toDataURL('image/jpeg', 0.88); } };
 
@@ -935,6 +937,9 @@ async function buildScene() {
     lanterns.update(dt, t);
     offerFx.update(dt);
     playTick(dt, P);
+    faceTick(dt, P);
+    petals?.update(t);
+    storyTick(dt, t, P);
     // Pasos que suenan según el piso: piedra en el camino y el salón, madera en el puente, pasto o nube.
     if (P.moving && P.speed > 0.4 && introDone) {
       stepT -= dt * P.speed / 0.62;
@@ -947,6 +952,7 @@ async function buildScene() {
         const surf = indoors?.on ? 'wood' : world.colliders.up ? 'cloud' : controls.skating ? 'ice' : onBridge(x, z, 0.1) ? 'wood' : wet ? 'water' : insideHall(x, z) ? 'wood' : onPath(x, z, 0.1) ? 'stone' : NAVIDAD ? 'snow' : 'grass';
         if (surf !== 'ice') step(surf);
         if (surf === 'snow') xmas?.footprint(x, z, P.heading);
+        if (surf !== 'ice' && surf !== 'water') petalStep(P);
       }
     }
     // Si otro visitante pasa cerca, se saludan.
@@ -1849,6 +1855,7 @@ function fillSheet(m) {
   $('#gb-form').hidden = !!m.gbClosed;
   const gbLbl = $('#tool-gb-label');
   if (gbLbl) gbLbl.textContent = m.gbClosed ? 'Abrir libro' : 'Cerrar libro';
+  reminders.button(m);
   $('#s-walk').hidden = !canWalk(m);
   $('#s-walk-act').hidden = !canWalk(m);
   $('#s-walk-act').classList.toggle('on', walking?.id === m.id);
@@ -2503,6 +2510,7 @@ function openHub() {
   updateTodayBadge();
   $('#places-item').hidden = !NAVIDAD;
   $('#finds-item').hidden = !Object.keys(finds).length;
+  $('#stories-item').hidden = !walking && !Object.keys(told).length;
   $('#hub').showModal();
   haptic(6);
 }
@@ -2588,6 +2596,8 @@ const THEN = {
   help: () => $('#help').showModal(),
   places: openPlaces,
   finds: openFinds,
+  stories: () => openStories(),
+  remind: () => reminders.open(),
   home: () => goHome(),
   floors: () => callElevator(),
   install: () => installPrompt?.prompt(),
@@ -2981,6 +2991,17 @@ function floatFromCurrent(ch) {
 
 // Invitación a llevarla en la pantalla de inicio (como el original, pero a nuestro modo): después
 // del primer gesto, una sola vez cada dos semanas. En iPhone explica cómo hacerlo desde Compartir.
+const reminders = createReminders({
+  api: () => api, $, store, toast, haptic, sid: visitor.sid,
+  // Las tuyas, las destacadas y la que estés mirando.
+  pets: (extra) => memorials.filter((m) => m.featured || isMine(m) || m.id === extra),
+  mine: (m) => isMine(m),
+});
+navigator.serviceWorker?.addEventListener('message', (e) => {
+  const id = e.data?.open?.match?.(/^\/h\/([\w-]{3,24})$/)?.[1];
+  const m = id && memorials.find((x) => x.id === id);
+  if (m) visit(m);
+});
 function maybeInstallCard() {
   if (maybeInstallCard.done) return;
   maybeInstallCard.done = true;
@@ -3432,9 +3453,11 @@ function computeAction() {
   if (!controls || !hall || !introDone) return null;
   const P = controls.player;
   if (sleighing) return null;
+  if (stories?.on) return stories.action; // en una historia, sólo lo que la historia pide
   if (controls.skating) return { kind: 'skate', ic: '⛸️', lbl: 'Hacer una pirueta', key: 'skate', run: skateSpin };
   if (me?.sitting) return { kind: 'sofa', ic: '🛋️', lbl: 'Levantarse', key: 'stand', run: () => { me.sitting = false; haptic(6); } };
   if (indoors?.on) return indoors.action(P) || { kind: 'gestures', ic: '🤍', lbl: 'Gestos', key: 'g', run: null };
+  if (inviteT > 0 && walking && storyOk(P)) return { kind: 'story', ic: '🐾', lbl: `Seguir a ${walking.name}`, key: 'story', run: () => beginStory() };
   const hs = currentFloor() === 0 && indoors?.door(P.pos);
   if (hs) return { kind: 'door', ic: '🚪', lbl: indoors.label(hs), key: `door:${hs.h}`, run: () => indoors.enter(hs) };
   const nearSofa = hall.nearestSofa?.(P.pos);
@@ -3503,6 +3526,7 @@ function updateAction() {
   const key = a ? a.key + a.lbl : '';
   if (key === actionKey) return;
   actionKey = key;
+  document.body.classList.toggle('no-act', !a);
   const btn = $('#act-btn');
   if (!a) return;
   $('#act-ic').textContent = a.ic;
@@ -5118,7 +5142,7 @@ let finds = (() => { try { return JSON.parse(store.get(FINDS_KEY) || '{}') || {}
 let findT = 38; // paseando, a los ~40 s la primera; después cada uno a dos minutos y medio
 let findNow = null;
 function findTick(dt, P) {
-  if (!walking || !introDone || sleighing || indoors?.on || me?.sitting || !sheetEl.hidden || document.querySelector('dialog[open]')) return;
+  if (!walking || !introDone || sleighing || indoors?.on || me?.sitting || stories?.on || inviteT > 0 || !sheetEl.hidden || document.querySelector('dialog[open]')) return;
   findT -= dt;
   if (findT > 0) return;
   findT = 3; // si ahora no puede (está jugando, lejos…), prueba en un ratito
@@ -5142,7 +5166,8 @@ function gotFind(a) {
   store.set(FINDS_KEY, JSON.stringify(finds));
   if (fresh) starChime(Object.keys(finds).length); else sparkle();
   petVoice(a.kind);
-  me?.smile(5);
+  me?.feel('sorpresa', 0.9);
+  setTimeout(() => me?.smile(4.5), 900);
   cold?.hug(0.12);
   haptic([10, 40, 16]);
   toast(`${f.ic} ${a.name} te trajo ${f.n.charAt(0).toLowerCase()}${f.n.slice(1)}. ${fresh ? f.line : '¡Otra más!'}`, { label: 'Ver', fn: openFinds });
@@ -5168,6 +5193,194 @@ function openFinds() {
     if (got) ul.prepend(li); else ul.append(li);
   }
   $('#finds').showModal();
+}
+// ---------- paseos con historia (stories.js) ----------
+// Paseando afuera, cada tanto tu mascota te invita; si querés, la seguís. También se le puede pedir desde el menú.
+const TOLD_KEY = 'huellita.paseos';
+const FLOWERS_KEY = 'huellita.flores';
+const readJson = (key, empty) => { try { return JSON.parse(store.get(key) || 'null') || empty; } catch { return empty; } };
+let told = readJson(TOLD_KEY, {});
+let stories = null;
+let storiesMod = null; // se baja la primera vez que hace falta
+let inviteIn = 70; // segundos de paseo hasta la próxima invitación
+let inviteT = 0; // lo que dura la invitación en pie
+let grown = []; // las flores de "La semilla": quedan plantadas donde las encontraron
+const loadStories = () => (storiesMod ??= import('./stories.js').catch((e) => { storiesMod = null; throw e; }));
+function storyOk(P) {
+  return !!(walking && introDone && spirits?.companion && !sleighing && !indoors?.on && !me?.sitting && !obit && currentFloor() === 0 && !world.colliders.up && !controls.skating && !insideHall(P.pos.x, P.pos.z, 0.5));
+}
+// Dónde se puede pisar tranquilo.
+const onFoot = (x, z) => !solidAt(x, z, 0.34) && !inWet(x, z) && !insideHall(x, z, 0.8) && !onIce(x, z);
+function quietSpot(x, z, r) {
+  if (!onFoot(x, z)) return false;
+  for (let i = 0; i < 8; i++) if (!onFoot(x + Math.sin(i * 0.785) * r, z + Math.cos(i * 0.785) * r)) return false;
+  return !grown.some((f) => Math.hypot(f.pos.x - x, f.pos.z - z) < 1.6);
+}
+function storyCaption(text) {
+  const el = $('#story-line');
+  if (!text) { el.classList.remove('on'); return; }
+  el.textContent = text;
+  el.classList.remove('on');
+  void el.offsetWidth;
+  el.classList.add('on');
+}
+async function setupStories() {
+  const mod = await loadStories();
+  if (stories) return mod;
+  stories = mod.createStories({
+    scene, spirits, controls, me, winter: NAVIDAD,
+    name: () => walking?.name || '',
+    ground: (x, z) => groundY(x, z, world.colliders.up),
+    walkable: onFoot,
+    quiet: quietSpot,
+    skyBias: (q) => (NAVIDAD && heaven.day < 0.4 ? 7 * Math.max(0, -Math.cos(q)) : 0), // de noche, para el lado de la aurora
+    portrait: () => camera.aspect < 1,
+    paused: () => !!document.querySelector('dialog[open]') || !sheetEl.hidden,
+    interrupted: () => (!walking ? 'sin' : sleighing || indoors?.on || currentFloor() !== 0 || obit ? 'otra' : null),
+    caption: storyCaption,
+    title(s) {
+      $('#story-ic').textContent = s.ic;
+      $('#story-name').textContent = s.n;
+      $('#story-with').textContent = `Un paseo con ${walking.name}`;
+      const el = $('#story-title');
+      el.hidden = true;
+      void el.offsetWidth;
+      el.hidden = false;
+      setTimeout(() => { el.hidden = true; }, 4200);
+    },
+    sit(seat, heading) {
+      controls.placePlayer(seat, seat.clone().add(new THREE.Vector3(Math.sin(heading) * 3, 0, Math.cos(heading) * 3)));
+      me.sitting = true;
+      haptic(8);
+    },
+    stand() { if (me.sitting) me.sitting = false; if (controls.mode === 'focus') controls.follow(); },
+    shot(at, look, dur) { controls.flyTo(at, look, null, { duration: dur }); },
+    closeUp: () => { if (spirits.companion) closeUp(spirits.companion); },
+    done(s) {
+      told[s.id] = { n: (told[s.id]?.n || 0) + 1, at: Date.now(), by: walking.name };
+      store.set(TOLD_KEY, JSON.stringify(told));
+      cold?.hug(0.3);
+      starChime(Object.keys(told).length);
+      toast(`${s.ic} «${s.n}» quedó guardado en tus paseos`, { label: 'Ver', fn: openStories });
+    },
+    ended(s, why) {
+      document.body.classList.remove('story');
+      inviteIn = why ? 150 : 240;
+      if (why === 'lejos') toast(`🐾 ${walking?.name || 'Tu mascota'} volvió con vos. Otro día siguen.`, null, true);
+      if (why === 'sin lugar' && walking) toast(`🐾 ${walking.name} no encontró por dónde. Prueben en un lugar más abierto.`);
+      updateAction();
+    },
+    fx: {
+      chime: (n) => starChime(n),
+      sparkle: (v) => { spirits.sparkle(v); },
+      petal: (x, z) => petals?.add(x, groundY(x, z, world.colliders.up), z, 0.5, 0.9),
+      petals: (v) => offerFx.petalBurst(v, 40),
+      trail: (v) => spirits.sparkle(v, new THREE.Color(1.5, 1.6, 2), 2),
+      voice: () => petVoice(spirits.companion?.kind),
+      sneeze: () => { petVoice(spirits.companion?.kind); spirits.companion?.pet.anim.trigger('shake'); },
+      dig: () => spirits.digPuff(),
+      heart: () => { const P = controls.player; const c = spirits.companion; heart(); haptic([14, 50, 14]); if (c) offerFx.hug(c.pos.clone().setY(c.pos.y + 0.4), P.pos.clone().setY(P.pos.y + 1.1)); },
+      plant(f, flower) {
+        const list = [...readJson(FLOWERS_KEY, []), f].slice(-12);
+        store.set(FLOWERS_KEY, JSON.stringify(list));
+        grown.push(Object.assign(flower, { by: f.n, said: true }));
+      },
+    },
+  });
+  return mod;
+}
+async function beginStory(id = null) {
+  if (stories?.on || !controls || !storyOk(controls.player)) return;
+  inviteT = 0;
+  try {
+    const mod = await setupStories();
+    if (!storyOk(controls.player)) return;
+    const s = (id && mod.STORIES.find((x) => x.id === id)) || mod.pickStory(told, store.get('huellita.paseo.ultimo'));
+    if (!stories.start(s)) return;
+    store.set('huellita.paseo.ultimo', s.id);
+    spirits.setDigColor(...(NAVIDAD ? [1.25, 1.35, 1.6] : [0.75, 0.6, 0.35]));
+    document.body.classList.add('story');
+    $('#toast').hidden = true;
+    hideHint();
+    haptic([8, 40, 8]);
+    updateAction();
+  } catch { toast('No se pudo cargar el paseo. Probá de nuevo en un ratito.'); }
+}
+// Las flores que plantaron en otros paseos vuelven a estar donde las dejaron.
+async function regrow() {
+  const list = readJson(FLOWERS_KEY, []);
+  if (!list.length) return;
+  try {
+    const { makeFlower } = await loadStories();
+    for (const f of list) {
+      if (!Number.isFinite(f.x) || !Number.isFinite(f.z)) continue;
+      const fl = makeFlower(new THREE.Vector3(f.x, groundY(f.x, f.z, false), f.z), 1);
+      scene.add(fl.group);
+      grown.push(Object.assign(fl, { by: f.n }));
+    }
+  } catch { /* sin conexión: las vemos la próxima */ }
+}
+function storyTick(dt, t, P) {
+  for (const f of grown) {
+    const d = f.pos.distanceTo(P.pos);
+    f.group.visible = !world.colliders.up && !indoors?.on && f.pos.distanceTo(camera.position) < 60;
+    if (f.group.visible) f.update(t);
+    if (d < 2.2 && !f.said && !stories?.on && introDone) { f.said = true; toast(`🌼 La flor que encontraron con ${f.by}. Sigue acá.`); }
+  }
+  stories?.update(dt);
+  if (stories?.on || !storyOk(P)) { inviteT = 0; return; }
+  const c = spirits.companion;
+  if (inviteT > 0) {
+    inviteT -= dt;
+    if (inviteT <= 0) { spirits.direct(null); inviteIn = 200; return; }
+    // Te mira, baja las patas de adelante, da un saltito: "¿venís?".
+    if (c.state === 'follow' || c.state === 'led') {
+      if (P.moving) spirits.direct(null);
+      else spirits.direct({ goal: { x: c.pos.x, z: c.pos.z, stop: 2, face: P.pos }, want: inviteT % 5 > 2.6 ? { bow: true } : { tilt: true }, look: new THREE.Vector3(P.pos.x, P.pos.y + 1.2, P.pos.z), excite: 1, face: 'picara' });
+    }
+    return;
+  }
+  if (!sheetEl.hidden || document.querySelector('dialog[open]')) return;
+  inviteIn -= dt;
+  if (inviteIn > 0 || c.state !== 'follow' || c.pos.distanceTo(P.pos) > 5) return;
+  inviteT = 24;
+  loadStories().catch(() => {});
+  petVoice(c.kind);
+  haptic([8, 40, 8]);
+  toast(`🐾 ${walking.name} quiere mostrarte algo…`, { label: 'Seguir', fn: () => beginStory() });
+}
+async function openStories() {
+  let mod;
+  try { mod = await loadStories(); } catch { return toast('No se pudo abrir. Probá de nuevo en un ratito.'); }
+  const n = Object.keys(told).length;
+  const names = [...new Set(Object.values(told).map((x) => x.by).filter(Boolean))];
+  $('#stories-title').textContent = names.length === 1 ? `Nuestros paseos con ${names[0]}` : 'Nuestros paseos';
+  $('#stories-sub').textContent = n ? 'Lo que vivieron juntos en el jardín.' : 'Cuando salen a pasear, a veces quiere mostrarte algo. Sin apuro: si te quedás atrás, te espera.';
+  const ul = $('#stories-list');
+  ul.replaceChildren();
+  for (const s of mod.STORIES) {
+    const got = told[s.id];
+    const li = document.createElement('li');
+    const i = document.createElement('i');
+    const b = document.createElement('b');
+    const sm = document.createElement('small');
+    li.className = got ? '' : 'no';
+    i.textContent = got ? s.ic : '🐾';
+    b.textContent = got ? s.n : 'Todavía no';
+    sm.textContent = got ? s.line : 'Salgan a pasear';
+    li.append(i, b, sm);
+    if (got) ul.prepend(li); else ul.append(li);
+  }
+  const go = $('#stories-go');
+  go.hidden = !walking;
+  go.textContent = walking ? `Pedirle a ${walking.name} que te lleve` : '';
+  go.onclick = () => {
+    $('#stories').close();
+    if (stories?.on) return;
+    if (!storyOk(controls.player)) return toast(`🐾 Salí al jardín con ${walking.name} y te lleva`);
+    beginStory();
+  };
+  $('#stories').showModal();
 }
 // ---------- bolas de nieve (scene/snowballs.js) y el frío (cold.js) ----------
 let snowballs = null;
@@ -5214,8 +5427,11 @@ function snowHit(t, p, mine) {
   if (mine) me.smile(3);
 }
 function setupWinterPlay() {
-  if (!NAVIDAD) return;
   solidAt = createBlocker(world.colliders);
+  petals = createPetalSteps(scene);
+  spirits.petalStep = (x, y, z, s) => { if (walking && !indoors?.on && spirits.companion.pos.distanceTo(controls.player.pos) < 9) petals.add(x, y, z, 0.24 * s, 0.7); };
+  setTimeout(regrow, 4000);
+  if (!NAVIDAD) return;
   snowballs = createSnowballs(scene, { pixelRatio: renderer.getPixelRatio() * (innerHeight / 800), groundAt: (x, z) => groundY(x, z, world.colliders.up), solid: (x, z) => solidAt(x, z, 0.02), water: (x, z) => !world.colliders.up && inWet(x, z) });
   cold = createCold({
     on(type, from) {
@@ -5225,6 +5441,50 @@ function setupWinterPlay() {
     },
   });
 }
+// Pasos de cempasúchil: con tu mascota al lado, cada pisada abre una flor de luz y suena una notita. Solo, apenas se ven.
+let petals = null;
+let footSide = 1;
+function petalStep(P) {
+  const c = walking && spirits.companion;
+  if (!petals) return;
+  const near = c && c.fade > 0.6 && c.pos.distanceTo(P.pos) < 7;
+  footSide = -footSide;
+  const x = P.pos.x + Math.cos(P.heading) * 0.1 * footSide;
+  const z = P.pos.z - Math.sin(P.heading) * 0.1 * footSide;
+  petals.add(x, indoors?.on ? P.pos.y : groundY(x, z, world.colliders.up), z, near ? 0.62 : 0.4, near ? 1 : 0.3);
+  if (near) petalNote(P.speed > 3 ? 0.7 : 1);
+}
+
+// La cara de tu personaje: qué siente según lo que pasa y a quién mira (scene/charFace.js).
+let faceT = 0;
+let turboFor = 0;
+const gazeV = new THREE.Vector3();
+function faceTick(dt, P) {
+  const c = spirits.companion;
+  // A tu mascota la mira siempre que esté cerca; si no, a otro espíritu que tenga al lado.
+  const who = c && c.fade > 0.5 && !c.d.orb && c.pos.distanceTo(P.pos) < (c.state === 'reunion' ? 30 : 5) ? c : null;
+  const seen = stories?.on && stories.gaze;
+  if (seen) me.gaze = gazeV.copy(seen);
+  else if (who && !sleighing) { who.pet.headWorld(gazeV); me.gaze = gazeV; } else me.gaze = null;
+  faceT -= dt;
+  if (faceT > 0) return;
+  faceT = 0.2;
+  const ride = sleighing ? sleighRide : null;
+  turboFor = ride && ride.turbo > 0.35 ? turboFor + 0.2 : 0;
+  const storm = xmas && !indoors?.on && !world.colliders.up && !insideHall(P.pos.x, P.pos.z) ? xmas.storm : 0;
+  me.mood = ride?.mode === 'crash' ? 'susto'
+    : ride?.tricking || turboFor > 0.5 ? 'grito'
+      : ride ? 'asombro'
+        : c?.state === 'reunion' ? 'emocion'
+          : obit ? 'ternura'
+            : storm > 0.45 ? 'apretada'
+              : cold?.k > 0.6 && !me.sitting ? 'frio'
+                : c?.state === 'seek' && who ? 'curiosa'
+                  : c?.state === 'ball' || c?.state === 'zoomies' ? 'alegria'
+                    : who && !P.moving ? 'ternura'
+                      : me.sitting ? 'ternura' : 'calma';
+}
+
 // Lo que pasa en cada cuadro: la mascota que busca, la nieve en el aire, el vaho y el frío.
 const breathP = new THREE.Vector3();
 function playTick(dt, P) {
@@ -5302,7 +5562,7 @@ const VIBE_LINES = {
 // Al acariciarla, la cámara se arrima un ratito a su carita (y vuelve sola, o apenas caminás).
 let closeN = 0;
 function closeUp(a) {
-  if (!controls || controls.flying || controls.mode !== 'follow' || indoors?.on || sleighing) return;
+  if (!controls || (!stories?.on && (controls.flying || controls.mode !== 'follow')) || indoors?.on || sleighing) return;
   const P = controls.player;
   const face = a.pet.headWorld(new THREE.Vector3());
   const to = Math.atan2(P.pos.x - a.pos.x, P.pos.z - a.pos.z); // hacia donde te mira
@@ -5371,6 +5631,7 @@ function wireSpirits() {
         const P = controls.player;
         P.heading = Math.atan2(a.pos.x - P.pos.x, a.pos.z - P.pos.z);
         me?.hug();
+        me?.feel('emocion', 7);
         offerFx?.hug(a.pos.clone().setY(a.pos.y + 0.4), P.pos.clone().setY(P.pos.y + 1.1));
       }
       setTimeout(() => petVoice(a.kind), 1500);
@@ -5808,6 +6069,7 @@ function keepOffline() {
   setTimeout(async () => {
     try {
       await navigator.serviceWorker.register('/sw.js');
+      reminders.sync();
       const sw = (await navigator.serviceWorker.ready).active;
       sw?.postMessage({ keep: performance.getEntriesByType('resource').map((r) => r.name).filter((u) => /\/(assets|ultra)\//.test(u)) });
     } catch { /* sin guardado: anda como siempre */ }

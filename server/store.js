@@ -14,6 +14,7 @@
 //   jar / jarn       LIST / INT  frasco de gracias
 //   rl:<k>:<min>     INT   límite de envíos por minuto
 //   im:<origen>:<registro> STR recibos del rescate del modo demo (sin vencimiento)
+import { createPush } from './push.js';
 import { randomBytes, createHash } from 'node:crypto';
 import { FEATURED, FEATURED_IDS } from './seed.js';
 import { GLOW, GIFT_SET, SAYINGS, EMOTES } from './glow.js';
@@ -52,7 +53,9 @@ function splitPresence(flat, now) {
   return { fresh, stale };
 }
 
-export function createStore(kv) {
+export function createStore(kv, { push: pushOpts } = {}) {
+  const push = createPush(kv, pushOpts);
+  let later = null; // en Vercel: lo que puede terminar después de responder
   const featuredById = new Map(FEATURED.map((f) => [f.id, f]));
 
   function toPublic(h, id) {
@@ -162,6 +165,8 @@ export function createStore(kv) {
   const store = {
     kind: kv.kind,
     owner,
+    push,
+    set later(fn) { later = fn; },
     importBatch: createImporter(kv, { ensureFeatured, claimSlot, getRaw, toPublic, event }),
 
     async list() {
@@ -228,7 +233,7 @@ export function createStore(kv) {
       if (!h.tokenHash || h.tokenHash !== hashToken(token || '')) return 'forbidden';
       const { slot } = JSON.parse(h.data);
       await kv.pipeline([
-        ['DEL', `${P}m:${id}`, `${P}photo:${id}`, `${P}gb:${id}`, `${P}gf:${id}`, `${P}cd:${id}`, `${P}dy:${id}`, `${P}dh:${id}`, `${P}voice:${id}`, `${P}photo:${id}:1`, `${P}photo:${id}:2`, `${P}photo:${id}:3`],
+        ['DEL', `${P}m:${id}`, `${P}photo:${id}`, `${P}gb:${id}`, `${P}gf:${id}`, `${P}cd:${id}`, `${P}dy:${id}`, `${P}dh:${id}`, `${P}voice:${id}`, `${P}photo:${id}:1`, `${P}photo:${id}:2`, `${P}photo:${id}:3`, `${P}pushm:${id}`],
         ['ZREM', `${P}ids`, id],
         ['HDEL', `${P}slots`, String(slot)],
       ]);
@@ -260,6 +265,8 @@ export function createStore(kv) {
       if (who.ref) await kv.cmd('INCR', `${P}ref:${who.ref}`);
       const memorial = toPublic(await getRaw(id), id);
       await event('candle', memorial, who.visitor, code ? { country: code } : {});
+      const told = push.candle(memorial, who).catch(() => 0);
+      if (later) later(told); else await told;
       return { memorial, glow, firstLight: first };
     },
 

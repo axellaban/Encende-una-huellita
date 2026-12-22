@@ -11,6 +11,15 @@ import { createUpstashKv, upstashConfigFromEnv } from '../server/kv/upstash.js';
 const config = upstashConfigFromEnv();
 const store = config ? createStore(createUpstashKv(config)) : null;
 
+// Los avisos por una vela se mandan después de responder: quien la enciende no espera.
+if (store) {
+  store.later = (p) => {
+    const ctx = globalThis[Symbol.for('@vercel/request-context')]?.get?.();
+    if (ctx?.waitUntil) ctx.waitUntil(p);
+    return p;
+  };
+}
+
 function json(status, body) {
   return new Response(JSON.stringify(body), {
     status,

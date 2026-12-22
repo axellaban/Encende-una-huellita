@@ -346,8 +346,9 @@ function marigoldGeometryHD(r, color, rnd) {
   return g;
 }
 
-export function marigoldGeometry(r = 0.1, color = PALETTE.cempasuchil, rnd = Math.random) {
-  if (ultraFlowers) return marigoldGeometryHD(r, color, rnd);
+// `fine`: con pétalos curvos y normales suaves aunque no sea Ultra (una flor suelta que se mira de cerca).
+export function marigoldGeometry(r = 0.1, color = PALETTE.cempasuchil, rnd = Math.random, fine = ultraFlowers) {
+  if (fine) return marigoldGeometryHD(r, color, rnd);
   const pos = [];
   const col = [];
   const base = new THREE.Color(color);
@@ -393,10 +394,10 @@ export function marigoldGeometry(r = 0.1, color = PALETTE.cempasuchil, rnd = Mat
   return g;
 }
 
-export function marigoldMaterial() {
-  const mat = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: !ultraFlowers, side: THREE.DoubleSide, emissive: '#752d00', emissiveIntensity: ultraFlowers ? 0.5 : 0.62 });
+export function marigoldMaterial(fine = ultraFlowers) {
+  const mat = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: !fine, side: THREE.DoubleSide, emissive: '#752d00', emissiveIntensity: fine ? 0.5 : 0.62 });
   mat.userData.snowAmt = 0.1; // en Navidad el cempasúchil sigue naranja vivo: apenas una pizca de nieve
-  if (ultraFlowers) {
+  if (fine) {
     // Terciopelo: de cerca, la luz que pasa por los pétalos por detrás se ve cálida y el borde brilla.
     mat.onBeforeCompile = (sh) => {
       sh.fragmentShader = sh.fragmentShader.replace(

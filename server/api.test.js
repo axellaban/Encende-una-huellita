@@ -73,6 +73,16 @@ after(() => {
 
 for (const name of ['local', 'vercel']) {
   const call = (p, init) => targets[name](p, init);
+
+  test(`${name}: recordatorios: clave, alta, buzón vacío y baja`, async () => {
+    const json = async (p, body) => { const r = await call(p, body ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : undefined); return { status: r.status, body: await r.json() }; };
+    const endpoint = `https://fcm.googleapis.com/fcm/send/prueba-${name}`;
+    assert.equal(Buffer.from((await json('/api/push')).body.key, 'base64url').length, 65);
+    assert.deepEqual((await json('/api/push', { endpoint, pets: ['luca', '<malo>'], candles: false })).body, { on: true, pets: ['luca'], candles: false });
+    assert.deepEqual((await json('/api/push/inbox', { endpoint })).body, { list: [] });
+    assert.deepEqual((await json('/api/push', { endpoint, pets: [] })).body, { on: false, pets: [] });
+    assert.equal((await json('/api/push', { endpoint: 'https://ejemplo.com/robar', pets: ['luca'] })).status, 400);
+  });
   const post = (p, body, headers = {}) =>
     call(p, { method: 'POST', headers: { 'Content-Type': 'application/json', ...headers }, body: JSON.stringify(body) });
 

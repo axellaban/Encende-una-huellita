@@ -644,7 +644,8 @@ export function buildWorld(scene, tier, kit = null) {
             // arriba; respira despacio (a veces se enciende fuerte) y una tercera capa tenue cruza por arriba de todo.
             float lum = dot(c, vec3(0.3, 0.55, 0.15));
             c = mix(c, lum * vec3(0.72, 0.9, 1.32), 0.8 * uWinter * night * smoothstep(0.04, 0.3, h));
-            float az = atan(d.z, d.x + 1e-5);
+            // Medido desde el norte (-z): la costura del ángulo queda al sur, donde no hay aurora (al oeste se veía un corte).
+            float az = atan(d.x, -d.z + 1e-5);
             float north = smoothstep(-0.55, 0.65, -d.z);
             float breathe = 0.75 + 0.25 * sin(uTime * 0.13) + 0.35 * smoothstep(0.7, 1.0, sin(uTime * 0.041 + 1.3));
             vec3 aur = vec3(0.0);

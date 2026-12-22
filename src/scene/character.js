@@ -4,6 +4,7 @@
 // pelota. Todo hecho en código. Casi todo es una sola clase de material (`wool`) con el color en los vértices.
 import * as THREE from 'three';
 import { Spring } from './spring.js';
+import { createMood } from './charFace.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { glowTexture, lanternTexture } from './textures.js';
 
@@ -210,18 +211,13 @@ function faceTexture(hue) {
     g.fillRect(s * 0.155 - 0.07, -0.15, 0.14, 0.14);
     // Corona de pétalos alrededor del ojo, con filete dorado.
     const x = s * EYE.x * 1.03;
-    for (let i = 0; i < 12; i++) { const a = (i / 12) * TAU; g.fillStyle = i % 2 ? c1 : '#f29a2e'; g.beginPath(); g.ellipse(x + Math.cos(a) * 0.053, EYE.y + Math.sin(a) * 0.055, 0.0155, 0.0125, a, 0, TAU); g.fill(); }
+    for (let i = 0; i < 12; i++) { const a = (i / 12) * TAU; g.fillStyle = i % 2 ? c1 : '#f29a2e'; g.beginPath(); g.ellipse(x + Math.cos(a) * 0.0525, EYE.y + Math.sin(a) * 0.052, 0.0145, 0.0115, a, 0, TAU); g.fill(); }
     dot(x, EYE.y, 0.051, c2);
     g.strokeStyle = '#e9b448';
     g.lineWidth = 0.0035;
     g.beginPath(); g.arc(x, EYE.y, 0.0515, 0, TAU); g.stroke();
     // Puntitos y una hojita en el cachete.
     for (let i = 0; i < 3; i++) dot(s * (0.148 + i * 0.017), -0.052 - i * 0.02, 0.0052 - i * 0.0009, i % 2 ? '#f29a2e' : c1);
-    // Cejas.
-    g.strokeStyle = 'rgba(70,40,30,0.75)';
-    g.lineCap = 'round';
-    g.lineWidth = 0.007;
-    g.beginPath(); g.arc(x, EYE.y - 0.03, 0.115, Math.PI / 2 - s * 0.05 - 0.2, Math.PI / 2 - s * 0.05 + 0.2); g.stroke();
   }
   // Nariz: corazoncito al revés.
   g.fillStyle = '#4a2430';
@@ -272,6 +268,38 @@ function sharedGeo() {
   const mp = at(0);
   shared.mouthAt = mp;
   shared.mouth = tint(mergeGeometries(mouth.map((g) => g.translate(-mp.x, -mp.y, -mp.z))), ink);
+  // Boca abierta: por arriba sigue la línea bordada y por abajo es redonda; adentro, la lengua. Crece desde la línea.
+  {
+    const g = grid(12, 7, (u, v) => {
+      const x = (u - 0.5) * 2;
+      const top = -0.104 + (x * 0.75) ** 2 * 0.022;
+      const p = faceAt(x * 0.047, top - v * 0.046 * Math.sqrt(Math.max(0, 1 - x * x)), 0.003);
+      return [p.x - mp.x, p.y - mp.y, p.z - mp.z];
+    });
+    const deep = col('#3b0f1c');
+    const tongue = col('#d9626c');
+    shared.gape = tint(g, (c, x, y) => { c.copy(deep).lerp(tongue, sm(0.0185, 0.0145, Math.hypot(x * 0.62, y + 0.041))); }, { glow: 0.12 });
+  }
+  // Cejas: dos trazos de pincel gorditos que se levantan y se inclinan.
+  shared.brow = [-1, 1].map((s) => {
+    const at = (t) => faceAt(s * (EYE.x + t * 0.034), 0.082 - t * t * 0.0085 - (t > 0 ? t * 0.004 : 0), 0.006);
+    const o = at(0);
+    const g = new THREE.TubeGeometry(new THREE.CatmullRomCurve3([-1, -0.5, 0, 0.5, 1].map((t) => at(t).sub(o))), 12, 0.0062, 7, false);
+    const p = g.attributes.position;
+    for (let i = 0; i < p.count; i++) { // más finas en las puntas
+      const t = Math.floor(i / 8) / 12;
+      const c = at((t - 0.5) * 2).sub(o);
+      const w = 0.35 + 0.65 * Math.sqrt(Math.sin(Math.PI * clamp01(0.06 + t * 0.88)));
+      p.setXYZ(i, c.x + (p.getX(i) - c.x) * w, c.y + (p.getY(i) - c.y) * w, c.z + (p.getZ(i) - c.z) * w);
+    }
+    g.computeVertexNormals();
+    return { g, o };
+  });
+  // Cuánto sobresale la cara donde quedan las comisuras y la boca según la sonrisa (-1..1,3): así nunca se hunden.
+  shared.cornZ = [-1, -0.5, 0, 0.5, 1, 1.5].map((q) => faceAt(0.056 + 0.004 * q, mp.y + 0.018 + q * (q > 0 ? 0.0165 : 0.02), 0.0025).z - faceAt(0.056, mp.y + 0.018, 0.0025).z);
+  shared.mouthZ = [0, 0.004, 0.008, 0.012, 0.016].map((y) => faceAt(0, mp.y + y, 0.0015).z - mp.z);
+  // Por dónde baja la lagrimita.
+  shared.tear = [0, 0.2, 0.4, 0.6, 0.8, 1].map((t) => faceAt(EYE.x + 0.012 + t * 0.022, -0.04 - t * 0.085, 0.002));
   shared.lantern = new THREE.CylinderGeometry(0.06, 0.05, 0.13, 8);
   shared.shadow = new THREE.PlaneGeometry(1.05, 1.05).rotateX(-Math.PI / 2);
   return shared;
@@ -293,7 +321,7 @@ function hairGeo(style, tone, covered) {
     const a = ((a0 + Math.PI) % TAU + TAU) % TAU - Math.PI;
     const A = Math.abs(a);
     // Hasta dónde baja: flequillo peinado hacia un costado, patillas, detrás de la oreja y nuca.
-    const fringe = 0.43 + a * 0.09 - 0.12 * Math.abs(Math.sin(a * 2.6 + 0.6)) ** 0.7 - 0.045 * Math.abs(Math.sin(a * 6.3 + 1));
+    const fringe = 0.53 + a * 0.07 - 0.1 * Math.abs(Math.sin(a * 2.6 + 0.6)) ** 0.7 - 0.045 * Math.abs(Math.sin(a * 6.3 + 1));
     const temple = lerp(fringe, -0.22 - 0.1 * Math.abs(Math.sin(a * 6)), sm(0.86, 1.16, A));
     const line = lerp(temple, (style === 0 ? -0.6 : -0.76) - 0.05 * Math.abs(Math.sin(a * 5)), sm(1.32, 1.75, A));
     const th = v * Math.acos(line);
@@ -494,6 +522,8 @@ const THIGH = 0.2; // de la cadera a la rodilla
 const SHIN = 0.18; // de la rodilla al tobillo (la bota suma 0,08)
 const ELBOW = 0.15;
 const cl = (x, m) => Math.max(-m, Math.min(m, x));
+// Un valor de una tabla, con lo de en medio interpolado.
+const tab = (a, x) => { const i = Math.max(0, Math.min(a.length - 2, Math.floor(x))); return lerp(a[i], a[i + 1], clamp01(x - i)); };
 const bell = (p) => Math.sin(Math.PI * clamp01(p));
 export function createCharacter({ hue = 30, hat: wearHat = null, light = false, glow = 2.2, lite = false } = {}) {
   detail = lite ? 0.62 : 1;
@@ -702,11 +732,12 @@ export function createCharacter({ hue = 30, hat: wearHat = null, light = false, 
       c.lerp(black, 1 - sm(0.46, 0.58, r)).lerp(black, sm(0.78, 0.92, r));
       if (z < 0) c.copy(black);
     }, { glow: 0.12 }),
-    tint(ball(0.0095, 0.011, 0.005, -0.0125, 0.0155, er * 0.89, 9), col('#ffffff'), { glow: 0.5 }),
-    tint(ball(0.0048, 0.0048, 0.003, 0.0125, -0.0125, er * 0.9, 7), col('#ffffff'), { glow: 0.2 }),
+    tint(ball(0.0095, 0.011, 0.005, -0.0125, 0.0155, er * 0.83, 9), col('#ffffff'), { glow: 0.5 }),
+    tint(ball(0.0048, 0.0048, 0.003, 0.0125, -0.0125, er * 0.88, 7), col('#ffffff'), { glow: 0.2 }),
   ]);
-  const lidGeo = tint(new THREE.SphereGeometry(er * 1.07, SEG(20), 8, 0, TAU, 0, Math.PI * 0.56), lidCol);
+  const lidGeo = tint(new THREE.SphereGeometry(er * 1.12, SEG(20), 8, 0, TAU, 0, Math.PI * 0.56), lidCol);
   const ink = col('#2a141c');
+  const browCol = col(HAIR[Math.round(baseHue) % 4]).multiplyScalar(0.7);
   const eyes = [-1, 1].map((sd) => {
     const at = faceAt(sd * EYE.x, EYE.y, -er * 0.52);
     const sock = new THREE.Group();
@@ -716,10 +747,20 @@ export function createCharacter({ hue = 30, hat: wearHat = null, light = false, 
     head.add(sock);
     const eye = put(eyeGeo.clone(), bone(sock));
     const lid = put(lidGeo.clone(), bone(sock));
-    const arc = put(tint(G.arc.clone(), ink), bone(sock, 0, -0.006, er * 0.93));
-    return { eye, lid, arc };
+    const low = put(tint(new THREE.SphereGeometry(er * 1.1, SEG(16), 6, 0, TAU, Math.PI * 0.46, Math.PI * 0.54), lidCol), bone(sock));
+    const arc = put(tint(G.arc.clone(), ink), bone(sock, 0, -0.006, er * 0.98));
+    const B = G.brow[sd < 0 ? 0 : 1];
+    const brow = put(tint(B.g.clone(), browCol), bone(head, B.o.x, B.o.y, B.o.z));
+    return { eye, lid, low, arc, brow, sd, by: B.o.y, bz: B.o.z };
   });
-  const mouth = put(G.mouth.clone(), bone(head, G.mouthAt.x, G.mouthAt.y, G.mouthAt.z));
+  // La boca: el centro y dos comisuras que suben y bajan; `gape` es la boca abierta.
+  const mouth = bone(head, G.mouthAt.x, G.mouthAt.y, G.mouthAt.z);
+  const corners = [-1, 1].map((sd) => bone(mouth, sd * 0.055, 0.018, 0));
+  put(G.mouth.clone(), mouth, (x) => [mouth, corners[x < 0 ? 0 : 1], sm(0.012, 0.058, Math.abs(x))]);
+  const gape = put(G.gape.clone(), bone(mouth));
+  const tear = put(tint(ball(0.0068, 0.0095, 0.0052, 0, 0, 0, 9), col('#cfeaff'), { glow: 0.55 }), bone(head));
+  tear.scale.setScalar(0.001);
+  const mood = createMood(Math.floor(baseHue));
   // Se unen todas las piezas y cada vértice queda atado a su hueso (o repartido entre dos).
   g.updateMatrixWorld(true);
   const parts = skin.map(([geo, b, weigh]) => {
@@ -746,7 +787,6 @@ export function createCharacter({ hue = 30, hat: wearHat = null, light = false, 
   g.add(knit);
   knit.bind(skeleton, new THREE.Matrix4());
   knit.boundingSphere = new THREE.Sphere(V(0, 0.75, 0), 1.35); // fija: con los brazos arriba o planeando también entra
-  let happy = 0;
   let gk = 0; // cuánto está planeando (0..1, suave)
   let sk = 0; // cuánto está sentado descansando (0..1, suave)
   let sitting = false;
@@ -807,6 +847,10 @@ export function createCharacter({ hue = 30, hat: wearHat = null, light = false, 
   let glanceT = 2;
   let glance = 0;
   let glanceUp = 0;
+  let gaze = null; // adónde mira en el mundo (su mascota, una vela…)
+  let fidK = 0;
+  let tearT = 0;
+  const gv = V(0, 0, 0);
   return {
     group: g,
     head,
@@ -816,15 +860,21 @@ export function createCharacter({ hue = 30, hat: wearHat = null, light = false, 
     // Con correa: el brazo un poco hacia adelante.
     set leashing(v) { leashing = v; },
     throw() { act = { kind: 'throw', t: 0, dur: 0.55 }; },
-    wave() { act = { kind: 'wave', t: 0, dur: 1.6 }; happy = Math.max(happy, 1.8); },
-    // Ofrecer algo a la ofrenda: los dos brazos hacia adelante, una leve reverencia (y una sonrisa).
-    offer() { act = { kind: 'offer', t: 0, dur: 1.3 }; happy = 2.6; },
+    wave() { act = { kind: 'wave', t: 0, dur: 1.6 }; mood.hold('alegria', 2.4); },
+    // Ofrecer algo a la ofrenda: los dos brazos hacia adelante, una leve reverencia y un instante de recuerdo.
+    offer() { act = { kind: 'offer', t: 0, dur: 1.3 }; mood.hold('recuerdo', 3); },
     // Abrazo: se abraza a sí mismo y se mece.
-    hug() { act = { kind: 'hug', t: 0, dur: 1.9 }; happy = 2.8; },
+    hug() { act = { kind: 'hug', t: 0, dur: 1.9 }; mood.hold('ternura', 3.4); },
     // Sonreír un rato (segundos).
-    smile(sec = 2) { happy = Math.max(happy, sec); },
+    smile(sec = 2) { mood.hold('alegria', sec); },
+    // Una emoción por un ratito (MOODS en charFace.js), la de fondo mientras dura una situación y adónde mira.
+    feel(name, sec = 2) { mood.hold(name, sec); },
+    set mood(n) { mood.base = n; },
+    get mood() { return mood.base; },
+    get face() { return mood.name; },
+    set gaze(v) { gaze = v; },
     // Agacharse a acariciar al espíritu.
-    pet() { act = { kind: 'pet', t: 0, dur: 1.8 }; },
+    pet() { act = { kind: 'pet', t: 0, dur: 1.8 }; mood.hold('ternura', 4.5); },
     // Algo en la mano derecha mientras está sentado (la taza de chocolate junto al fuego). null la suelta.
     holdMug(obj) {
       if (mug) { mug.parent?.remove(mug); mug.userData.dispose?.(); }
@@ -839,7 +889,7 @@ export function createCharacter({ hue = 30, hat: wearHat = null, light = false, 
     get mug() { return mug; },
     // Frío (0..1): encoge los hombros, se abraza y tirita un poquito.
     set cold(v) { chill = v; },
-    set sitting(v) { sitting = !!v; if (sitting) happy = Math.max(happy, 2.5); },
+    set sitting(v) { sitting = !!v; if (sitting) mood.hold('gusto', 1.8); },
     get sitting() { return sitting; },
     get busy() { return !!act; },
     // Con la cámara muy cerca (adentro del ascensor): el farolito sin halo ni luz, para no encandilar.
@@ -943,6 +993,7 @@ export function createCharacter({ hue = 30, hat: wearHat = null, light = false, 
         fid.t += dt;
         const q = fid.t / fid.dur;
         const e = sm(0, 0.22, q) * (1 - sm(0.76, 1, q)) * still * (act || leashing ? 0 : 1);
+        fidK = e;
         if (fid.kind === 'sky') { p.hx -= 0.36 * e; p.tx -= 0.07 * e; } else if (fid.kind === 'rock') {
           const w = Math.sin(fid.t * 4.4) * e;
           p.tx += 0.07 * w;
@@ -1028,7 +1079,6 @@ export function createCharacter({ hue = 30, hat: wearHat = null, light = false, 
           legP[i][2] = lerp(legP[i][2], 0.45, gk);
         }
         p.tx = lerp(p.tx, 0.32, gk); p.hx = lerp(p.hx, -0.24, gk); p.ty *= 1 - gk; p.hy *= 1 - gk;
-        happy = Math.max(happy, 0.5 * gk);
       }
       // Sentado: rodillas dobladas, las piernas se hamacan apenas, las manos sobre la falda.
       let sip = 0;
@@ -1043,7 +1093,6 @@ export function createCharacter({ hue = 30, hat: wearHat = null, light = false, 
           arm[i].e = lerp(arm[i].e, 0.75, sk);
         }
         p.tx = lerp(p.tx, -0.08 + 0.015 * breathe, sk); p.sx *= 1 - sk; p.roll *= 1 - sk; p.tz *= 1 - sk * 0.7;
-        happy = Math.max(happy, 0.35 * sk);
         // Con la taza: la sostiene con las dos manos y cada tanto toma un sorbito.
         if (mug) {
           sipT -= dt;
@@ -1052,7 +1101,6 @@ export function createCharacter({ hue = 30, hat: wearHat = null, light = false, 
           arm[0].x = lerp(arm[0].x, -0.62 - 0.62 * sip, sk); arm[0].z = lerp(arm[0].z, 0.2 + 0.08 * sip, sk); arm[0].e = lerp(arm[0].e, 1.15 + 0.35 * sip, sk);
           arm[1].x = lerp(arm[1].x, -0.6 - 0.3 * sip, sk); arm[1].z = lerp(arm[1].z, -0.26, sk); arm[1].e = lerp(arm[1].e, 1.1 + 0.2 * sip, sk);
           p.hx = lerp(p.hx, 0.06 - 0.2 * sip, sk);
-          happy = Math.max(happy, 0.6 * sk + 0.8 * sip);
         }
       }
 
@@ -1101,27 +1149,72 @@ export function createCharacter({ hue = 30, hat: wearHat = null, light = false, 
         if (Math.random() < 0.4 && blinkT > 0.2) blinkT = 0.16; // al mover la mirada, parpadea
       }
       const free = clamp01(1 - speed / 0.5);
-      lookYaw = S.yaw.to(glance * free + cl(turn * 0.2, 0.5) * (1 - free * 0.6), h);
-      const nod = S.nod.to(p.hx + glanceUp * free - 0.05 * r, h);
-      head.rotation.set(nod - (p.tx + heave) * 0.72, lookYaw + p.hyaw - p.ty * 0.85, p.hz + Math.sin(t * 1.3) * 0.02 - lookYaw * 0.07 - (p.tz - bank * 0.25) * 0.7 - bank * 0.6);
+      let toYaw = glance * free;
+      let toUp = glanceUp * free;
+      if (gaze && gk < 0.5) {
+        // Mira algo de verdad: la cabeza acompaña hasta donde da el cuello; quedando atrás, deja de mirar.
+        tv.copy(gaze).sub(gv.copy(g.position).setY(g.position.y + 1.17 + body.position.y)).applyQuaternion(qi.copy(g.quaternion).invert());
+        const yaw = Math.atan2(tv.x, tv.z);
+        const w = (1 - sm(1.5, 2.1, Math.abs(yaw))) * lerp(0.55, 1, free);
+        toYaw = lerp(toYaw, cl(yaw, 1.05), w);
+        toUp = lerp(toUp, cl(-Math.atan2(tv.y, Math.hypot(tv.x, tv.z)) * 0.8, 0.55), w);
+      }
+      lookYaw = S.yaw.to(toYaw + cl(turn * 0.2, 0.5) * (1 - free * 0.6), h);
+      const nod = S.nod.to(p.hx + toUp - 0.05 * r, h);
+      head.rotation.set(nod - (p.tx + heave) * 0.72, lookYaw + p.hyaw - p.ty * 0.85, p.hz - mood.v.hd * mood.high * 0.13 + Math.sin(t * 1.3) * 0.02 - lookYaw * 0.07 - (p.tz - bank * 0.25) * 0.7 - bank * 0.6);
 
       // ---- cara.
       blinkT -= dt;
       const closed = blinkT < 0.13 ? 1 - Math.abs(blinkT - 0.065) / 0.065 : 0;
       if (blinkT < 0) blinkT = 1.8 + Math.random() * 4;
-      happy = Math.max(0, happy - dt);
-      const hk = Math.min(1, happy / 0.25);
-      const lidK = Math.max(closed, hk);
+      // La emoción: la del gesto que está haciendo manda; después, la del ratito o la de la situación.
+      const doing = act ? (act.kind === 'throw' ? (act.t < act.dur * 0.6 ? 'esfuerzo' : 'alegria') : act.kind === 'hug' ? 'gusto' : null)
+        : sip > 0.3 ? 'gusto' : fid && fidK > 0.4 ? (fid.kind === 'sky' ? 'asombro' : fid.kind === 'rub' ? 'frio' : fid.kind === 'reach' ? 'gusto' : null) : null;
+      if (mood.update(h, doing, (toYaw - lookYaw) * 0.75 + lookYaw * 0.18, (toUp - (nod - p.hx)) * 0.7 + toUp * 0.3) && blinkT > 0.2) blinkT = 0.15;
+      const E = mood.v;
+      const shut = clamp01(E.cz);
+      const lidK = Math.max(closed, shut, clamp01(E.up));
+      const wide01 = Math.max(0, -E.up);
       for (const e of eyes) {
-        e.lid.rotation.x = lerp(-0.5, 1.5, lidK);
-        e.arc.scale.setScalar(hk > 0.6 ? 1 : 0.001);
-        e.eye.scale.setScalar(lidK < 0.92 ? 1 : 0.001);
+        const as = E.as * (e.sd === mood.high ? 1 : -0.35);
+        e.lid.rotation.x = lerp(-0.68 - 0.3 * wide01 - 0.1 * Math.max(0, as), 1.5, lidK);
+        e.lid.rotation.z = -e.sd * 0.3 * E.tl * (1 - lidK * 0.6);
+        e.lid.scale.setScalar(1 + Math.max(0, E.eye));
+        e.low.scale.copy(e.lid.scale);
+        e.low.rotation.x = lerp(1.05, 0.32, clamp01(Math.max(E.lo * 0.75, closed * 0.6, shut)));
+        e.low.rotation.z = e.sd * 0.12 * E.tl;
+        // Pestañas: «^» de contento, «u» si sólo los cierra.
+        e.arc.scale.setScalar(shut > 0.6 || lidK > 0.86 ? 1 : 0.001);
+        e.arc.rotation.z = shut > 0.6 ? 0 : Math.PI;
+        e.arc.position.y = shut > 0.6 ? -0.006 : 0.004;
+        e.eye.scale.setScalar(lidK < 0.92 ? 1 + E.eye : 0.001);
         // Los ojos llegan primero, la cabeza después.
-        e.eye.rotation.y = cl((glance * free - lookYaw) * 0.8 + lookYaw * 0.3, 0.42);
-        e.eye.rotation.x = cl(-glanceUp * free * 0.8, 0.2);
+        e.eye.rotation.y = E.gx;
+        e.eye.rotation.x = E.gy;
+        e.brow.position.y = e.by + (E.by * 0.9 + as * 0.8 + E.breath) * 0.0125;
+        e.brow.position.z = e.bz - Math.max(0, E.by) * 0.002;
+        e.brow.rotation.z = -e.sd * E.bt * 0.34 + e.sd * as * 0.12;
       }
-      mouth.scale.set(1 + 0.22 * hk, 1 + 0.45 * hk, 1);
-      mouth.position.y = G.mouthAt.y + 0.005 * hk;
+      const smile = cl(E.sm + E.breath, 1.3);
+      const open = clamp01(E.op * (0.94 + 0.06 * Math.sin(t * 6)));
+      mouth.scale.x = 1 + E.mw + 0.1 * Math.max(0, smile);
+      const my = Math.max(0, 0.003 * smile + 0.007 * open);
+      mouth.position.y = G.mouthAt.y + my;
+      mouth.position.z = G.mouthAt.z + tab(G.mouthZ, my / 0.004);
+      for (const [i, sd] of [[0, -1], [1, 1]]) {
+        corners[i].position.set(sd * (0.055 + 0.004 * smile), 0.018 + smile * (smile > 0 ? 0.0125 : 0.02), tab(G.cornZ, (smile + 1) * 2));
+        corners[i].rotation.z = sd * 0.35 * Math.max(0, smile);
+      }
+      const o = open < 0.04 ? 0.001 : open;
+      gape.scale.set(o < 0.01 ? 0.001 : 0.5 + 0.5 * o, o * (1.05 - E.mw * 0.7), o);
+      // La lagrimita del reencuentro: asoma, baja despacio por el cachete y vuelve a empezar.
+      tearT = E.tr > 0.35 ? tearT + h / 3.4 : 0;
+      if (tearT > 1.25) tearT = 0;
+      const d = clamp01(tearT) ** 1.6 * (G.tear.length - 1);
+      const di = Math.min(G.tear.length - 2, Math.floor(d));
+      tear.position.lerpVectors(G.tear[di], G.tear[di + 1], d - di);
+      const ts = sm(0, 0.16, tearT) * (1 - sm(0.9, 1.05, tearT));
+      tear.scale.set(ts || 0.001, (ts || 0.001) * (1 + 0.35 * sm(0.2, 0.6, tearT)), ts || 0.001);
 
       // ---- todo lo que cuelga: farolito, sarape, bufanda, trenzas y la punta del gorro.
       const by = body.position.y;

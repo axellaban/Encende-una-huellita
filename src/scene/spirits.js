@@ -307,6 +307,7 @@ const FOUNTAIN_POS = { x: HALL_CENTER.x, z: HALL_CENTER.z + 5.2 };
 
 export function createSpirits(scene, { blocked, tier }) {
   const fx = createFx(scene);
+  let petalStep = null; // (x, y, z, tamaño): la florcita de luz de cada patita (petalsteps.js)
   let pawPrint = null; // (x, z, rumbo, tamaño): deja la patita en la nieve (Navidad)
   const ball = createBall(scene);
   ball.pos.set(MEADOW.x + 1.5, ball.r, MEADOW.z - 1);
@@ -600,6 +601,7 @@ export function createSpirits(scene, { blocked, tier }) {
       // Parada con vos: te mira contenta y, si te quedás, se pone tierna.
       return a.look ? (o.still < 1.8 ? 'alegria' : 'ternura') : null;
     },
+    led: (a) => a.d.cue?.face,
     called: () => 'alegria',
     ride: (a) => (a.d.seat?.run ? 'alegria' : Math.sin(a.t * 0.45) > -0.2 ? 'alegria' : 'atenta'),
     watch: (a) => (a.want.tilt ? 'curiosa' : 'atenta'),
@@ -633,7 +635,7 @@ export function createSpirits(scene, { blocked, tier }) {
     if (a.speed > 2.4 * a.s && R() < dt * 14) fx.emit(tmp.copy(a.pos).setY(a.pos.y + 0.35 * a.s), a.rim, 1, { spread: 0.3, up: 0.25, speed: 0.2, sz: 0.035, lifeT: 0.9 });
     if (a.label) {
       const d = a.pos.distanceTo(camPos);
-      const want = d > 2.7 && (a.role === 'companion' ? d < 14 : d < 8) ? 0.95 : 0; // de muy cerca taparía la cara
+      const want = a.state !== 'led' && d > 2.7 && (a.role === 'companion' ? d < 14 : d < 8) ? 0.95 : 0; // de muy cerca taparía la cara
       a.label.material.opacity += (want - a.label.material.opacity) * Math.min(1, dt * 4);
       a.label.visible = a.label.material.opacity > 0.02;
     }
@@ -650,6 +652,7 @@ export function createSpirits(scene, { blocked, tier }) {
         return;
       }
       if (a.d.ice) return; // en el hielo no quedan huellitas
+      if (a === companion && petalStep) petalStep(p.x, a.pos.y, p.z, a.s);
       fx.print(p.x, p.z, a.heading, a.rim, a.s * (i < 2 ? 0.95 : 0.85), a.pos.y);
       // En la nieve, además, la patita marcada (de las que andan lejos, sólo las manos).
       if (pawPrint && !up && (a === companion || i < 2) && a.pos.distanceTo(camPos) < 20) pawPrint(p.x, p.z, a.heading, 0.2 * a.s * (i < 2 ? 1 : 0.9));
@@ -1202,6 +1205,20 @@ export function createSpirits(scene, { blocked, tier }) {
       },
       next: () => 'follow',
     },
+    // En una historia (stories.js), tu mascota hace lo que dice el guion: `cue` = { goal, want, look, excite, face }.
+    led: {
+      enter(a) { a.want = {}; a.excite = 0.9; a.look = null; },
+      tick(a) {
+        const c = a.d.cue;
+        if (!c) return true;
+        a.goal = c.goal ?? null;
+        a.want = c.want || {};
+        a.look = c.look ? tmp.copy(c.look) : null;
+        a.excite = c.excite ?? 0.9;
+        return false;
+      },
+      next: () => 'follow',
+    },
     // La bola de nieve se deshizo: corre hasta donde cayó, olfatea, mira para todos lados… ¿dónde está?
     snowhunt: {
       enter(a, at) {
@@ -1747,6 +1764,7 @@ export function createSpirits(scene, { blocked, tier }) {
     sparkle(p, color = new THREE.Color(1.6, 1.2, 0.8), n = 18) { fx.emit(p, color, n, { spread: 0.5, up: 1, speed: 0.8, sz: 0.06 }); },
     spiritOf(obj) { return allAgents().find((a) => a.pet.hit === obj) || null; },
     set pawPrint(fn) { pawPrint = fn; },
+    set petalStep(fn) { petalStep = fn; },
     poke(a) {
       if (!a || a.pet.anim.busy) return;
       if (a.state === 'carry' && ball.held === a) { dropBall(a, 0); }
@@ -1780,6 +1798,18 @@ export function createSpirits(scene, { blocked, tier }) {
       go(companion, 'seek', item);
       return true;
     },
+    // El guion de una historia: mueve a tu mascota con `cue`; null la devuelve a tu lado. Falso si ahora no puede.
+    direct(cue) {
+      const c = companion;
+      if (!c) return false;
+      if (!cue) { c.d.cue = null; if (c.state === 'led') go(c, 'follow'); return true; }
+      if (c.d.orb || c.fade < 0.5 || c.state === 'ride') return false;
+      c.d.cue = cue;
+      if (c.state !== 'led') { c.role = 'companion'; if (ball.held === c) dropBall(c, 0); go(c, 'led'); }
+      return true;
+    },
+    // Tierra o nieve que vuela al escarbar.
+    digPuff() { if (companion) fx.emit(companion.pet.pawWorld(R() < 0.5 ? 0 : 1, tmp2), digColor, 3, { spread: 0.16, up: 0.75, speed: 0.6, sz: 0.036, lifeT: 0.6 }); },
     setDigColor(r, g, b) { digColor.setRGB(r, g, b); },
     // Subir a tu mascota al trineo (se sienta a tu lado) y bajarla al lado tuyo.
     seat(seat) {

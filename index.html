@@ -93,6 +93,8 @@
     </div>
 
     <!-- paseo con el espíritu de tu mascota -->
+    <div class="story-title" id="story-title" hidden><i id="story-ic"></i><small id="story-with"></small><b id="story-name"></b></div>
+    <p class="story-line" id="story-line" role="status" aria-live="polite"></p>
     <div class="walk-hud" id="walk-hud" hidden>
       <button class="walk-who" id="walk-who" aria-label="Ver su lugar"><img id="walk-photo" alt="" /><span><small>Paseando con</small><b id="walk-name"></b></span></button>
       <button class="walk-act" id="walk-treat" aria-label="Darle un mimo o premio" title="Darle un mimo">🦴</button>
@@ -378,6 +380,7 @@
         <figure class="estampita" id="s-card" hidden><img alt="" /></figure>
         <button class="btn pass-btn wide" id="s-pass" hidden><span>✨</span><span id="s-pass-label">Pasá la luz</span></button>
         <button class="btn walk-btn wide" id="s-walk" hidden><span class="paw">🐾</span><span id="s-walk-label">Sacar a pasear</span></button>
+        <button class="btn soft wide" id="s-remind" hidden>🔔 <span id="s-remind-label">Avisarme en sus días</span></button>
         <button class="btn soft wide mine-btn" id="s-mine" hidden>🐾 Es mi mascota: que mis gestos la hagan brillar</button>
         <section class="family" id="s-family" hidden>
           <h3>🧡 Para la familia</h3>
@@ -474,6 +477,8 @@
         <button data-then="me">👤 Mi nombre y personaje</button>
         <button data-list="waiting">🌙 Esperando una vela</button>
         <button data-list="birthday">🎂 Cumpleaños</button>
+        <button data-then="remind" id="remind-item">🔔 Recordatorios</button>
+        <button data-then="stories" id="stories-item" hidden>🐾 <span>Nuestros paseos</span></button>
         <button data-then="finds" id="finds-item" hidden>🧺 <span id="finds-label">Lo que me trajo</span></button>
         <button data-then="places" id="places-item" hidden>🗺️ Mapa de mis viajes</button>
         <button data-then="help">💡 Cómo funciona</button>
@@ -495,6 +500,25 @@
       <h2><em id="finds-title">Lo que me trajo</em></h2>
       <p class="lead" id="finds-sub"></p>
       <ul id="finds-list"></ul>
+    </dialog>
+    <!-- ---------- recordatorios ---------- -->
+    <dialog class="modal small-modal" id="remind">
+      <button class="x" data-close aria-label="Cerrar">✕</button>
+      <h2><em>Recordatorios</em></h2>
+      <p class="lead" id="remind-sub"></p>
+      <div class="menu-list" id="remind-pets"></div>
+      <div class="menu-list remind-more"><label class="toggle"><span>🕯️ Cuando alguien le encienda una vela</span><input type="checkbox" id="remind-candles" checked /><i></i></label></div>
+      <p class="form-msg" id="remind-msg" role="status"></p>
+      <button class="btn primary wide" id="remind-go">Activar los avisos</button>
+      <button class="btn soft wide" id="remind-off" hidden>Dejar de avisarme</button>
+    </dialog>
+    <!-- ---------- los paseos con historia ---------- -->
+    <dialog class="modal small-modal finds" id="stories">
+      <button class="x" data-close aria-label="Cerrar">✕</button>
+      <h2><em id="stories-title">Nuestros paseos</em></h2>
+      <p class="lead" id="stories-sub"></p>
+      <ul id="stories-list"></ul>
+      <button class="btn wide" id="stories-go" hidden></button>
     </dialog>
     <!-- ---------- más opciones ---------- -->
     <dialog class="modal small-modal" id="menu">

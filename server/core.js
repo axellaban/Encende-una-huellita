@@ -3,6 +3,7 @@
 
 import { allowed } from './plans.js';
 import { cleanLook } from './looks.js';
+import { cleanEndpoint } from './push.js';
 
 export const MAX_BODY = 3.5 * 1024 * 1024;
 const MAX_AUDIO = 600 * 1024;
@@ -319,6 +320,24 @@ export async function handleApi(req, store) {
     const since = Number.isInteger(body.since) && body.since >= 0 ? body.since : null;
     return ok(await store.touch(cleanText(body.sid, 40), info, since));
   }
+
+  // ---------- recordatorios (push.js) ----------
+  if (path === '/api/push' && method === 'GET') return ok({ key: await store.push.publicKey() });
+  if (path === '/api/push' && method === 'POST') {
+    const body = await req.json();
+    const endpoint = cleanEndpoint(body.endpoint);
+    if (!endpoint) return fail(400, 'Este navegador no permite recibir avisos.');
+    if (await store.limited(`pu:${ip}`, 20)) return fail(429, 'Más despacio, por favor 🤍');
+    const pets = (Array.isArray(body.pets) ? body.pets : []).filter((p) => typeof p === 'string' && /^[\w-]{3,24}$/.test(p));
+    return ok(await store.push.subscribe({ endpoint, old: cleanEndpoint(body.old), pets, candles: body.candles !== false, sid: cleanText(body.sid, 40) || null }));
+  }
+  if (path === '/api/push/inbox' && method === 'POST') {
+    const endpoint = cleanEndpoint((await req.json()).endpoint);
+    if (!endpoint) return fail(400, 'Falta la dirección del aviso.');
+    if (await store.limited(`pi:${ip}`, 60)) return fail(429, 'Más despacio, por favor 🤍');
+    return ok({ list: await store.push.inbox(endpoint) });
+  }
+  if (path === '/api/push/daily' && method === 'GET') return ok(await store.push.daily(() => store.list()));
 
   if (path === '/api/night' && method === 'GET') return ok(await store.night());
 
