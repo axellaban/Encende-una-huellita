@@ -290,6 +290,11 @@ async function full(b, tag, dev) {
   await tap(p, tag, '#walk-stop', 'terminar el paseo');
   await wait(p, 1200);
   check(tag, 'terminar el paseo corta la historia', await p.evaluate(() => !window.__huellita.stories?.on && !document.body.classList.contains('story')));
+  // Tocar el piso del otro lado de un árbol: se lo rodea (antes quedaba contra el tronco).
+  await p.evaluate(() => { const H = window.__huellita; window.__draw = H.renderer.render; H.renderer.render = () => {}; H.controls.placePlayer(new H.THREE.Vector3(13.5, 0, 24), new H.THREE.Vector3(20, 0, 26)); H.controls.snapFollow(); H.controls.walkTo(new H.THREE.Vector3(20, 0, 26)); });
+  const around = await p.waitForFunction(() => { const q = window.__huellita.controls.player.pos; return Math.hypot(q.x - 20, q.z - 26) < 0.6; }, null, { timeout: 15000 * SLOW }).then(() => true, () => false);
+  await p.evaluate(() => { window.__huellita.renderer.render = window.__draw; });
+  check(tag, 'caminar rodea los obstáculos', around);
   // Recordatorios: la hoja se abre y dice qué hace falta (o deja activarlos).
   await hub(p, tag, '#remind-item', 'Recordatorios');
   await wait(p, 500);

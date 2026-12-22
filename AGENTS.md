@@ -91,6 +91,8 @@ Node 22. Sin dependencias de servidor (sólo `three` y `vite`).
     `teleportCamera`). `follow({ path, duration, done })` vuela de vuelta detrás del personaje.
     La cámara se acorta si un muro (`colliders.segments`) o un poste/tronco (`colliders.circles`)
     queda en el medio. `createBlocker(colliders)` es la colisión compartida con los espíritus.
+  - **Caminar tocando el piso** (22/12, `walkTo` → `plan()` en `controls.js`): si hay algo en el medio, busca el camino con `src/paths.js`
+    y lo rodea (al río, por el puente). Si en el camino se cruza algo, lo intenta una vez más y si no, se queda ahí.
   - `skymagic.js`: cometas, estrellas fugaces, bancos de nubes y pájaros de luz
     (`setK(k)` desde `heaven.js`). La Vía Láctea, las nebulosas y los cirros están en el shader del
     cielo de `world.js`. `watercolor.js`: el pase final de acuarela (Opciones → Estilo acuarela).
@@ -343,7 +345,7 @@ Node 22. Sin dependencias de servidor (sólo `three` y `vite`).
     límite: `ROAM = Infinity`; no baja de `floorAt`: 4,2 m sobre el suelo, 8 m cerca de árboles/faroles/bancos de
     `colliders.circles` y `openCircles`, más sobre el ahuehuete, el árbol, el salón y las casas del pueblito con
     `colliders.roofAt`; mira 7 y 15 m adelante para subir antes de llegar) → `home` (curva de regreso que también pasa por
-    arriba de lo que haya; desde lejos va más rápido, ~25 s como mucho: `homeSpeed`) → `parked`.
+    arriba de lo que haya; desde lejos va más rápido, ~30 s como mucho, frenando recién al llegar: `homeSpeed`) → `parked`.
     **El trineo del piso 99** (`xmas.rideUp`, el mismo `createSleighRide` con `upper: true`): estacionado en la terraza de
     nubes al costado de la entrada del salón (13, 9), en `upRoot` (fuera del suelo del jardín); `xmas.setTopFloor(v)` lo
     muestra y prende sus choques sólo en el último piso (lo llama `goFloor`). En `main.js`, `activeRide()` elige el trineo

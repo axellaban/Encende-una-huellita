@@ -802,7 +802,9 @@ export function createSleighRide({ root, scene, kit, tier, glowTex, mats, pivot,
       } else if (f.mode === 'home') {
         // Vuelve sola por la curva: frena al final y apoya los patines.
         const u = f.u;
-        f.speed = THREE.MathUtils.lerp(f.homeSpeed || BASE_SPEED, 1.2, smooth(0.7, 1, u));
+        // Frena en los últimos metros (antes frenaba en el último 30 %: desde lejos eran veinte segundos a paso de hombre).
+        const hs = f.homeSpeed || BASE_SPEED;
+        f.speed = THREE.MathUtils.lerp(hs, 1.6, smooth(1 - Math.min(0.3, (26 + hs * 1.1) / f.len), 1, u));
         f.u = Math.min(1, u + (f.speed * dt) / f.len);
         f.curve.getPointAt(f.u, rig.position);
         const tg = f.curve.getTangentAt(Math.min(0.999, f.u), tmp);

@@ -163,6 +163,20 @@ export function createControls(camera, dom, colliders, { reduced = false } = {})
     let clear = true;
     for (let k = 1; k <= n && clear; k++) clear = !blocked(a.x + ((x - a.x) * k) / n, a.z + ((z - a.z) * k) / n);
     legs = [];
+    if (!clear && wide(x, z)) {
+      // Se tocó algo sólido (un árbol, un banco): se va al lugar libre de al lado que quede más cerca tuyo.
+      let best = null;
+      for (let r = 0.4; r <= 3.2 && !best; r += 0.4) {
+        let near = Infinity;
+        for (let k = 0; k < 16; k++) {
+          const px = x + Math.sin((k * Math.PI) / 8) * r;
+          const pz = z + Math.cos((k * Math.PI) / 8) * r;
+          const q = Math.hypot(px - a.x, pz - a.z);
+          if (q < near && !wide(px, pz)) { near = q; best = [px, pz]; }
+        }
+      }
+      if (best) [x, z] = best;
+    }
     if (!clear && d < 60) legs = route(a, { x, z }, wide, { margin: 14 }) ?? route(a, { x, z }, blocked, { cell: 0.5, margin: 8 }) ?? [];
     const first = legs.shift();
     walkTarget = new THREE.Vector3(first?.x ?? x, 0, first?.z ?? z);
