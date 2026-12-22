@@ -774,6 +774,7 @@ export function createOfferFx(scene, camera = null) {
   const petalGeo = new THREE.CircleGeometry(0.045, 5);
   const petals = new THREE.InstancedMesh(petalGeo, new THREE.MeshLambertMaterial({ emissive: '#8a3400', emissiveIntensity: 0.8, side: THREE.DoubleSide }), PET);
   petals.frustumCulled = false;
+  petals.userData.noSnow = true; // con la capa de nieve los pétalos salían grises y los copitos, blancos de papel
   petals.count = 0;
   const petalCols = [PALETTE.cempasuchil, PALETTE.naranja, PALETTE.amarillo, '#e04b8a'].map((c) => new THREE.Color(c));
   const pData = [];
@@ -807,7 +808,7 @@ export function createOfferFx(scene, camera = null) {
       d.life = 1.8 + Math.random() * 1.2;
       d.floor = 0.02;
       // En invierno el material no trae su luz tibia (es el de la nieve): se la da el color.
-      petals.setColorAt(pNext, snowKick ? burstCol.copy(petalCols[pNext % 4]).multiplyScalar(2.6) : petalCols[pNext % 4]);
+      petals.setColorAt(pNext, snowKick ? burstCol.setRGB(2.6, 0.75 + Math.random() * 0.7, 0.05) : petalCols[pNext % 4]);
       pNext = (pNext + 1) % PET;
     }
     petals.instanceColor.needsUpdate = true;

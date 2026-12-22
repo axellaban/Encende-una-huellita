@@ -6,6 +6,7 @@
 // La cámara tiene tres modos: "follow" (sigue al personaje), "focus" (mira un punto fijo, por ejemplo
 // un marco del muro; arrastrar orbita alrededor) y "fixed" (la intro).
 import * as THREE from 'three';
+import { route } from '../paths.js';
 import { GARDEN_RADIUS, SPAWN, inWater, groundY } from './world.js';
 
 const BODY = 0.3;
@@ -94,6 +95,8 @@ export function createControls(camera, dom, colliders, { reduced = false } = {})
   let vPitch = 0;
   let lastDrag = -10;
   let walkTarget = null;
+  let legs = []; // los puntos que faltan para rodear lo que haya en el medio
+  let rerouted = false;
   let fly = null;
   const keys = new Set();
   const pointers = new Map();
@@ -149,6 +152,20 @@ export function createControls(camera, dom, colliders, { reduced = false } = {})
     if (!stop(p.x + dx, p.z)) { p.x += dx; return true; }
     if (!stop(p.x, p.z + dz)) { p.z += dz; return true; }
     return false;
+  }
+
+  // Tocar el piso del otro lado de un árbol, un banco o el río no te deja contra el obstáculo: se rodea (o se va al puente).
+  const wide = (x, z) => blocked(x, z, BODY + 0.05);
+  function plan(x, z) {
+    const a = player.pos;
+    const d = Math.hypot(x - a.x, z - a.z);
+    const n = Math.ceil(d / 0.3);
+    let clear = true;
+    for (let k = 1; k <= n && clear; k++) clear = !blocked(a.x + ((x - a.x) * k) / n, a.z + ((z - a.z) * k) / n);
+    legs = [];
+    if (!clear && d < 60) legs = route(a, { x, z }, wide, { margin: 14 }) ?? route(a, { x, z }, blocked, { cell: 0.5, margin: 8 }) ?? [];
+    const first = legs.shift();
+    walkTarget = new THREE.Vector3(first?.x ?? x, 0, first?.z ?? z);
   }
 
   const pinchDist = () => {
@@ -418,7 +435,8 @@ export function createControls(camera, dom, colliders, { reduced = false } = {})
     setJoystick: setJoy,
     walkTo(point) {
       if (mode === 'focus') leaveFocus();
-      walkTarget = new THREE.Vector3(point.x, 0, point.z);
+      rerouted = false;
+      plan(point.x, point.z);
       marker.position.set(point.x, Math.max(point.y || 0, groundY(point.x, point.z, colliders.up)) + 0.025, point.z);
       marker.visible = true;
     },
@@ -556,8 +574,9 @@ export function createControls(camera, dom, colliders, { reduced = false } = {})
         const dx = walkTarget.x - player.pos.x;
         const dz = walkTarget.z - player.pos.z;
         const d = Math.hypot(dx, dz);
+        if (legs.length && d < 0.4) { const q = legs.shift(); walkTarget.set(q.x, 0, q.z); }
         if (d < 0.08) { walkTarget = null; marker.visible = false; } else {
-          want = Math.min(3.9, d * 2.4 + 0.35);
+          want = legs.length ? 3.9 : Math.min(3.9, d * 2.4 + 0.35);
           dirX = dx / d;
           dirZ = dz / d;
         }
@@ -616,7 +635,12 @@ export function createControls(camera, dom, colliders, { reduced = false } = {})
           const hx = want > 0 ? dirX : Math.sin(player.heading);
           const hz = want > 0 ? dirZ : Math.cos(player.heading);
           moving = tryMove(hx * st, hz * st);
-          if (!moving && walkTarget) { walkTarget = null; marker.visible = false; }
+          if (!moving && walkTarget) {
+            // Algo se cruzó (o el toque fue sobre algo sólido): se busca otro camino una vez, y si no, hasta acá.
+            const end = legs[legs.length - 1] ?? walkTarget;
+            if (!rerouted && Math.hypot(end.x - player.pos.x, end.z - player.pos.z) > 1.2) { rerouted = true; plan(end.x, end.z); if (!legs.length) walkTarget = null; } else walkTarget = null;
+            if (!walkTarget) { legs = []; marker.visible = false; }
+          }
           if (!moving) player.speed *= 0.5;
         }
         player.moving = moving && player.speed > 0.15;

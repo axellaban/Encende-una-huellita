@@ -541,6 +541,39 @@ function precompile(obj, targetScene = null) {
   }
 }
 
+// Parte la escena en dos listas: lo que entra en el primer cuadro y el resto. `compileAsync` sólo recorre lo que recibe, así
+// que alcanza con algo que sepa recorrer una lista.
+function splitByView(root) {
+  const list = (items) => ({ items, traverse: (fn) => items.forEach(fn), traverseVisible: (fn) => items.forEach(fn) });
+  const seen = [];
+  const rest = [];
+  camera.updateMatrixWorld();
+  root.updateMatrixWorld();
+  const frustum = new THREE.Frustum().setFromProjectionMatrix(new THREE.Matrix4().multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
+  const walk = (o, visible) => {
+    visible = visible && o.visible;
+    if (o.material) {
+      let inView = visible && o.layers.test(camera.layers);
+      if (inView && o.frustumCulled) { try { inView = o.isSprite ? frustum.intersectsSprite(o) : frustum.intersectsObject(o); } catch { inView = true; } }
+      (inView ? seen : rest).push(o);
+    }
+    for (const c of o.children) walk(c, visible);
+  };
+  walk(root, true);
+  return [list(seen), list(rest)];
+}
+// El resto, de a tandas y con respiros: cada tanda se compila sin frenar la página.
+async function compileLater({ items }) {
+  for (let i = 0; i < items.length; i += 60) {
+    await new Promise((r) => setTimeout(r, 60));
+    if (graphicsLost) return;
+    const part = items.slice(i, i + 60);
+    try { await precompile({ traverse: (fn) => part.forEach(fn), traverseVisible: () => {} }, scene); } catch { /* se compila al verlo */ }
+  }
+  await warmTextures(scene); // las de lo que quedó fuera de cuadro
+  mark('todo-listo');
+}
+
 // Los pases de la imagen (limpieza, bloom, tono, FXAA, sombras de contacto) también tienen shaders (11 en el
 // celular) y el primer cuadro los compilaba de a uno, con la página congelada. Un ensayo del composer anota qué
 // dibujaría cada pase, con qué material y en qué destino (eso decide la variante), sin dibujar nada; después se
@@ -690,12 +723,12 @@ async function buildScene() {
     if (xmas.cabinKit) heaven?.setCabins(xmas.cabinKit);
     offerFx.setSnowKick(true);
     setWinter(true);
-    setupWinterPlay();
     // Los otros visitantes también dejan pisadas en la nieve (en el jardín).
     avatars.onSnow = (from, heading) => { if (snowballs && !indoors?.on) { snowballs.throw(from, heading, snowAims(), false); snowSound(false, 0.5); } };
     if (spirits) spirits.pawPrint = xmas.pawPrint;
     avatars.onStep = (x, z, h, side) => { if (!world.colliders.up) xmas.footprint(x, z, h, side); };
   }
+  setupWinterPlay(); // pasos de cempasúchil y paseos con historia (siempre); bolas de nieve y frío, sólo en Navidad
   bakeGardenLight(insideHall);
   // Bruma en capas sobre el río y a lo lejos (se esconde con el jardín en los pisos del cielo).
   mist = createMist(world.ground, { tier, reduced });
@@ -810,7 +843,7 @@ async function buildScene() {
     },
   });
   $('#home-exit').onclick = () => indoors.leave();
-  if (new URLSearchParams(location.search).has('debug')) window.__huellita = { controls, get heaven() { return heaven; }, camera, scene, renderer, get aoPass() { return aoPass; }, THREE, get xmas() { return xmas; }, boardSleigh: () => boardSleigh(), get wings() { return wings; }, boardWings, regions: (x, z, R) => regionsNear(x, z, R), eve: () => { eveTest = true; eveAt = -1e9; }, lanterns, get sleighing() { return sleighing; }, spirits, elevator, get indoors() { return indoors; }, get me() { return me; }, get cold() { return cold; }, get snowballs() { return snowballs; }, throwSnow: () => throwSnow(), findNow: () => { findT = 0; }, get stories() { return stories; }, beginStory: (id) => beginStory(id), invite: () => { inviteIn = 0; }, get world() { return world; }, hall, qualityMonitor, adaptive, get quality() { return activeTierName; }, startWalk: (id) => startWalk(memorials.find((m) => m.id === id)),
+  if (new URLSearchParams(location.search).has('debug')) window.__huellita = { controls, get heaven() { return heaven; }, camera, scene, renderer, get aoPass() { return aoPass; }, THREE, get xmas() { return xmas; }, boardSleigh: () => boardSleigh(), get wings() { return wings; }, boardWings, regions: (x, z, R) => regionsNear(x, z, R), eve: () => { eveTest = true; eveAt = -1e9; }, lanterns, get sleighing() { return sleighing; }, spirits, get offerFx() { return offerFx; }, elevator, get indoors() { return indoors; }, get me() { return me; }, get cold() { return cold; }, get snowballs() { return snowballs; }, throwSnow: () => throwSnow(), findNow: () => { findT = 0; }, get stories() { return stories; }, beginStory: (id) => beginStory(id), invite: () => { inviteIn = 0; }, get world() { return world; }, hall, qualityMonitor, adaptive, get quality() { return activeTierName; }, startWalk: (id) => startWalk(memorials.find((m) => m.id === id)),
     goFloor: (f) => goFloor(f, true, true),
     gardenLight: setGardenLight,
     ogCard: async (id) => { const m = memorials.find((x) => x.id === id); return (await drawOgCard(m, photoSrc(m))).toDataURL('image/jpeg', 0.88); } };
@@ -831,11 +864,15 @@ async function buildScene() {
   // Compilar los shaders antes de dibujar el primer cuadro. Con KHR_parallel_shader_compile el navegador los
   // compila todos a la vez sin frenar la página (mientras, llegan la lista y las fotos); si el primer cuadro
   // se dibujaba antes, cada shader a la vista se compilaba de a uno, con la página congelada.
-  const compiling = Promise.all([precompile(scene), precompilePasses()]);
-  await warmTextures(scene);
+  // Primero lo que se ve en la entrada; lo demás (el trineo del cielo, los pisos de arriba, lo que está escondido o a tus
+  // espaldas), mientras mirás la entrada: es un tercio de los shaders que antes había que esperar.
+  const [inView, offView] = splitByView(scene);
+  const compiling = Promise.all([precompile(inView, scene), precompilePasses()]);
+  await warmTextures(inView);
   mark('texturas');
   try { await compiling; } catch { /* algunos navegadores no lo soportan */ }
   mark('shaders');
+  compileLater(offView).catch(() => {});
   if (bootFailed) throw new Error('arranque cancelado');
   renderer.setAnimationLoop(() => {
     if (graphicsLost) return;

@@ -118,6 +118,13 @@ Node 22. Sin dependencias de servidor (sólo `three` y `vite`).
     acción ("📖 Leer el libro") abre `#tome`: "La sexta etapa" página por página (portada, los pasos de
     `GUIDE_STEPS` con sus dibujos `ART` de `guide.js`, y un cierre que lleva a la guía interactiva), con
     vuelta de hoja y deslizar con el dedo (`openTome`/`turnTome` en `main.js`).
+  - **La luz del jardín** (22/12, `gardenlight.js`, todos los niveles): un mapa de luz visto desde arriba (128x128, 100 m) que se calcula una
+    vez al armar (`bakeGardenLight`): cuánta luz tibia llega, de qué lado y cuánto cielo se ve. Todo Lambert, Phong, Standard y Toon lo lee con
+    una sola consulta: el código va en los pedacitos compartidos de three (`ShaderChunk.lights_fragment_end`) y los uniforms los suma un
+    accesor de `onBeforeCompile` en los prototipos, así que **no hay que marcar materiales** y no suma variantes ni dibujos. Pieza nueva que
+    alumbra: `gardenLamp(x, y, z, fuerza, alcance)` al armarla; copa que tapa: `gardenShade(x, z, radio, k)`. Las paredes del salón no dejan pasar la
+    luz (la que sale por la puerta es otra lámpara). En los pisos del cielo queda sólo lo de adentro (`setGardenFloor`). De noche baja el
+    cielo entre farol y farol: sin esa penumbra azul lo tibio no se nota. Para comparar: `?debug` y `__huellita.gardenLight(0)`.
   - **La luz del salón** (22/12, `salonlight.js`, todos los niveles): una cuenta en el shader, sin luces de three ni mapas: penumbra al pie
     de las paredes y bajo la cornisa, resplandor de la ofrenda (respira), la mesita, los faroles, la guirnalda y los farolitos de cada
     pasillo, y piso encerado con cada tabla de un tono. Material nuevo del salón: `salon(material)` al crearlo (`'floor'` si es piso);
@@ -178,8 +185,21 @@ Node 22. Sin dependencias de servidor (sólo `three` y `vite`).
     emociones en números (`ternura`, `alegria`, `mimo`, `sorpresa`, `extrana`…) y cada número va con su resorte. Los ojos llegan antes que la
     cabeza, y al cambiar de emoción casi siempre parpadea. Quién elige: `FACE` en `spirits.js` según el estado (el reencuentro va
     extraña → sorpresa → alegría → mimo → ternura); si no dice nada, `moodOf` en `petRig.js` según lo que hace. **Luca** lleva la lengua afuera
-    sólo en las caras con `lg`. Acariciar (`closeUp` en `main.js`): la cámara se arrima 4 s a su cara y vuelve sola. Todavía no hay cara nueva
-    para tu personaje.
+    sólo en las caras con `lg`. Acariciar (`closeUp` en `main.js`): la cámara se arrima 4 s a su cara y vuelve sola.
+  - **La cara de tu personaje** (22/12, `charFace.js`; se mira en `/lab/gestos.html`): `MOODS` son las emociones en números y cada número va
+    con su resorte. Desde afuera: `me.smile(k)`, `me.feel('ternura', segundos)`, `me.mood` y `me.gaze` (a dónde mira). `faceTick` en `main.js` decide.
+  - **Pasos con luz** (`petalsteps.js` + `petalNote` en `audio.js`): cada pisada deja una florcita de cempasúchil que se abre y se apaga sola, tuya y de tu mascota.
+  - **Paseos con historia** (22/12, `src/stories.js`, se baja recién al invitarte; `src/paths.js` busca el camino): después de ~70 s de paseo tu
+    mascota te invita (botón «Seguir a …») y te lleva a un lugar donde pasa algo chiquito: `vela`, `lucecita`, `semilla`, `rincon`, `monarca`. **Sin
+    ganar ni perder, sin puntos ni apuro**. Cada historia es un `function*` que se avanza por cuadro con ayudas `s.*` (`lead`, `ask`, `say`, `frame`,
+    `closeUp`…). La mascota obedece en el estado `led` (`spirits.direct(cue)`). Mientras dura, `computeAction` sólo ofrece lo de la historia y
+    `body.story` esconde el resto. La flor que plantás queda (`huellita.flores`); las que viste, en `huellita.paseos` (menú → Paseos). Para
+    jugarlas de punta a punta: `scripts/historias.mjs`; a mano, `__huellita.beginStory('rincon')` o `__huellita.invite()`.
+  - **Recordatorios** (22/12, `server/push.js`, `src/remind.js`, `src/sw.js`): avisos en el teléfono por el cumple, el día que partió, el 1 y 2 de
+    noviembre y (si querés) cuando alguien enciende una vela. **El aviso viaja vacío**: el teléfono le pide el texto a nuestra API
+    (`/api/push/inbox`), así ningún nombre pasa por Google, Apple o Mozilla. Sin dependencias (VAPID con el `crypto` de Node; la clave se crea sola
+    en `hu:vapid`: **no borrarla**, dejarían de llegar todos los avisos). Una pasada por día (`crons` en `vercel.json`, 13:17 UTC, idempotente).
+    Velas: como mucho un aviso cada 6 h por huellita. El permiso se pide sólo al tocar «Activar». En iPhone hace falta tenerla en la pantalla de inicio.
   - **Espíritus**: `petRig.js` arma un `SkinnedMesh` por mascota (una sola malla, colores por vértice,
     brillo fresnel) y un animador que mezcla marchas (paso/trote/galope/saltitos) con acciones
     (`want.sit/lie/bow/rear/sniff/carry/tilt` y `trigger('jump'|'roll'|'shake')`). `spirits.js` es el
@@ -641,6 +661,9 @@ Node 22. Sin dependencias de servidor (sólo `three` y `vite`).
     (5) **Espíritus de a uno por cuadro** (`arriving` en `spirits.js`): los tres primeros ya, el resto mientras se ve la entrada.
     (5b) **Medido y descartado** (22/12): cargar después la guía, el libro y el choque ahorra ~11 kB de los ~299 kB del programa; no
     vale la pena. Pesan de verdad `main.js` (67), `hall.js` (32), `navidad.js` (29) y `world.js` (21), y los cuatro hacen falta para entrar.
+    (5c) **Shaders por tandas** (`splitByView`, `compileLater` en `main.js`): antes de «Entrar» se compilan sólo los de lo que está a la vista en la
+    entrada (Navidad: 165 → 136; fuera de temporada, 95) y se suben sólo sus texturas; el resto, enseguida y de a 60 mientras mirás la entrada
+    (marca `huellita:todo-listo`).
     (6) **Guardado en el dispositivo** (`src/sw.js`, service worker; se registra 6 s después de poder entrar): `/assets/` y
     `/ultra/?v=` salen del dispositivo; **la página siempre de la red primero** (lo publicado se ve enseguida; la copia es sólo
     para cuando no hay red o tarda más de 5 s); la API nunca se guarda. Cada publicación borra lo de la anterior. Para

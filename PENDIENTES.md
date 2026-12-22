@@ -17,7 +17,7 @@ Prioridad: **P0** = verificar/arreglar antes de mostrarlo a más gente, **P1** =
       escarcha la pantalla y se va con el fuego, el chocolate o tu mascota pegada, y día y noche según la hora real del dispositivo.
 - [ ] **Próxima tanda, pedida por el dueño: llevar la imagen a una estética esculpida y tibia** (referencia de nivel: juegos de aldea
       hechos en Unreal; arte propio, sin copiar personajes ni diseños). En orden: ~~(1) pasto, agua y árboles~~ (hecho el 22/12: `AGENTS.md` → Naturaleza); ~~(2) tu personaje y Luca;
-      (3) el salón~~ (hechos el 22/12: pelo por mechones, Luca según su foto, salón con luz propia, paredes pintadas y madera cálida); (4) luz horneada en todo el jardín; ~~(5) animaciones más ricas~~ (hecho el 22/12: personaje,
+      (3) el salón~~ (hechos el 22/12: pelo por mechones, Luca según su foto, salón con luz propia, paredes pintadas y madera cálida); ~~(4) luz con rebote en todo el jardín~~ (hecho el 22/12: AGENTS → La luz del jardín); ~~(5) animaciones más ricas~~ (hecho el 22/12: personaje,
       mascotas y renos con peso e inercia, río con corriente y reflejo, viento rama por rama). En la compu hay margen; en el celular, hasta
       donde alcance la memoria del iPhone (medir con `?perf`).
 
@@ -27,8 +27,9 @@ Prioridad: **P0** = verificar/arreglar antes de mostrarlo a más gente, **P1** =
       Al acariciarla cierra los ojos de gusto y la cámara se arrima un ratito.
 - [x] La manada de afuera se puede tocar (antes el toque la atravesaba y tu personaje pasaba por el medio) y se deja acariciar; pisadas más
       visibles en la nieve, ahora también de las mascotas y de la manada.
-- [ ] Ideas que siguen: expresiones también en tu personaje; luz y sonido en cada pisada (por ejemplo, un brillo de cempasúchil); paseos
-      tranquilos con una historia chiquita, sin ganar ni perder.
+- [x] Expresiones en tu personaje, pasos con luz y sonido de cempasúchil, y cinco paseos con una historia chiquita (AGENTS → Paseos con historia).
+- [x] Recordatorios en el teléfono (cumple, día que partió, 1 y 2 de noviembre, velas).
+- [ ] Probar los recordatorios en un iPhone (con la app en la pantalla de inicio) y en un Android de verdad: en el emulador no hay servicio de avisos.
 - [x] Personaje nuevo: cara de calaverita con ojos que parpadean, pelo con volumen, lana tejida, bordados de cempasúchil, calaveritas y
       papel picado, bufanda, mitones, botas y gorro. Mascotas con cuerpo continuo, pelaje, ojos y orejas nuevos, y algo abrigado o florido.
 - [x] Las piezas `char_*` ya no bajan (`scripts/empaquetar-ultra.mjs` las saltea). Falta borrarlas de `blender/bake_models.py` al volver a hornear.
@@ -39,7 +40,7 @@ Prioridad: **P0** = verificar/arreglar antes de mostrarlo a más gente, **P1** =
 - [x] Pedidos desde el primer instante, paquete de Navidad 2,5 veces más liviano, armado sin esperas y programa guardado en el
       dispositivo (AGENTS → Carga, segunda tanda).
 - [ ] Medirlo en un iPhone y un Android reales (los números son de un emulador con la red y el procesador frenados).
-- [ ] Menos programas gráficos: al entrar en Navidad se compilan ~150. Muchos son variantes casi iguales del mismo material.
+- [x] Menos espera por los shaders: se compilan primero los que se ven en la entrada y el resto después (AGENTS → Carga, 5c).
 - [x] Modelos de la compu (`public/ultra/models.bin`): de 1,2 MB a 0,24 MB de descarga. Partir `main.js` se midió y no conviene
       (~11 kB de 299; ver AGENTS → Carga, 5b).
 

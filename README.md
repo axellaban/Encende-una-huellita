@@ -37,6 +37,10 @@ ofrenda, encendé una vela, dejá flores y firmá su libro de visitas.
   lucecita y te acompaña: trota a tu lado, se adelanta a olfatear, se sienta cuando parás, se echa si
   te quedás mucho y se va a jugar al Prado. Tirale la pelota (te la trae), llamalo o acaricialo.
   Los demás visitantes ven el espíritu que paseás.
+- **Paseos con una historia chiquita**: a veces tu mascota te invita a seguirla y pasa algo lindo: una vela que esperaba,
+  una lucecita perdida, una semilla que después florece, su rincón preferido, una monarca con frío. Sin ganar ni perder.
+- **Recordatorios** (si los activás): un aviso en el teléfono el día de su cumpleaños, el día que partió, en Día de Muertos
+  y cuando alguien le enciende una vela.
 - **Sumar a tu mascota**: tocá un lugar libre del muro (o el ＋), subí una foto (se recorta sola al
   marco), nombre, especie, fechas, unas palabras y cómo era (pelaje, orejas, tamaño) para su espíritu.
 - **Velas, flores y libro de visitas** en cada huellita. Con 20 velas el marco se vuelve dorado.
@@ -298,6 +302,8 @@ lab/gifts.html          Los 36 regalitos en 3D juntos (sólo en desarrollo)
 | `POST /api/memorials/:id/og` · `GET /api/og/:id` | Tarjeta 1200x630 para la vista previa (la sube la familia, sólo JPG) |
 | `GET /api/ref/:code` | Cuántas velas se encendieron por los links de ese código (las velas aceptan `ref`) |
 | `POST /api/now` | Latido: posición y rumbo del personaje, gesto o frase, y `pet` (el espíritu que pasea); devuelve a los demás visitantes y, con `since`, los eventos nuevos (`events`, `seq`) |
+| `GET/POST /api/push` · `POST /api/push/inbox` | Recordatorios: clave pública, alta o baja de un aparato (`endpoint`, `pets`, `candles`) y el texto de los avisos |
+| `GET /api/push/daily` | La pasada diaria de los recordatorios (la llama el cron de Vercel; repetirla no repite avisos) |
 | `GET /api/night` | Velas y países de esta noche |
 | `POST /api/memorials/:id/eternal` | Luz eterna |
 | `POST /api/memorials/:id/altar` · `GET /api/altar` | Poner en la ofrenda de hoy / lista del día |

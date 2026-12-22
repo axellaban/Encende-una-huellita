@@ -276,9 +276,25 @@ async function full(b, tag, dev) {
   // Antes de salir a buscar puede ponerse a jugar o revolcarse, y sin GPU eso va en cámara lenta.
   const gave = await p.waitForFunction(() => Object.keys(JSON.parse(localStorage.getItem('huellita.cositas') || '{}')).length > 0, null, { timeout: 180000 * SLOW }).then(() => true, () => false);
   check(tag, 'tu mascota te trae una cosita', gave, await p.evaluate(() => { const c = window.__huellita.spirits.companion; return `${c?.state} ${c?.d.phase ?? ''}`; }));
+  // Paseo con historia: te invita, la seguís, aparece el cartel, y terminar el paseo la corta sin dejar nada colgado.
+  // (Las cinco historias de punta a punta: scripts/historias.mjs.)
+  await p.waitForFunction(() => window.__huellita.spirits.companion?.state === 'follow', null, { timeout: 60000 * SLOW }).catch(() => {});
+  await p.evaluate(() => { const H = window.__huellita; H.controls.placePlayer(new H.THREE.Vector3(6, 0, 24), new H.THREE.Vector3(8, 0, 30)); H.controls.snapFollow(); H.invite(); });
+  const invited = await p.waitForFunction(() => document.querySelector('#act-btn').dataset.kind === 'story', null, { timeout: 60000 * SLOW }).then(() => true, () => false);
+  if (invited) await tap(p, tag, '#act-btn', 'seguir a tu mascota');
+  const told = await p.waitForFunction(() => window.__huellita.stories?.on && document.querySelector('#story-line')?.textContent.length > 4 && document.body.classList.contains('story'), null, { timeout: 40000 * SLOW }).then(() => true, () => false);
+  const petals = await p.evaluate(() => !!window.__huellita.scene.getObjectByName('pasos-de-luz'));
+  check(tag, 'paseo con historia: te invita y empieza', invited && told, `invita ${invited}, empieza ${told}`);
+  check(tag, 'pasos de cempasúchil armados', petals);
   await p.evaluate(() => { window.__huellita.renderer.render = window.__draw; });
   await tap(p, tag, '#walk-stop', 'terminar el paseo');
   await wait(p, 1200);
+  check(tag, 'terminar el paseo corta la historia', await p.evaluate(() => !window.__huellita.stories?.on && !document.body.classList.contains('story')));
+  // Recordatorios: la hoja se abre y dice qué hace falta (o deja activarlos).
+  await hub(p, tag, '#remind-item', 'Recordatorios');
+  await wait(p, 500);
+  check(tag, 'recordatorios', await p.evaluate(() => document.querySelector('#remind').open && document.querySelectorAll('#remind-pets input').length > 0 && (!document.querySelector('#remind-go').hidden || document.querySelector('#remind-msg').textContent.length > 20)));
+  await closeTop(p);
 
   // Hoy, lista con búsqueda, Prado, gestos.
   await hub(p, tag, '[data-today]', 'Hoy');
