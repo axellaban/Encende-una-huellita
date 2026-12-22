@@ -840,7 +840,7 @@ async function buildScene() {
     }
     // En los pisos del cielo se ve correr el viento (las cintas de wings.js).
     if (ribbons) ribbons.update(dt, world.colliders.up && heaven.k > 0.17 && !reduced ? (sleighing ? 1 : 0.55) : 0);
-    if (!world.colliders.up) world.updateOpen?.(P.pos.x, P.pos.z);
+    if (!world.colliders.up) { world.updateOpen?.(P.pos.x, P.pos.z); world.meadow.update(camera); }
     // El pasto se abre bajo tus pies y los de tu mascota.
     uFeet.value[0].set(P.pos.x, P.pos.z, sleighing || controls.gliding ? 0 : 1);
     { const c = spirits.companion; if (c) uFeet.value[1].set(c.pos.x, c.pos.z, c.fade * 0.85); else uFeet.value[1].z = 0; }

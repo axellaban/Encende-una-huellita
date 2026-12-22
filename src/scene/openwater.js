@@ -4,6 +4,7 @@
 // con nieve en el borde, y en el medio corre un canal de agua oscura donde se reflejan la aurora, las estrellas y la luna.
 import * as THREE from 'three';
 import { DAY_U, DAY_GLSL } from './daylight.js';
+import { WATER_GLSL } from './waterfx.js';
 import { riverEdge, riversNear, openPondAt, GARDEN_R } from './streams.js';
 
 const CH = 96; // metros de río por tramo
@@ -24,6 +25,7 @@ const FRAG = /* glsl */ `
   float crack(vec2 p, float w){ float a = abs(wn(p) - 0.5) + abs(wn(p * 2.3 + 7.0) - 0.5) * 0.28; return 1.0 - smoothstep(0.0, w, a); }
   // Lo que se refleja: la noche violeta del jardín o, en Navidad, la noche azul con la aurora hacia el norte.
   ${DAY_GLSL}
+  ${WATER_GLSL}
   vec3 skyAt(vec3 R){
     float up = max(R.y, 0.03);
     float low = 1.0 - smoothstep(0.12, 0.8, R.y);
@@ -74,12 +76,14 @@ const FRAG = /* glsl */ `
     R.y = abs(R.y);
     float fres = 0.05 + 0.95 * pow(clamp(1.0 + dot(V, N), 0.0, 1.0), 4.0);
     float deep = smoothstep(0.0, 1.0, -e / max(hw * 0.7, 1.0));
-    vec3 body = (1.0 + 3.6 * uDay) * mix(mix(vec3(0.03, 0.06, 0.07), vec3(0.03, 0.1, 0.13), uFrost), vec3(0.006, 0.02, 0.045), deep) * (0.8 + 0.4 * f0);
+    // Se ve el fondo cerca de la orilla y se pierde hacia el medio.
+    float dep = min(hw * 0.4, 2.4) * (1.0 - exp(min(e, 0.0) * 0.8));
+    vec3 body = wtThrough(P, dep, -V, gw, fine);
     vec3 water = mix(body, skyAt(R), clamp(fres * 0.95 + 0.06, 0.0, 1.0));
     // Hilos de la corriente: largos y finitos, se abren y se juntan.
     float a1 = wn(vec2(q.x * 0.22, q.y * 1.5 + wn(q * 0.18) * 2.4));
     float a2 = wn(vec2(q.x * 0.3 - uTime * sp * 0.25, q.y * 2.3 + 11.0));
-    float line = pow(1.0 - abs(a1 - a2), 14.0) * step(0.01, flow);
+    float line = pow(1.0 - abs(a1 - a2), 14.0) * step(0.01, flow) * (1.0 - 0.85 * uDay) * 0.6;
     water += mix(vec3(0.06, 0.4, 0.58), vec3(0.13, 0.2, 0.29), uFrost) * line * (0.35 + 0.65 * deep) * mix(0.35, 1.0, fine);
     // Plancton del jardín (fuera de Navidad).
     vec2 gp = q * vec2(1.6, 3.2);
@@ -119,13 +123,15 @@ const FRAG = /* glsl */ `
       c = mix(c, snow * 1.12, smoothstep(0.15, 0.75, e));
       a = 1.0 - smoothstep(0.35, 2.7, e);
     } else {
-      // Orilla de tierra mojada con piedritas.
-      vec3 mud = mix(vec3(0.03, 0.024, 0.026), vec3(0.075, 0.056, 0.05), n2) * (0.8 + 0.5 * grain);
-      mud = mix(mud, vec3(0.13, 0.12, 0.15), step(0.8, wn(P * 4.3)) * fine * 0.8);
-      float foam = smoothstep(-0.5, -0.1, e) * smoothstep(0.5, 0.72, wn(vec2(vS.x * 1.6 - uTime * 0.7, vS.y * 1.4)));
-      water += vec3(0.08, 0.5, 0.72) * foam * 0.5;
-      c = mix(water, mud, smoothstep(-0.22, 0.02, e));
-      a = 1.0 - smoothstep(0.4, 2.2, e);
+      water = mix(water, wtFoamCol(), wtFoam(flow < 0.01 ? P : vec2(vS.x - uTime * sp, vS.y), -e, step(0.01, flow)) * 0.75 * mix(0.3, 1.0, fine));
+      // Destellos del sol en las olitas.
+      vec2 sg = P * 4.0 + gw * 9.0;
+      water += vec3(1.5, 1.35, 1.0) * step(0.95, wtH(floor(sg))) * (1.0 - smoothstep(0.05, 0.3, length(fract(sg) - 0.5))) * pow(0.5 + 0.5 * sin(uTime * 2.6 + wtH(floor(sg) + 3.0) * 60.0), 6.0) * uDay * fine;
+      // Orilla de arena y piedritas: mojada contra el agua, seca hacia el pasto, deshilachada.
+      vec3 lamp = mix(vec3(0.085, 0.075, 0.13), uDayTint * 0.62, uDay);
+      vec3 sand = wtBed(P, fine) * lamp * mix(0.42, 1.0, smoothstep(0.1, 0.8, e + (n2 - 0.5) * 0.5));
+      c = mix(water, sand, smoothstep(-0.05, 0.04, e));
+      a = 1.0 - smoothstep(0.7, 1.7, e + (wn(P * 1.7) - 0.5) * 1.1 + (grain - 0.5) * 0.4);
     }
     float f = 1.0 - exp(-uDen * uDen * d * d);
     gl_FragColor = vec4(mix(c, uFog, clamp(f, 0.0, 1.0)), a * vA);
@@ -158,7 +164,7 @@ export function createOpenWater(root, { tier, fog, moon, uTime, uFrost, dry }) {
   const index = new THREE.BufferAttribute(new (nV > 65000 ? Uint32Array : Uint16Array)(MAXC * chunkIx.length + MAXP * pondIx.length), 1).setUsage(THREE.DynamicDrawUsage);
   geo.setIndex(index);
   geo.setDrawRange(0, 0);
-  const U = { uTime, uFrost, uFog: { value: fog.color }, uDen: { value: fog.density }, uMoon: { value: moon.clone().normalize() } };
+  const U = { ...DAY_U, uTime, uFrost, uFog: { value: fog.color }, uDen: { value: fog.density }, uMoon: { value: moon.clone().normalize() } };
   const mat = new THREE.ShaderMaterial({
     uniforms: U,
     transparent: true,

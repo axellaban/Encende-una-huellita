@@ -5,7 +5,9 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { grassTexture, stoneTexture, woodTexture, floorTexture, glowTexture, blobShadowTexture, moonTexture } from './textures.js';
 import { marigoldGeometry, marigoldMaterial, buildPueblo, PALETTE } from './muertos.js';
 import { paperLantern, flickerLantern } from './lanterns.js';
-import { createTreePool, ahuehuete, crownGeometry, leafMaterial, tuftGeometry, tuftMaterial, uFrost } from './flora.js';
+import { createTreePool, ahuehuete, crownGeometry, leafMaterial, uFrost } from './flora.js';
+import { createMeadow } from './meadow.js';
+import { WATER_GLSL } from './waterfx.js';
 import { creek, openStreamX, openStreamZ, openPondAt, riverEdge, EDGE } from './streams.js';
 import { createOpenWater } from './openwater.js';
 import { DAY_U, DAY_GLSL } from './daylight.js';
@@ -180,17 +182,18 @@ function withWind(material, key, glsl) {
   return material;
 }
 
-// Ultra: el agua del estanque con olitas que el viento empuja, el cielo y las estrellas reflejados, la luna que
+// El agua del estanque: se ve el fondo de piedritas y la luz que baila, con olitas que el viento empuja, el cielo y las estrellas reflejados, la luna que
 // tiembla y gotas que dibujan anillos (como las del río, pero quieta).
-function pondUltraMaterial() {
+function pondMaterial() {
   return new THREE.ShaderMaterial({
-    uniforms: { uTime, ...DAY_U },
+    uniforms: { uTime, uFrost, ...DAY_U },
     transparent: true,
     depthWrite: false,
     vertexShader: `varying vec3 vW; varying vec2 vL;
       void main(){ vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz; vL = position.xz; gl_Position = projectionMatrix * viewMatrix * w; }`,
-    fragmentShader: `uniform float uTime; varying vec3 vW; varying vec2 vL;
+    fragmentShader: `uniform float uTime; uniform float uFrost; varying vec3 vW; varying vec2 vL;
       ${DAY_GLSL}
+      ${WATER_GLSL}
       float h(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
       float n2(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
         return mix(mix(h(i), h(i + vec2(1, 0)), f.x), mix(h(i + vec2(0, 1)), h(i + vec2(1, 1)), f.x), f.y); }
@@ -228,10 +231,21 @@ function pondUltraMaterial() {
         float km = max(dot(R, normalize(vec3(-150.0, 150.0, -300.0) - vW)), 0.0);
         sky += vec3(0.85, 0.88, 1.0) * (pow(km, 600.0) * 4.0 + pow(km, 50.0) * 0.12);
         sky = daySky(sky, y);
-        vec3 body = mix(vec3(0.01, 0.04, 0.05), vec3(0.004, 0.014, 0.03), smoothstep(0.1, 0.9, rad));
-        body += vec3(0.04, 0.12, 0.14) * pow(1.0 - abs(n2(vW.xz * 2.2 + uTime * 0.3) - n2(vW.xz * 2.9 - uTime * 0.25)), 9.0) * (1.0 - rad * 0.6);
-        vec3 c = mix(body, sky, clamp(fres, 0.0, 1.0));
-        gl_FragColor = vec4(c, 0.95 * smoothstep(1.0, 0.94, rad) + 0.0);
+        float eM = ${POND.r.toFixed(2)} * (1.0 - rad) - 0.04;
+        float dep = 1.5 * (1.0 - exp(-max(eM, 0.0) * 1.1));
+        vec3 c = mix(wtThrough(vW.xz, dep, V, grad, 1.0), sky, clamp(fres + 0.03 * uDay, 0.0, 1.0));
+        c = mix(c, wtFoamCol(), wtFoam(vW.xz, eM, 0.0) * 0.4 * (1.0 - uFrost));
+        if (uFrost > 0.5) {
+          // En invierno se congela desde el borde; en el medio queda un ojo de agua.
+          float ice = smoothstep(0.42, 0.45, rad + (n2(vW.xz * 1.6) - 0.5) * 0.28);
+          float cr = 1.0 - smoothstep(0.0, 0.05, abs(n2(vW.xz * 1.9 + 9.0) - 0.5));
+          float dust = smoothstep(0.4, 0.8, n2(vW.xz * 1.3 + 4.0) + rad * 0.35);
+          vec3 ic = mix(vec3(0.1, 0.2, 0.32), vec3(0.2, 0.33, 0.47), n2(vW.xz * 0.9)) + vec3(0.16, 0.2, 0.24) * cr * 0.7 + sky * 0.3;
+          c = mix(c, dayLit(mix(ic, vec3(0.42, 0.48, 0.64), dust)), ice);
+        }
+        gl_FragColor = vec4(c, 0.97 * (1.0 - smoothstep(0.96, 1.0, rad)));
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
         if (gl_FragColor.a < 0.01) discard;
       }`,
   });
@@ -890,40 +904,26 @@ export function buildWorld(scene, tier, kit = null) {
     }
   }
 
-  // ---------- pasto con viento (matitas de varias hojas curvas con puntas luminosas) ----------
-  {
-    // El color de la base es el del suelo (la textura del pasto por su tinte): la mata nace del suelo.
-    const geo = tuftGeometry(tier);
-    const mat = tuftMaterial(new THREE.Color('#4a6a3a').multiply(groundMat.color));
-    const count = tier.grass;
-    const grass = new THREE.InstancedMesh(geo, mat, count);
-    const m = new THREE.Object3D();
-    const tint = new THREE.Color();
-    let placed = 0;
-    for (let i = 0; i < count * 4 && placed < count; i++) {
-      // Más densidad cerca del camino y del salón, donde mira la gente.
-      const rad = Math.pow(r(), 0.75) * (GARDEN_RADIUS - 0.5);
-      const a = r() * Math.PI * 2;
-      const x = Math.sin(a) * rad;
-      const z = Math.cos(a) * rad - 2;
-      if (onPath(x, z, 0.2) || insideHall(x, z, 0.1) || nearCreek(x, z) || inFeature(x, z) || Math.hypot(x, z) > GARDEN_RADIUS - 0.4) continue;
-      m.position.set(x, 0, z);
-      m.rotation.set((r() - 0.5) * 0.16, r() * Math.PI * 2, (r() - 0.5) * 0.16);
-      const s = 0.26 + r() * 0.3;
-      m.scale.set(0.8 + r() * 0.6, s, 0.8 + r() * 0.6);
-      m.updateMatrix();
-      grass.setMatrixAt(placed, m.matrix);
-      if (outside(x, z)) tint.setHSL(0.2 + r() * 0.07, 0.34 + r() * 0.14, 0.24 + r() * 0.1);
-      else tint.setHSL(0.2 + r() * 0.09, 0.46 + r() * 0.18, 0.3 + r() * 0.13);
-      grass.setColorAt(placed, tint);
-      placed++;
+  // ---------- pasto (meadow.js): una pradera tupida que te acompaña ----------
+  // Dónde crece y cuánto. En invierno sólo asoma por manchones y al pie de los árboles; el resto es nieve.
+  const wn = (x, z) => { const h = Math.sin(x * 127.1 + z * 311.7) * 43758.5453; return h - Math.floor(h); };
+  const soft = (x, z) => { const i = Math.floor(x); const j = Math.floor(z); const u = x - i; const v = z - j; const a = u * u * (3 - 2 * u); const b = v * v * (3 - 2 * v); return (wn(i, j) * (1 - a) + wn(i + 1, j) * a) * (1 - b) + (wn(i, j + 1) * (1 - a) + wn(i + 1, j + 1) * a) * b; };
+  const grows = (x, z) => {
+    const d = Math.hypot(x, z);
+    if (d < GARDEN_RADIUS + 10) {
+      if (onPath(x, z, 0.3) || insideHall(x, z, 0.5) || nearCreek(x, z, -0.1) || inFeature(x, z, 0.15) || onBridge(x, z, 0.4)) return 0;
     }
-    grass.count = placed;
-    qualityMeshes.push({ mesh: grass, key: 'grass', count: placed });
-    grass.frustumCulled = false;
-    grass.name = 'pasto';
-    groundRoot.add(grass);
-  }
+    if (d > GARDEN_RADIUS + 1) {
+      if (inWater(x, z) || riverEdge(x, z) < 0.9 || (iceOver && iceOver(x, z)) || reserved(x, z) || openBridgeInfo(x, z)) return 0;
+      const pond = openPondAt(Math.floor(x / 32), Math.floor(z / 32));
+      if (pond && Math.hypot(x - pond.x, z - pond.z) < pond.r + 0.7) return 0;
+      if (terrainY && terrainY(x, z) > 0.04) return 0;
+    }
+    if (uFrost.value > 0.5) return THREE.MathUtils.smoothstep(soft(x * 0.16, z * 0.16) * 0.7 + soft(x * 0.5 + 9, z * 0.5) * 0.3, 0.52, 0.74) * 0.95;
+    return 0.72 + 0.28 * soft(x * 0.21, z * 0.21);
+  };
+  const meadow = createMeadow(groundRoot, { tier, ground: new THREE.Color('#4a6a3a').multiply(groundMat.color), allow: grows, lush: (x, z) => (outside(x, z) ? 0.25 : 1) });
+  qualityMeshes.push({ mesh: { userData: {}, set count(v) { meadow.shown = v; } }, key: 'grass', count: meadow.count });
 
   // Flores entre el pasto.
   {
@@ -1005,6 +1005,7 @@ export function buildWorld(scene, tier, kit = null) {
       if (Math.cos(a * 4) > -0.15) continue;
       const rad = GARDEN_RADIUS + 1.2 + r() * 0.6;
       const k = 0.85 + r() * 0.4;
+      if (nearCreek(Math.sin(a) * rad, Math.cos(a) * rad, 0.9)) continue; // nada de matas paradas en el agua
       lobes.push([Math.sin(a) * rad, 0.7 + r() * 0.2, Math.cos(a) * rad, k, k * (0.95 + r() * 0.3), k]);
     }
     if (lobes.length) {
@@ -1012,7 +1013,7 @@ export function buildWorld(scene, tier, kit = null) {
       mat.onBeforeCompile = leafMaterial().onBeforeCompile;
       mat.customProgramCacheKey = leafMaterial().customProgramCacheKey;
       mat.color.set('#4d7340');
-      const hedge = new THREE.Mesh(crownGeometry({ lobes, cards: lobes.length * (tier.ultra ? 20 : tier.bloom ? 12 : 8), size: 0.95, seed: 55 }), mat);
+      const hedge = new THREE.Mesh(crownGeometry({ lobes, cards: lobes.length * (tier.ultra ? 34 : tier.bloom ? 22 : 13), size: 0.95, seed: 55, puffs: 1 }), mat);
       hedge.name = 'setos';
       groundRoot.add(hedge);
     }
@@ -1320,6 +1321,14 @@ export function buildWorld(scene, tier, kit = null) {
       }
       colliders.circles.push({ x: bx, z: bz, r: br + 0.15, ground: true });
     }
+    // Una alfombra de hojas abajo de las flores (antes se veía la tierra pelada).
+    const bedMat = leafMaterial().clone();
+    bedMat.onBeforeCompile = leafMaterial().onBeforeCompile;
+    bedMat.customProgramCacheKey = leafMaterial().customProgramCacheKey;
+    bedMat.color.set('#5d8a48');
+    const bedLeaves = new THREE.Mesh(crownGeometry({ lobes: BEDS.map(([bx, bz, br]) => [bx, 0.16, bz, br * 1.02, 0.24, br * 1.02]), cards: BEDS.reduce((k, [, , br]) => k + br * br * (tier.bloom ? 60 : 34), 0), size: 0.42, seed: 91, core: 0 }), bedMat);
+    bedLeaves.name = 'canteros';
+    groundRoot.add(bedLeaves);
     const fm = new THREE.InstancedMesh(marigoldGeometry(0.1, '#ffffff', r), marigoldMaterial(), bedFlowers.length);
     const m = new THREE.Object3D();
     bedFlowers.forEach(([x, y, z, i], k) => {
@@ -1334,7 +1343,7 @@ export function buildWorld(scene, tier, kit = null) {
     // Estanque: agua oscura que brilla con la luna, borde de piedras, nenúfares y juncos.
     stones.push(...stoneRing(POND.x, POND.z, POND.r + 0.1, 30, 0.16));
     groundRoot.add(new THREE.Mesh(mergeGeometries(stones), stoneMat));
-    const pondWater = new THREE.Mesh(new THREE.CircleGeometry(POND.r, tier.ultra ? 64 : 40).rotateX(-Math.PI / 2), tier.ultra ? pondUltraMaterial() : new THREE.MeshPhongMaterial({ color: '#0b1a2c', emissive: '#050b16', specular: '#9fb4ff', shininess: 90, transparent: true, opacity: 0.94 }));
+    const pondWater = new THREE.Mesh(new THREE.CircleGeometry(POND.r, tier.ultra ? 64 : 40).rotateX(-Math.PI / 2), pondMaterial());
     pondWater.position.set(POND.x, 0.04, POND.z);
     groundRoot.add(pondWater);
     const pads = new THREE.Group();
@@ -1376,15 +1385,11 @@ export function buildWorld(scene, tier, kit = null) {
     const CHUNK = 32;
     const RAD = 2; // ventana activa de 5x5 celdas (160x160 m) alrededor de tu personaje
     const MAX_TREES = 130;
-    const MAX_GRASS = tier.ultra ? 6000 : tier.bloom ? 4200 : 1800;
     const MAX_FLOWERS = 650;
     const MAX_STONES = 220;
     const MAX_LAMPS = 32;
 
     const openTrees = createTreePool(groundRoot, tier, MAX_TREES);
-    const openGrass = new THREE.InstancedMesh(tuftGeometry(tier), tuftMaterial(), MAX_GRASS);
-    openGrass.frustumCulled = false;
-    openGrass.name = 'pasto-abierto';
 
     const openFlowers = new THREE.InstancedMesh(marigoldGeometry(0.08, '#ffffff', rand(77)), marigoldMaterial(), MAX_FLOWERS);
     openFlowers.frustumCulled = false;
@@ -1507,7 +1512,7 @@ export function buildWorld(scene, tier, kit = null) {
     openCamps.frustumCulled = false;
     openFires.frustumCulled = false;
 
-    groundRoot.add(openGrass, openFlowers, openStones, openLamps, openLampHeads, openBridges, openCamps, openFires);
+    groundRoot.add(openFlowers, openStones, openLamps, openLampHeads, openBridges, openCamps, openFires);
 
     const dummy = new THREE.Object3D();
     const colTmp = new THREE.Color();
@@ -1517,25 +1522,9 @@ export function buildWorld(scene, tier, kit = null) {
     let curCz = null;
 
     const gfCache = new Map();
-    openGrass.setColorAt(0, colTmp);
     openFlowers.setColorAt(0, colTmp);
-    const iced = (x, z) => !!iceOver && iceOver(x, z);
     function growCell(cx, cz, x0, z0, cr) {
-      const per = Math.floor(MAX_GRASS / 22);
-      const out = { gn: 0, fn: 0, gm: new Float32Array(per * 16), gc: new Float32Array(per * 3), fm: new Float32Array(26 * 16), fc: new Float32Array(26 * 3) };
-      // Matitas de pasto en la celda.
-      for (let g = 0; g < per; g++) {
-        const gx = x0 + cr() * CHUNK;
-        const gz = z0 + cr() * CHUNK;
-        if (Math.hypot(gx, gz) < GARDEN_RADIUS + 0.5 || inWater(gx, gz) || iced(gx, gz)) continue;
-        dummy.position.set(gx, 0, gz);
-        dummy.rotation.set((cr() - 0.5) * 0.2, cr() * Math.PI * 2, (cr() - 0.5) * 0.2);
-        dummy.scale.set(0.9 + cr() * 0.7, 0.28 + cr() * 0.34, 0.9 + cr() * 0.7);
-        dummy.updateMatrix();
-        dummy.matrix.toArray(out.gm, out.gn * 16);
-        colTmp.setHSL(0.21 + cr() * 0.08, 0.44 + cr() * 0.18, 0.29 + cr() * 0.13);
-        colTmp.toArray(out.gc, out.gn++ * 3);
-      }
+      const out = { fn: 0, fm: new Float32Array(26 * 16), fc: new Float32Array(26 * 3) };
       // Manchones de cempasúchil silvestre.
       const fxCenter = x0 + CHUNK * (0.25 + cr() * 0.5);
       const fzCenter = z0 + CHUNK * (0.25 + cr() * 0.5);
@@ -1560,7 +1549,6 @@ export function buildWorld(scene, tier, kit = null) {
       if (gfCache.size > 160) gfCache.clear();
       let nT = 0;
       openTrees.begin();
-      let nG = 0;
       let nF = 0;
       let nS = 0;
       let nL = 0;
@@ -1673,7 +1661,7 @@ export function buildWorld(scene, tier, kit = null) {
             colliders.openCircles.push({ x: tx, z: tz, r: 0.48 * sc, top: 7.2 * sc, w: 2.9 * sc });
           }
 
-          // Pasto y cempasúchil silvestre: siempre salen igual, así que se calculan una vez por celda y se guardan
+          // Cempasúchil silvestre: siempre salen igual, así que se calculan una vez por celda y se guardan
           // (volando rápido se cruzan celdas muy seguido y armar todo de nuevo trababa el cuadro).
           const key = `${cx},${cz}`;
           let gf = gfCache.get(key);
@@ -1681,12 +1669,6 @@ export function buildWorld(scene, tier, kit = null) {
           if (!gf) {
             gf = growCell(cx, cz, x0, z0, cr);
             gfCache.set(key, gf);
-          }
-          const ng = Math.min(gf.gn, MAX_GRASS - nG);
-          if (ng > 0) {
-            openGrass.instanceMatrix.array.set(gf.gm.subarray(0, ng * 16), nG * 16);
-            openGrass.instanceColor.array.set(gf.gc.subarray(0, ng * 3), nG * 3);
-            nG += ng;
           }
           const nf = Math.min(gf.fn, MAX_FLOWERS - nF);
           if (nf > 0) {
@@ -1698,7 +1680,6 @@ export function buildWorld(scene, tier, kit = null) {
       }
 
       openTrees.end();
-      openGrass.count = nG;
       openFlowers.count = nF;
       openStones.count = nS;
       openLamps.count = nL;
@@ -1706,8 +1687,6 @@ export function buildWorld(scene, tier, kit = null) {
       openBridges.count = nB;
       openCamps.count = nCp;
       openFires.count = nCp;
-      openGrass.instanceMatrix.needsUpdate = true;
-      if (openGrass.instanceColor) openGrass.instanceColor.needsUpdate = true;
       openFlowers.instanceMatrix.needsUpdate = true;
       if (openFlowers.instanceColor) openFlowers.instanceColor.needsUpdate = true;
       openStones.instanceMatrix.needsUpdate = true;
@@ -1732,7 +1711,7 @@ export function buildWorld(scene, tier, kit = null) {
       const cx = Math.floor(px / CHUNK);
       const cz = Math.floor(pz / CHUNK);
       if (cx !== curCx || cz !== curCz || openDirty) {
-        if (openDirty) { gfCache.clear(); water.reset(); }
+        if (openDirty) { gfCache.clear(); water.reset(); meadow.reset(); }
         openDirty = false;
         // Si venís caminando o volando desde la celda de al lado, lo nuevo (lejos) se va plantando de a poco.
         const next = curCx !== null && Math.abs(cx - curCx) <= 1 && Math.abs(cz - curCz) <= 1 && gfCache.size > 0;
@@ -1760,5 +1739,5 @@ export function buildWorld(scene, tier, kit = null) {
     sky.userData.flies.geometry.setDrawRange(0, Math.min(tier.fireflies, quality.fireflies));
   }
 
-  return { colliders, animated, walkable, ground: groundRoot, deck, sky, stars: sky.userData.stars, moon, hemi, moonLight, warmFill, fog, flies: sky.userData.flies, updateOpen, setQuality };
+  return { colliders, animated, walkable, ground: groundRoot, deck, sky, stars: sky.userData.stars, moon, hemi, moonLight, warmFill, fog, flies: sky.userData.flies, meadow, updateOpen, setQuality };
 }

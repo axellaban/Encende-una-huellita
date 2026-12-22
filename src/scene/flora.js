@@ -8,7 +8,6 @@
 import * as THREE from 'three';
 import { DAY_U } from './daylight.js';
 import { mergeGeometries, mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { releaseAfterUpload } from './release.js';
 import { uTime, rand, WIND_GLSL } from './world.js';
 import { peek } from './peek.js';
 
@@ -19,61 +18,112 @@ export const MOON_DIR = new THREE.Vector3(-30, 50, -40).normalize();
 export const uFrost = { value: 0 };
 export function setFrost(on) { uFrost.value = on ? 1 : 0; }
 
+// Pasa un dibujo de canvas a textura sin perder el color de los bordes: lo transparente se rellena con `fill` (si no, al
+// alejarse los bordes se oscurecen y la dirección de las hojas se tuerce). Sin corrección de color: son datos.
+export function packTexture(c, fill) {
+  const W = c.width;
+  const H = c.height;
+  const src = c.getContext('2d').getImageData(0, 0, W, H).data;
+  const out = new Uint8Array(W * H * 4);
+  for (let y = 0; y < H; y++) {
+    for (let x = 0; x < W; x++) {
+      const a = (y * W + x) * 4;
+      const b = ((H - 1 - y) * W + x) * 4;
+      const solid = src[a + 3] > 60;
+      for (let k = 0; k < 3; k++) out[b + k] = solid ? src[a + k] : fill[k];
+      out[b + 3] = src[a + 3];
+    }
+  }
+  const t = new THREE.DataTexture(out, W, H, THREE.RGBAFormat);
+  t.magFilter = THREE.LinearFilter;
+  t.minFilter = THREE.LinearMipmapLinearFilter;
+  t.generateMipmaps = true;
+  t.anisotropy = 4;
+  t.needsUpdate = true;
+  c.width = c.height = 1; // el lienzo ya no hace falta
+  return t;
+}
+
 // ---------- ramitos de hojas (4 dibujos en una sola textura) ----------
+// Rojo: cuánta luz le llega a la hoja. Verde y azul: hacia dónde mira. Cada hoja tiene dos mitades (se dobla en la nervadura)
+// y se inclina hacia afuera del ramito: la luz del sol o de los faroles la recorre una por una, como si estuviera modelada.
 let leafTex = null;
 function leafAtlas() {
   if (leafTex) return leafTex;
   const S = 256;
   const c = document.createElement('canvas');
   c.width = c.height = S * 2;
-  const g = c.getContext('2d');
+  const g = c.getContext('2d', { willReadFrequently: true });
   const r = rand(4242);
-  const leaf = (x, y, rot, len, wid, l) => {
+  const dir = (v) => Math.max(0, Math.min(255, 128 + v * 127));
+  const leaf = (x, y, rot, len, wid, l, ox, oy) => {
     g.save();
     g.translate(x, y);
     g.rotate(rot);
-    const gr = g.createLinearGradient(-len, 0, len, 0);
-    gr.addColorStop(0, `rgb(${l * 0.6},${l * 0.6},${l * 0.6})`);
-    gr.addColorStop(1, `rgb(${l},${l},${l})`);
-    g.fillStyle = gr;
+    for (const s of [-1, 1]) {
+      // Hacia dónde mira esta mitad (en el dibujo, y para arriba).
+      const nx = ox * 0.62 - Math.sin(rot) * s * 0.42;
+      const ny = -oy * 0.62 - Math.cos(rot) * s * 0.42;
+      const k = s < 0 ? 1 : 0.9;
+      const col = (v) => `rgb(${Math.min(255, v * k)},${dir(nx)},${dir(ny)})`;
+      const gr = g.createLinearGradient(-len, 0, len, 0);
+      gr.addColorStop(0, col(l * 0.55));
+      gr.addColorStop(0.45, col(l * 0.92));
+      gr.addColorStop(1, col(l * 1.06));
+      g.fillStyle = gr;
+      g.beginPath();
+      g.moveTo(-len, 0);
+      g.bezierCurveTo(-len * 0.55, s * wid * 1.35, len * 0.35, s * wid * 1.25, len, 0);
+      g.closePath();
+      g.fill();
+    }
+    g.strokeStyle = `rgba(${l * 0.62},128,128,0.75)`;
+    g.lineWidth = 1.7;
     g.beginPath();
-    g.moveTo(-len, 0);
-    g.quadraticCurveTo(-len * 0.1, -wid * 1.5, len, 0);
-    g.quadraticCurveTo(-len * 0.1, wid * 1.5, -len, 0);
-    g.fill();
-    g.strokeStyle = `rgba(${l * 0.5},${l * 0.5},${l * 0.5},0.5)`;
-    g.lineWidth = 1.4;
-    g.beginPath();
-    g.moveTo(-len * 0.9, 0);
-    g.lineTo(len * 0.8, 0);
+    g.moveTo(-len * 0.95, 0);
+    g.lineTo(len * 0.72, 0);
     g.stroke();
     g.restore();
   };
   for (let q = 0; q < 4; q++) {
     const ox = (q % 2) * S + S / 2;
     const oy = Math.floor(q / 2) * S + S / 2;
-    // De atrás (afuera, oscuras) hacia adelante (adentro, claras): cada hoja apunta hacia afuera del ramito.
-    const N = 74;
+    // De atrás (afuera, en sombra) hacia adelante (adentro, claras): cada hoja apunta hacia afuera del ramito.
+    const N = 84;
     for (let i = 0; i < N; i++) {
       const k = i / N;
-      const a = r() * Math.PI * 2;
-      const d = (1 - k * 0.92) * (62 + r() * 30);
-      const len = 13 + r() * 9;
-      const l = 118 + k * 95 + r() * 42;
-      leaf(ox + Math.cos(a) * d, oy + Math.sin(a) * d, a + (r() - 0.5) * 1.5, len, len * 0.42, Math.min(255, l));
+      const a = i * 2.399 + (r() - 0.5) * 0.7;
+      const d = Math.sqrt(1 - k * 0.96) * (82 + r() * 18);
+      const len = 14.5 + r() * 6.5 - k * 2;
+      const l = 132 + k * 62 + r() * 54;
+      leaf(ox + Math.cos(a) * d, oy + Math.sin(a) * d, a + (r() - 0.5) * (1.6 + k * 2.6), len, len * 0.54, Math.min(250, l), Math.cos(a) * (1 - k * 0.7), Math.sin(a) * (1 - k * 0.7));
     }
   }
-  leafTex = releaseAfterUpload(new THREE.CanvasTexture(c));
-  leafTex.colorSpace = THREE.SRGBColorSpace;
-  leafTex.anisotropy = 4;
+  leafTex = packTexture(c, [120, 128, 128]);
   return leafTex;
 }
 
 // ---------- copas ----------
 // `lobes`: [x, y, z, rx, ry, rz]. Devuelve posición (el centro de cada tarjeta), normal, uv, color (luz ambiente
 // guardada: más oscuro abajo y adentro) y aCard (esquina x, esquina y, fase, 1 = tarjeta / 0 = corazón).
-export function crownGeometry({ lobes, cards = 110, size = 1.15, seed = 1, core = 1 }) {
+// `puffs`: a cada nube le salen otras más chicas alrededor: la copa se lee en racimos, cada uno con su luz arriba y su
+// sombra abajo (es lo que la hace ver esculpida).
+export function crownGeometry({ lobes, cards = 110, size = 1.15, seed = 1, core = 1, puffs = 0 }) {
   const r = rand(seed * 7919 + 13);
+  const big = lobes.length;
+  if (puffs) {
+    lobes = lobes.slice();
+    for (let li = 0; li < big; li++) {
+      const [x, y, z, rx, ry, rz] = lobes[li];
+      for (let k = 0; k < puffs; k++) {
+        const u = -0.25 + ((k + 0.5) / puffs) * 1.1 + (r() - 0.5) * 0.2;
+        const a = k * 2.4 + li * 1.3 + r() * 0.6;
+        const h = Math.sqrt(Math.max(0, 1 - u * u));
+        const q = 0.44 + r() * 0.14;
+        lobes.push([x + Math.cos(a) * h * rx * 0.82, y + u * ry * 0.86, z + Math.sin(a) * h * rz * 0.82, rx * q, ry * q * 1.05, rz * q]);
+      }
+    }
+  }
   const pos = [];
   const nor = [];
   const uv = [];
@@ -108,7 +158,7 @@ export function crownGeometry({ lobes, cards = 110, size = 1.15, seed = 1, core 
       if (buried(p, li)) continue;
       k++;
       q.set((p.x - C.x) / R.x, (p.y - C.y) / R.y, (p.z - C.z) / R.z).normalize();
-      n.multiplyScalar(0.62).addScaledVector(q, 0.5);
+      n.multiplyScalar(0.8).addScaledVector(q, 0.4);
       n.y += 0.08;
       n.normalize();
       const s = size * (0.78 + r() * 0.5) * 0.5;
@@ -117,8 +167,10 @@ export function crownGeometry({ lobes, cards = 110, size = 1.15, seed = 1, core 
       const cell = Math.floor(r() * 4);
       const u0 = (cell % 2) * 0.5;
       const v0 = Math.floor(cell / 2) * 0.5;
-      const sh = shade(p) * (0.86 + r() * 0.24);
-      const warm = (r() - 0.5) * 0.14;
+      // Luz guardada: la de toda la copa por la de su racimo. Arriba tibia, abajo azulada.
+      const top = 0.5 + 0.5 * ((p.y - y) / ry);
+      const sh = shade(p) * (0.5 + 0.68 * top) * (0.9 + r() * 0.2);
+      const warm = (top - 0.45) * 0.3 + (r() - 0.5) * 0.1;
       const b = pos.length / 3;
       for (const [cx, cy] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) {
         pos.push(p.x, p.y, p.z);
@@ -136,18 +188,22 @@ export function crownGeometry({ lobes, cards = 110, size = 1.15, seed = 1, core 
     ico.deleteAttribute('normal');
     ico = mergeVertices(ico);
     const ip = ico.attributes.position;
-    for (const [x, y, z, rx, ry, rz] of lobes) {
+    for (const [x, y, z, rx, ry, rz] of lobes.slice(0, big)) {
       const b = pos.length / 3;
+      const cell = Math.floor(r() * 4);
       for (let i = 0; i < ip.count; i++) {
-        const j = 0.6 + r() * 0.12;
+        const j = 0.54 + r() * 0.16;
         n.set(ip.getX(i), ip.getY(i), ip.getZ(i));
         const p = new THREE.Vector3(x + n.x * rx * j, y + n.y * ry * j, z + n.z * rz * j);
         pos.push(p.x, p.y, p.z);
         nor.push(n.x, n.y, n.z);
-        uv.push(0.25, 0.25);
-        const sh = shade(p) * 0.3;
+        // Estampado de hojas (el centro tupido del ramito): donde faltan tarjetas se ven hojas en sombra y no una bola lisa.
+        const ua = r() * Math.PI * 2;
+        const ur = 0.05 + Math.sqrt(r()) * 0.12;
+        uv.push((cell % 2) * 0.5 + 0.25 + Math.cos(ua) * ur, Math.floor(cell / 2) * 0.5 + 0.25 + Math.sin(ua) * ur);
+        const sh = shade(p) * (0.42 + 0.2 * n.y);
         col.push(sh, sh, sh);
-        card.push(0, 0, 0, 0);
+        card.push(x - p.x, y - p.y, z - p.z, 0); // hacia el centro del racimo: cerca de la cámara se achica
       }
       for (let i = 0; i < ico.index.count; i++) idx.push(b + ico.index.getX(i));
     }
@@ -177,12 +233,21 @@ export function leafMaterial() {
     sh.uniforms.uFrost = uFrost;
     sh.uniforms.uMoonDir = { value: MOON_DIR };
     sh.uniforms.uDay = DAY_U.uDay;
-    sh.vertexShader = `uniform float uTime; attribute vec4 aCard; varying float vCard; varying vec3 vLeafV;\n${WIND_GLSL}${sh.vertexShader}`
+    sh.vertexShader = `uniform float uTime; attribute vec4 aCard; varying float vCard; varying vec3 vLeafV; varying vec2 vLfR;\n${WIND_GLSL}${sh.vertexShader}`
       .replace('#include <defaultnormal_vertex>', `#include <defaultnormal_vertex>
         // Cada tarjeta es una almohadita: la normal se abre hacia sus puntas (en pantalla).
-        transformedNormal = normalize(transformedNormal + vec3(aCard.xy * 0.75, 0.0) * aCard.w);`)
+        transformedNormal = normalize(transformedNormal + vec3(aCard.xy * 0.55, 0.0) * aCard.w);`)
       .replace('#include <project_vertex>', `vCard = aCard.w;
         vec4 mvPosition = vec4(transformed, 1.0);
+        {
+          // El corazón oscuro de la copa se encoge cuando la cámara está cerca: si no, se veía un huevo liso.
+          vec4 lfC0 = vec4(transformed, 1.0);
+          #ifdef USE_INSTANCING
+            lfC0 = instanceMatrix * lfC0;
+          #endif
+          float lfN0 = 1.0 - smoothstep(2.5, 7.0, length((modelViewMatrix * lfC0).xyz));
+          mvPosition.xyz += aCard.xyz * (1.0 - aCard.w) * lfN0;
+        }
         float lfS = length(modelMatrix[0].xyz);
         vec3 lfW = (modelMatrix * mvPosition).xyz;
         #ifdef USE_INSTANCING
@@ -201,22 +266,34 @@ export function leafMaterial() {
         float lfA = sin(uTime * (1.1 + aCard.z * 1.3) + aCard.z * 40.0) * (0.05 + lfG * 0.16);
         float lfC = cos(lfA), lfN = sin(lfA);
         // Muy cerca de la cámara se achican (que un ramito no tape toda la pantalla).
-        float lfF = smoothstep(0.7, 3.2, -mvPosition.z);
+        float lfF = smoothstep(0.5, 2.6, -mvPosition.z) * aCard.w;
+        // Cuánto quedó girado el ramito en pantalla: sus hojas miran para otro lado.
+        vec2 lfQ = sign(fract(uv * 2.0) - 0.5);
+        vec2 lfB = vec2(dot(aCard.xy, lfQ), lfQ.x * aCard.y - lfQ.y * aCard.x) / max(1e-4, length(aCard.xy) * 1.4142);
+        vLfR = vec2(lfB.x * lfC - lfB.y * lfN, lfB.x * lfN + lfB.y * lfC);
         mvPosition.xy += mat2(lfC, lfN, -lfN, lfC) * aCard.xy * lfS * lfF;
         mvPosition.z += aCard.w * 0.12;
         vLeafV = mvPosition.xyz;
         gl_Position = projectionMatrix * mvPosition;`);
-    sh.fragmentShader = `uniform float uFrost; uniform float uDay; uniform vec3 uMoonDir; varying float vCard; varying vec3 vLeafV; float leafL;\n${sh.fragmentShader}`
-      .replace('#include <map_fragment>', `vec4 lfT = vec4(0.5, 0.5, 0.5, 1.0);
-        if (vCard > 0.5) {
-          lfT = texture2D(map, vMapUv);
+    sh.fragmentShader = `uniform float uFrost; uniform float uDay; uniform vec3 uMoonDir; varying float vCard; varying vec3 vLeafV; varying vec2 vLfR; float leafL; vec2 leafN;\n${sh.fragmentShader}`
+      .replace('#include <map_fragment>', `vec4 lfT = texture2D(map, vMapUv);
+        if (vCard < 0.5) lfT.a = 1.0;
+        else {
           // De lejos los mipmaps adelgazan el recorte: se compensa para que la copa no se vuelva rala.
           vec2 lfd = max(abs(dFdx(vMapUv)), abs(dFdy(vMapUv))) * 512.0;
           lfT.a *= 1.0 + max(0.0, log2(max(lfd.x, lfd.y))) * 0.3;
         }
-        leafL = lfT.r;
-        diffuseColor *= lfT;
+        leafL = lfT.r * lfT.r;
+        leafN = (lfT.gb * 2.0 - 1.0) * vCard;
+        diffuseColor.a *= lfT.a;
+        // Las hojas en luz tiran al amarillo y las de abajo al azul verdoso: la copa deja de ser de un solo verde.
+        diffuseColor.rgb *= leafL * mix(vec3(0.8, 0.94, 1.12), vec3(1.16, 1.08, 0.82), smoothstep(0.15, 0.85, leafL));
         diffuseColor.rgb *= 1.0 + uDay * mix(1.3, 0.7, uFrost); // de día las hojas se ven verdes`)
+      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+        {
+          vec2 lfV = vec2(leafN.x * vLfR.x - leafN.y * vLfR.y, leafN.x * vLfR.y + leafN.y * vLfR.x);
+          normal = normalize(normal + vec3(lfV, 0.0) * 0.8);
+        }`)
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
         {
           vec3 Nl = normalize(normal);
@@ -231,7 +308,7 @@ export function leafMaterial() {
             + vec3(0.2, 0.09, 0.03) * clamp(-upL, 0.0, 1.0) * 0.1;
         }`);
   };
-  leafMat.customProgramCacheKey = () => 'hojas-2';
+  leafMat.customProgramCacheKey = () => 'hojas-4';
   peek(leafMat);
   return leafMat;
 }
@@ -303,9 +380,19 @@ export function barkMaterial() {
         float bk = bkN(vec2(vBark.x * 16.0, vBark.y * 2.6), 16.0) * 0.65 + bkN(vec2(vBark.x * 32.0, vBark.y * 7.0), 32.0) * 0.35;
         float groove = smoothstep(0.28, 0.62, bk);
         diffuseColor.rgb *= mix(0.42, 1.18, groove);
-        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.09, 0.14, 0.05), (1.0 - smoothstep(0.1, 0.9, vBark.y)) * 0.35 * groove);`);
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.09, 0.14, 0.05), (1.0 - smoothstep(0.1, 0.9, vBark.y)) * 0.35 * groove);`)
+      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+        {
+          // Los surcos agarran luz: la normal se inclina según cuánto sube o baja la corteza.
+          vec3 bpX = dFdx(vViewPosition), bpY = dFdy(vViewPosition);
+          float bh = groove * 0.035 + bk * 0.02;
+          vec3 bR1 = cross(bpY, normal), bR2 = cross(normal, bpX);
+          float bDet = dot(bpX, bR1);
+          vec3 bG = sign(bDet) * (dFdx(bh) * bR1 + dFdy(bh) * bR2);
+          normal = normalize(max(abs(bDet), 1e-7) * normal + bG * (1.0 - smoothstep(9.0, 26.0, length(vViewPosition))));
+        }`);
   };
-  barkMat.customProgramCacheKey = () => 'corteza-1';
+  barkMat.customProgramCacheKey = () => 'corteza-2';
   return barkMat;
 }
 
@@ -321,9 +408,9 @@ const SHAPES = [
 let treeKit = null;
 function kitOf(tier) {
   if (treeKit) return treeKit;
-  const cards = tier.ultra ? 240 : tier.bloom ? 140 : 84;
-  const size = tier.ultra ? 0.98 : tier.bloom ? 1.24 : 1.45;
-  const crowns = SHAPES.map((lobes, i) => crownGeometry({ lobes, cards, size, seed: i + 1 }));
+  const cards = tier.ultra ? 330 : tier.bloom ? 190 : 104;
+  const size = tier.ultra ? 1.0 : tier.bloom ? 1.16 : 1.4;
+  const crowns = SHAPES.map((lobes, i) => crownGeometry({ lobes, cards, size, seed: i + 1, puffs: tier.bloom ? 4 : 2 }));
   const sides = tier.ultra ? 14 : tier.bloom ? 9 : 7;
   const trunk = mergeGeometries([
     limb([[0, -0.1, 0], [0.05, 0.9, 0.04], [-0.04, 2.0, -0.03], [0.02, 3.3, 0.02]], 0.24, 0.12, sides, { flare: 0.95, seed: 2 }),
@@ -458,7 +545,7 @@ export function ahuehuete(tier) {
     const a = (i / 9) * Math.PI * 2 + r() * 0.3;
     lobes.push([Math.cos(a) * 4.5, 5.7 + r() * 0.5, Math.sin(a) * 4.5, 1.15, 1.6 + r() * 0.5, 1.15]);
   }
-  const crown = new THREE.Mesh(crownGeometry({ lobes, cards: tier.ultra ? 900 : tier.bloom ? 520 : 330, size: tier.ultra ? 1.15 : 1.45, seed: 77 }), leafMaterial().clone());
+  const crown = new THREE.Mesh(crownGeometry({ lobes, cards: tier.ultra ? 1300 : tier.bloom ? 820 : 420, size: tier.ultra ? 1.15 : 1.4, seed: 77, puffs: tier.bloom ? 2 : 0 }), leafMaterial().clone());
   crown.material.onBeforeCompile = leafMaterial().onBeforeCompile;
   crown.material.customProgramCacheKey = leafMaterial().customProgramCacheKey;
   crown.material.color.set('#4f7a45');
@@ -494,121 +581,5 @@ export function giantTree(tier) {
   };
 }
 
-// ---------- pasto ----------
-// Una mata: dos o tres láminas cruzadas con una docena de hojas pintadas. La base toma el mismo color que el suelo (en
-// invierno, el de la nieve), así el pasto nace del suelo en vez de verse pegado encima.
-let bladeTex = null;
-function bladeTexture() {
-  if (bladeTex) return bladeTex;
-  const W = 512;
-  const H = 128;
-  const c = document.createElement('canvas');
-  c.width = W;
-  c.height = H;
-  const g = c.getContext('2d');
-  const r = rand(909);
-  for (let q = 0; q < 2; q++) {
-    const ox = q * (W / 2);
-    const N = 30;
-    for (let i = 0; i < N; i++) {
-      const k = i / N;
-      const x = ox + 34 + r() * (W / 2 - 68);
-      const mid = 1 - Math.abs((x - ox) / (W / 2) - 0.5) * 1.2;
-      const h = (0.42 + r() * 0.55) * H * mid * (1.15 - k * 0.35);
-      const lean = (r() - 0.5) * 46 + ((x - ox) / (W / 2) - 0.5) * 34;
-      const w = 3.4 + r() * 3.2;
-      const l = 105 + k * 100 + r() * 50;
-      g.fillStyle = `rgb(${l},${l},${l})`;
-      g.beginPath();
-      g.moveTo(x - w, H);
-      g.quadraticCurveTo(x - w * 0.6 + lean * 0.25, H - h * 0.6, x + lean, H - h);
-      g.quadraticCurveTo(x + w * 0.7 + lean * 0.3, H - h * 0.55, x + w, H);
-      g.fill();
-    }
-  }
-  bladeTex = releaseAfterUpload(new THREE.CanvasTexture(c));
-  bladeTex.colorSpace = THREE.SRGBColorSpace;
-  bladeTex.anisotropy = 4;
-  bladeTex.wrapS = THREE.ClampToEdgeWrapping;
-  bladeTex.wrapT = THREE.ClampToEdgeWrapping;
-  return bladeTex;
-}
-export function tuftGeometry(tier) {
-  const planes = tier.bloom ? 3 : 2;
-  const parts = [];
-  for (let i = 0; i < planes; i++) {
-    const g = new THREE.PlaneGeometry(0.78, 1, 1, tier.ultra ? 3 : 1).translate(0, 0.5, 0);
-    const uv = g.attributes.uv;
-    for (let k = 0; k < uv.count; k++) uv.setX(k, uv.getX(k) * 0.5 + (i % 2) * 0.5);
-    g.translate(0, 0, (i - 1) * 0.07);
-    g.rotateY((i / planes) * Math.PI + 0.3);
-    parts.push(g);
-  }
-  const g = mergeGeometries(parts);
-  const n = g.attributes.normal;
-  for (let i = 0; i < n.count; i++) n.setXYZ(i, 0, 1, 0);
-  return g;
-}
-let tuftMat = null;
-// Quiénes caminan por el pasto (vos, tu mascota y dos más): las matas se abren a su paso. x, z y cuánto (0 = nadie).
+// Quiénes caminan por el pasto (vos, tu mascota y dos más): las matas de meadow.js se abren a su paso. x, z y cuánto (0 = nadie).
 export const uFeet = { value: [new THREE.Vector3(0, 0, 0), new THREE.Vector3(0, 0, 0), new THREE.Vector3(0, 0, 0), new THREE.Vector3(0, 0, 0)] };
-export function tuftMaterial(ground = '#ffffff') {
-  if (tuftMat) return tuftMat;
-  tuftMat = new THREE.MeshLambertMaterial({ map: bladeTexture(), alphaTest: 0.4, side: THREE.DoubleSide });
-  tuftMat.userData.noSnow = true; // el invierno lo resuelve su propio color (nace de la nieve)
-  const uBase = { value: new THREE.Color(ground) };
-  tuftMat.onBeforeCompile = (sh) => {
-    Object.assign(sh.uniforms, { uTime, uFrost, uBase, uFeet, uDay: DAY_U.uDay });
-    sh.vertexShader = `uniform float uTime; uniform float uFrost; uniform vec3 uFeet[4]; varying float vTh; varying float vTr;\n${WIND_GLSL}${sh.vertexShader}`
-      .replace('#include <begin_vertex>', `#include <begin_vertex>
-        vec3 ip = vec3(0.0);
-        #ifdef USE_INSTANCING
-          ip = instanceMatrix[3].xyz;
-        #endif
-        vTh = position.y;
-        vTr = fract(sin(dot(ip.xz, vec2(12.9898, 78.233))) * 43758.5453);
-        float h2 = position.y * position.y;
-        float G = windGust(ip.xz, uTime);
-        float bend = (0.1 + G * 0.95 + sin(uTime * 3.1 + ip.x * 1.1 - ip.z * 0.85) * 0.08 * (0.3 + G)) * h2 * (1.0 - uFrost * 0.55);
-        transformed.x += bend * 0.24;
-        transformed.z += bend * 0.17;
-        transformed.y -= bend * 0.07;
-        transformed.y -= 0.3 * uFrost; // en invierno la nieve tapa el pie de la mata: sólo asoman las puntas
-        // Se aplastan y se abren bajo los pies.
-        for (int i = 0; i < 4; i++) {
-          vec2 away = ip.xz - uFeet[i].xy;
-          float fd = length(away);
-          float press = uFeet[i].z * (1.0 - smoothstep(0.12, 0.78, fd));
-          transformed.xz += away / max(fd, 0.05) * press * position.y * 0.62;
-          transformed.y -= press * position.y * 0.5;
-        }
-        // Cerca de la cámara se achican (no tapan la vista); de lejos se funden con el suelo.
-        float camD = distance((modelMatrix * vec4(ip, 1.0)).xz, cameraPosition.xz);
-        transformed *= mix(0.25, 1.0, smoothstep(1.1, 4.0, camD)) * (1.0 - smoothstep(46.0, 62.0, camD));`);
-    sh.fragmentShader = `uniform float uFrost; uniform float uDay; uniform vec3 uBase; varying float vTh; varying float vTr;\n${sh.fragmentShader}`
-      .replace('#include <map_fragment>', `vec4 tfT = texture2D(map, vMapUv);
-        vec2 tfd = max(abs(dFdx(vMapUv)) * 512.0, abs(dFdy(vMapUv)) * 128.0);
-        tfT.a *= 1.0 + max(0.0, log2(max(tfd.x, tfd.y))) * 0.35;
-        diffuseColor.a *= tfT.a;`)
-      .replace('#include <color_fragment>', `#include <color_fragment>
-        {
-          float t = clamp(vTh, 0.0, 1.0);
-          vec3 tip = diffuseColor.rgb * mix(0.45, 1.1, tfT.r) * mix(0.7, 1.2, t);
-          // Invierno: pasto seco y dorado con la punta escarchada, que asoma de la nieve.
-          vec3 dry = mix(vec3(0.5, 0.36, 0.19), vec3(0.42, 0.4, 0.36), vTr) * mix(0.6, 1.15, tfT.r);
-          vec3 cold = mix(dry, vec3(0.86, 0.91, 1.0), smoothstep(0.45, 0.95, t + (tfT.r - 0.6) * 0.5) * 0.75);
-          tip = mix(tip, cold, uFrost);
-          tip *= 1.0 + 0.45 * uDay * (1.0 - uFrost);
-          vec3 low = mix(uBase, vec3(0.86, 0.89, 0.98), uFrost);
-          diffuseColor.rgb = mix(low * mix(0.9, 0.92, uFrost), tip, smoothstep(mix(0.02, 0.24, uFrost), mix(0.5, 0.6, uFrost), t));
-        }`)
-      // Las láminas se ven de los dos lados con la misma luz (si no, la mitad de las hojas salía negra).
-      .replace('#include <normal_fragment_begin>', `float faceDirection = 1.0;
-        vec3 normal = normalize(vNormal);
-        vec3 nonPerturbedNormal = normal;`)
-      .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
-        totalEmissiveRadiance += diffuseColor.rgb * vTh * vTh * 0.14;`);
-  };
-  tuftMat.customProgramCacheKey = () => 'mata-3';
-  return tuftMat;
-}

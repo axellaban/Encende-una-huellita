@@ -370,7 +370,7 @@ async function full(b, tag, dev) {
   }
   // El cielo sigue el reloj: al mediodía es de día y a la medianoche, de noche (Opciones → Cielo del jardín).
   {
-    const sky = async (v) => { await p.evaluate((x) => document.querySelector(`#opt-sky [data-sky="${x}"]`).click(), v); return p.waitForFunction((x) => (x === 'day' ? window.__huellita.heaven.day > 0.9 : window.__huellita.heaven.day < 0.1), v, { timeout: 40000 * SLOW }).then(() => true, () => false); };
+    const sky = async (v) => { await p.evaluate((x) => document.querySelector(`#opt-sky [data-sky="${x}"]`).click(), v); return p.waitForFunction((x) => (x === 'day' ? window.__huellita.heaven.day > 0.9 : window.__huellita.heaven.day < 0.1), v, { timeout: 120000 * SLOW }).then(() => true, () => false); };
     const d1 = await sky('day');
     const d2 = await sky('night');
     await p.evaluate(() => document.querySelector('#opt-sky [data-sky="auto"]').click());

@@ -424,13 +424,20 @@ const FRAG = /* glsl */ `
     // Roca: estratos que se ondulan y grano.
     vec3 rock = mix(vec3(0.085, 0.08, 0.13), vec3(0.17, 0.155, 0.23), g) * (0.82 + 0.3 * g2);
     rock *= 0.88 + 0.12 * sin(vW.y * 0.42 + g * 6.0);
+    if (cl > 0.01) {
+      // De cerca: lajas, grietas y grano (si no, la piedra era un manchón borroso).
+      float lj = n3(vW * vec3(0.8, 2.3, 0.8) + g * 5.0);
+      float gt = abs(n3(vW * vec3(1.1, 0.7, 1.1) + 21.0) - 0.5);
+      rock *= mix(1.0, (0.62 + 0.62 * lj) * (0.8 + 0.4 * n3(vW * 6.5)) * (0.45 + 0.55 * smoothstep(0.0, 0.06, gt)), cl);
+      n = normalize(n + vec3(lj - 0.5, 0.0, g3 - 0.5) * 0.7 * cl * (1.0 - hill));
+    }
     // Bosque de pinos en las faldas que no son muy empinadas (en las lomas, casi todo), con nieve en las copas.
     float tl = mix(34.0 + g * 22.0, H * 0.82, hill);
     float forest = (1.0 - smoothstep(tl - 10.0, tl + 10.0, vW.y + (g2 - 0.5) * 30.0 * (1.0 - hill))) * smoothstep(0.38, 0.62, n.y + (g2 - 0.5) * 0.3) * mix(1.0, smoothstep(0.55, 0.7, g + (g2 - 0.5) * 0.25), hill);
     float pn = n3(vW * vec3(0.75, 0.22, 0.75) + seed);
     // Copas apretadas: puntitas oscuras con nieve finita entre medio (de cerca se ven los pinos de verdad, wonders.js).
     float cp = n3(vW * vec3(0.62, 0.3, 0.62) + 5.0);
-    vec3 pine = vec3(0.03, 0.062, 0.07) * (0.55 + 0.9 * pn);
+    vec3 pine = vec3(0.03, 0.062, 0.07) * (0.55 + 0.9 * pn) * mix(1.0, 0.55 + 0.9 * n3(vW * 4.3), cl);
     pine = mix(pine, vec3(0.3, 0.36, 0.54), (0.16 + 0.5 * smoothstep(0.42, 0.95, cp * 0.6 + g3 * 0.4)) * smoothstep(0.35, 0.85, n.y));
     // Nieve: sobre la línea de nieve en lo que no es muy empinado; en la cumbre, toda.
     float line = mix(H * 0.34 + (g - 0.5) * H * 0.28, -10.0, hill);
@@ -450,7 +457,11 @@ const FRAG = /* glsl */ `
     c *= 0.15 + 0.22 * uDay + 0.8 * moon + 0.46 * fill * fill + 0.06 * max(n.y, 0.0);
     c += sn * vec3(0.05, 0.055, 0.1) * (0.6 + 0.4 * n.y) * max(snow, hill); // la luz azul del cielo adentro de la nieve
     // El pie se funde con la nieve del suelo (sin borde) y las lomas son de la misma nieve.
-    vec3 gnd = vec3(0.135, 0.165, 0.39) * (0.72 + 0.45 * max(dot(n, normalize(vec3(-0.45, 0.8, -0.4))), 0.0));
+    // (De noche, azul profundo; de día, blanca con las sombras celestes.) De cerca, las olitas que peina el viento.
+    float gl0 = max(dot(n, normalize(vec3(-0.45, 0.8, -0.4))), 0.0);
+    vec3 gnd = mix(vec3(0.135, 0.165, 0.39), mix(vec3(0.25, 0.33, 0.6), vec3(0.43, 0.48, 0.67), smoothstep(0.35, 0.95, gl0)), uDay) * (0.72 + 0.45 * gl0);
+    float rip = sin(dot(vW.xz, vec2(1.9, 1.1)) * 1.5 + vW.y * 2.2 + n3(vW * 0.21) * 9.0 + g3 * 0.8);
+    gnd *= 1.0 + (0.075 * rip + 0.16 * (w0 - 0.5) + 0.07 * (g3 - 0.5)) * cl;
     c = mix(gnd, c, smoothstep(-1.0, 7.0, vW.y + (g - 0.5) * 6.0) * mix(1.0, 0.25 + 0.75 * forest, hill));
     // La aurora tiñe de verde las laderas que miran al norte.
     float north = clamp(-n.z, 0.0, 1.0);

@@ -131,19 +131,6 @@ export function applyWinter(scene, world, nightPalette, tier) {
       for (let i = 0; i < c.count; i++) (o.geometry.attributes.position.getY(i) > 0 ? far : near).toArray(c.array, i * 3);
       c.needsUpdate = true;
     }
-    // El pasto apenas asoma: más bajito y escarchado.
-    if (o.name === 'pasto' && o.isInstancedMesh) {
-      const m = new THREE.Matrix4();
-      const s = new THREE.Matrix4().makeScale(0.75, 0.62, 0.75);
-      for (let i = 0; i < o.count; i++) {
-        o.getMatrixAt(i, m);
-        o.setMatrixAt(i, m.multiply(s));
-      }
-      o.instanceMatrix.needsUpdate = true;
-      // Bajo la nieve queda la mitad de las matas (el cambio de calidad ajusta `count`: se achica también el tope).
-      o.userData.snowKeep = 0.3;
-      o.count = Math.round(o.count * 0.3);
-    }
   });
   void tier;
 }

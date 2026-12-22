@@ -11,6 +11,8 @@ import { terrainHeight } from './mountains.js';
 import { giantTree, leafMaterial, barkMaterial } from './flora.js';
 import { createPet, lookFor } from './petRig.js';
 import { DAY_U, DAY_GLSL } from './daylight.js';
+import { sprigTexture } from './pine.js';
+import { peek } from './peek.js';
 import { clearOfRivers } from './streams.js';
 import { regionAt, regionsNear, lakeEdge, lakeNear, rhash, vnoise, TYPES } from './regions.js';
 
@@ -116,35 +118,127 @@ function pineGeometry(sides) {
   return g;
 }
 
+// El mismo pino, de cerca: pisos de ramas que caen, con sus agujas y la nieve apoyada en cada una. `aT` va del tronco (0) a la
+// punta (1); 2 es el corazón oscuro.
+function pineNearGeometry(rich) {
+  const pos = [];
+  const nor = [];
+  const uv = [];
+  const at = [];
+  const idx = [];
+  const r = rand(613);
+  const W = rich ? 18 : 13;
+  for (let w = 0; w < W; w++) {
+    const y = 0.11 + 0.8 * (w / (W - 1)) ** 0.94;
+    const R = 0.27 * (1 - y) ** 0.86 + 0.018;
+    const n = Math.max(4, Math.round((rich ? 13 : 9) * (1 - y) + 3));
+    for (let i = 0; i < n; i++) {
+      const a = (i / n) * Math.PI * 2 + w * 2.4 + (r() - 0.5) * 0.35;
+      const len = R * (0.92 + r() * 0.3);
+      const hw = Math.min(len * 0.6, 0.082) * (0.9 + r() * 0.35);
+      const roll = (r() - 0.5) * 0.9;
+      const dy = y + (r() - 0.5) * 0.03;
+      const ca = Math.cos(a);
+      const sa = Math.sin(a);
+      const b = pos.length / 3;
+      // Sale del tronco, cae y en la punta se levanta un poquito.
+      for (const [t, drop] of [[0.08, -0.05], [0.58, 0.2], [1.06, 0.3]]) {
+        for (const s of [-1, 1]) {
+          const side = s * hw * Math.cos(roll);
+          pos.push(ca * len * t - sa * side, dy - len * drop + s * hw * Math.sin(roll) * 0.7, sa * len * t + ca * side);
+          const k = 0.35 + t * 0.35;
+          const nl = Math.hypot(k, 0.8, s * 0.35);
+          nor.push((ca * k - sa * s * 0.35) / nl, 0.8 / nl, (sa * k + ca * s * 0.35) / nl);
+          uv.push(s * 0.49 + 0.5, Math.min(1, 0.03 + t * 0.92));
+          at.push(Math.min(1, t));
+        }
+      }
+      idx.push(b, b + 1, b + 2, b + 2, b + 1, b + 3, b + 2, b + 3, b + 4, b + 4, b + 3, b + 5);
+    }
+  }
+  // La puntita y el corazón: conos finos y oscuros.
+  const cone = (y0, y1, R, S) => {
+    const b = pos.length / 3;
+    for (let i = 0; i <= S; i++) {
+      const a = (i / S) * Math.PI * 2;
+      for (const [yy, q] of [[y0, R], [y1, 0.002]]) { pos.push(Math.cos(a) * q, yy, Math.sin(a) * q); nor.push(Math.cos(a) * 0.9, 0.44, Math.sin(a) * 0.9); uv.push(0.5, 0.5); at.push(2); }
+      if (i < S) { const k = b + i * 2; idx.push(k, k + 1, k + 2, k + 2, k + 1, k + 3); }
+    }
+  };
+  cone(0.13, 0.97, 0.062, 9);
+  cone(0, 0.5, 0.028, 5);
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  g.setAttribute('aT', new THREE.Float32BufferAttribute(at, 1));
+  g.setIndex(idx);
+  return g;
+}
+
+const PINE_NEAR = 46; // m: más cerca, pinos con agujas; más lejos, los de siempre
 function createPines(root, U, tier) {
   const rich = tier.grass >= 18000;
   const cap = tier.ultra ? 5200 : rich ? 3600 : tier.bloom ? 1700 : 1200;
   const view = tier.ultra ? 460 : rich ? 400 : 280;
-  const mat = new THREE.ShaderMaterial({
-    uniforms: { ...U, uView: { value: view } },
+  const pineMat = (hd) => new THREE.ShaderMaterial({
+    uniforms: { ...U, uView: { value: view }, uMap: { value: hd ? sprigTexture() : null } },
+    defines: hd ? { HD: 1 } : {},
     side: THREE.DoubleSide,
     vertexShader: /* glsl */ `
-      uniform float uTime; uniform float uView; attribute float aT; varying float vT; varying vec3 vN; varying vec3 vW; varying float vS; varying float vY;
+      uniform float uTime; uniform float uView; attribute float aT; varying float vT; varying vec3 vN; varying vec3 vW; varying float vS; varying float vY; varying vec2 vU;
       void main(){
         vec4 base = instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0);
         float d = length(base.xz - cameraPosition.xz);
         // Al borde de lo que se ve, crecen desde el suelo (ya en la bruma).
         float grow = 1.0 - smoothstep(uView - 80.0, uView - 8.0, d);
+        #ifdef HD
+          grow *= step(d, ${PINE_NEAR.toFixed(1)});
+          vU = uv;
+        #else
+          grow *= step(${PINE_NEAR.toFixed(1)}, d);
+          vU = vec2(0.0);
+        #endif
+        if (grow <= 0.0) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); vT = 0.0; vN = vec3(0.0, 1.0, 0.0); vW = base.xyz; vS = 0.0; vY = 0.0; return; }
         vS = fract(sin(dot(base.xz, vec2(12.9898, 78.233))) * 43758.5453);
         vec3 p = position * vec3(1.0, grow, 1.0) * mix(0.4, 1.0, grow);
         vec4 w = modelMatrix * instanceMatrix * vec4(p, 1.0);
         float k = position.y * position.y;
         w.x += sin(uTime * 0.9 + base.x * 0.07 + base.z * 0.05) * 0.22 * k;
         w.z += cos(uTime * 0.7 + base.x * 0.05) * 0.14 * k;
+        #ifdef HD
+          w.y += sin(uTime * 1.7 + position.x * 60.0 + base.x) * 0.02 * aT * step(aT, 1.5);
+        #endif
         vT = aT; vW = w.xyz; vY = position.y;
         vN = normalize(mat3(instanceMatrix) * normal);
         gl_Position = projectionMatrix * viewMatrix * w;
       }`,
     fragmentShader: /* glsl */ `
-      uniform vec3 uMoon; varying float vT; varying vec3 vN; varying vec3 vW; varying float vS; varying float vY;
+      uniform vec3 uMoon; uniform sampler2D uMap; varying vec2 vU; varying float vT; varying vec3 vN; varying vec3 vW; varying float vS; varying float vY;
       ${HAZE}${NOISE}
       void main(){
+        #include <clipping_planes_fragment>
         vec3 n = normalize(vN);
+        #ifdef HD
+          vec3 c;
+          if (vT > 1.5) {
+            // El corazón: ramas de atrás en sombra, no un cono liso.
+            float k = wn(vec2(atan(n.z, n.x + 1e-4) * 7.0 + vY * 9.0, vY * 70.0 + vS * 9.0));
+            c = mix(vec3(0.01, 0.032, 0.028) * (0.5 + 1.3 * k), vec3(0.05, 0.035, 0.03) * (0.6 + 0.8 * k), step(vY, 0.12));
+          }
+          else {
+            vec4 px = texture2D(uMap, vU);
+            // De lejos los mipmaps adelgazan las agujas: se compensa.
+            vec2 pd = max(abs(dFdx(vU)), abs(dFdy(vU))) * 256.0;
+            px.a *= 1.0 + max(0.0, log2(max(max(pd.x, pd.y), 1.0))) * 0.4;
+            if (px.a < 0.4) discard;
+            float l = px.r;
+            c = mix(vec3(0.014, 0.06, 0.052), vec3(0.075, 0.2, 0.12), l) * (0.8 + 0.5 * vS) * mix(0.35, 1.15, smoothstep(0.05, 0.75, vT)) * 1.25;
+            float g = wn(vW.xz * 1.6 + vW.y * 1.1);
+            float sn = smoothstep(0.56, 0.98, (g - 0.5) * 0.7 + l * 0.6 + vT * 0.22 + 0.08);
+            c = mix(c, vec3(0.5, 0.56, 0.78) * (0.5 + 0.6 * l), sn * 0.9);
+          }
+        #else
         float a = atan(n.z, n.x + 1e-4);
         float g = wn(vec2(a * 9.0 + vS * 40.0, vW.y * 2.6));
         float f = wn(vec2(a * 26.0 + vS * 11.0, vW.y * 6.0));
@@ -153,20 +247,31 @@ function createPines(root, U, tier) {
         float snow = (1.0 - smoothstep(0.5, 0.93, vT + (g - 0.5) * 0.55)) * smoothstep(0.12, 0.45, g + vY * 0.35 + 0.12);
         c = mix(c, vec3(0.52, 0.58, 0.8) * (0.8 + 0.3 * f), snow * step(vT, 1.5));
         if (vT > 1.5) c = vec3(0.05, 0.035, 0.03);
+        #endif
         c *= 0.32 + 0.85 * max(dot(n, uMoon), 0.0) + 0.35 * max(dot(n, vec3(0.78, 0.28, 0.56)), 0.0);
+        #ifndef HD
         c *= mix(1.0, 0.55, smoothstep(0.75, 1.0, vT) * step(vT, 1.5));
+        #endif
         c = dayLit(c * (1.0 + 0.2 * uDay));
         gl_FragColor = vec4(wHaze(c, vW), 1.0);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
       }`,
   });
-  const m = new THREE.InstancedMesh(pineGeometry(rich ? 7 : 5), mat, cap);
+  const m = new THREE.InstancedMesh(pineGeometry(rich ? 7 : 5), pineMat(false), cap);
   m.name = 'pinares';
   m.frustumCulled = false;
   m.userData.noSnow = true;
   m.count = 0;
   root.add(m);
+  // Los de cerca, con agujas (hasta 72 m a la redonda del último armado: se rearma cada 26 m).
+  const capHD = 170; // celdas de 10 m: no entran más
+  const hd = new THREE.InstancedMesh(pineNearGeometry(rich), peek(pineMat(true)), capHD);
+  hd.name = 'pinares-cerca';
+  hd.frustumCulled = false;
+  hd.userData.noSnow = true;
+  hd.count = 0;
+  root.add(hd);
   const o = new THREE.Object3D();
   const built = new THREE.Vector3(1e9, 0, 1e9);
   const near = [];
@@ -178,6 +283,7 @@ function createPines(root, U, tier) {
       near.length = 0;
       pinesAround(cam.x, cam.z, view, (p) => { p.d = (p.x - cam.x) ** 2 + (p.z - cam.z) ** 2; if (p.d < view * view) near.push(p); });
       if (near.length > cap) { near.sort((a, b) => a.d - b.d); near.length = cap; }
+      let nh = 0;
       for (let i = 0; i < near.length; i++) {
         const p = near[i];
         o.position.set(p.x, p.y, p.z);
@@ -185,7 +291,10 @@ function createPines(root, U, tier) {
         o.scale.set(p.h * (0.9 + p.s * 0.35), p.h, p.h * (0.9 + p.s * 0.35));
         o.updateMatrix();
         m.setMatrixAt(i, o.matrix);
+        if (p.d < 5184 && nh < capHD) hd.setMatrixAt(nh++, o.matrix);
       }
+      hd.count = nh;
+      hd.instanceMatrix.needsUpdate = true;
       m.count = near.length;
       m.instanceMatrix.needsUpdate = true;
     },

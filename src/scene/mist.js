@@ -4,6 +4,7 @@
 // Todo se mueve en la GPU (ruido que se desplaza despacio); sólo se esconde en los pisos del cielo.
 import * as THREE from 'three';
 import { uTime, HALL_CENTER, HALL_RADIUS, GARDEN_RADIUS, CREEK_Z, rand } from './world.js';
+import { DAY_U } from './daylight.js';
 
 // Ruido suave (value noise + fbm). Sin pow() con bases negativas ni smoothstep al revés (ver AGENTS).
 const NOISE = /* glsl */ `
@@ -101,7 +102,8 @@ export function createMist(parent, { tier, reduced = false } = {}) {
         float h = sin(3.14159 * clamp(vUv.x, 0.0, 1.0));
         float a = clamp(v * h * h * (0.45 + 0.75 * n) * 0.42 * uAmt, 0.0, 0.6);
         // Si estás muy cerca de un banco (subiendo una colina), se abre.
-        a *= smoothstep(6.0, 22.0, distance(cameraPosition, vW));
+        // (y si no está bien lejos, cortaría los árboles que lo cruzan: un pedazo de copa nítido en medio de la bruma).
+        a *= smoothstep(34.0, 72.0, distance(cameraPosition, vW));
         gl_FragColor = vec4(uColor * (0.95 + 0.35 * (1.0 - vUv.y)), a);
       }`,
   });
@@ -126,7 +128,7 @@ export function createMist(parent, { tier, reduced = false } = {}) {
     group,
     // El color sigue a la niebla del cielo (más clarito: es luz de luna en la bruma).
     update(fog) {
-      if (fog) uColor.value.copy(fog.color).lerp(MOON, 0.4);
+      if (fog) uColor.value.copy(fog.color).lerp(MOON, 0.4 * (1 - DAY_U.uDay.value * 0.8));
     },
     set amount(v) { uAmt.value = v; },
   };

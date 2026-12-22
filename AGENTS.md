@@ -180,7 +180,7 @@ Node 22. Sin dependencias de servidor (sólo `three` y `vite`).
     **Naturaleza en Ultra** (sin Blender, todo en `tier.ultra`, Alta queda igual): (a) el **campo de viento** `windGust(p, t)`
     (`WIND_GLSL` en `world.js`, dirección `WIND_DIR`; la copia en `air.js` tiene que ser idéntica): frentes de ráfaga que
     cruzan el jardín; lo leen el pasto (hojas de 6 filas, `makeBladeHD`), las copas y las tarjetas de hojas; `withWind`
-    sólo lo agrega si el GLSL lo nombra. (b) Árboles y pasto: ver `flora.js` más abajo (todos los niveles).
+    sólo lo agrega si el GLSL lo nombra. (b) Árboles, pasto y agua: ver **Naturaleza** más abajo (todos los niveles).
     (c) Agua del río (`river.js`, `defines.ULTRA`): capa extra de arruguitas, estrellas que se
     reflejan y titilan, cáusticas en el fondo cerca de las orillas. (c2) El estanque (`pondUltraMaterial` en `world.js`: olitas empujadas por el viento, cielo y estrellas reflejados, gotas con anillos, cáusticas) y el valle abierto (pasto con `windGust`, copas con normales suaves que se mecen con la ráfaga). (d) `scene/air.js` (`createAir`, sólo si `ultra`):
     polen dorado y ~150 pétalos/hojitas que giran y suben en las ráfagas, alrededor de la cámara, todo en la GPU.
@@ -412,12 +412,26 @@ Node 22. Sin dependencias de servidor (sólo `three` y `vite`).
   - **Frío** (`src/cold.js`): sube en ~4 min afuera (más en la ventisca o volando) y nunca castiga: vaho, escarcha en los bordes (`#frost`, un
     canvas que se dibuja una vez) y tu personaje tirita (`me.cold`). Se va con el fuego, el chocolate, una casita o el salón; con tu mascota
     al lado no pasa de 0,62.
-  - **Naturaleza** (`src/scene/flora.js`, 22/12, todos los niveles; se prueba en `/lab/flora.html`): árboles con ramas de verdad
-    (`limb`), copas de tarjetas con hojas pintadas recortadas (`crownGeometry` + `leafMaterial`, atlas en canvas), corteza
-    (`barkMaterial`), el ahuehuete, sombras de luna pintadas en el suelo y pasto en matas (`tuftGeometry`/`tuftMaterial`: la base
-    toma el color del suelo). `uFrost`/`setFrost(true)` (antes de `buildWorld`) escarcha todo en Navidad. `createTreePool` es el
-    pool instanciado que usan el jardín y el mundo abierto. Faroles: `lampGlass()` en `world.js` (vidrio cálido con degradé, no un
-    cubo blanco) y charcos de luz en la nieve. El agua de las afueras es un solo shader (`waterDiscMat`); el río tiene hielo en las orillas.
+  - **Naturaleza** (22/12, rehecha dos veces; todos los niveles; se prueba en `/lab/flora.html?d=1`): tres archivos y una idea: nada se
+    dibuja plano, **cada hoja y cada brizna guarda hacia dónde mira** y la luz la recorre.
+    (1) **Árboles** (`flora.js`): ramas de verdad (`limb`), corteza con relieve (`barkMaterial`) y copas de tarjetas (`crownGeometry` +
+    `leafMaterial`). La textura de hojas no son colores: rojo = luz, verde y azul = dirección (`packTexture`, sin corrección de color); la
+    tarjeta pasa su giro (`vLfR`) para que la dirección acompañe. `puffs` parte cada nube en racimos (luz arriba, sombra abajo): es lo que
+    las hace ver esculpidas. El corazón oscuro lleva hojas estampadas (si no, se veía una bola lisa). `createTreePool` es el pool
+    instanciado del jardín y del mundo abierto. `uFrost`/`setFrost(true)` (antes de `buildWorld`) escarcha todo en Navidad.
+    (2) **Pradera** (`meadow.js`, `createMeadow`): **un solo dibujo** de matas que acompaña a la cámara; cada mata está fija en el mundo y al
+    quedar atrás reaparece adelante (`round` en el shader), dos tamaños de baldosa (cerca tupida, lejos rala). Dónde crece sale de una
+    mascarita de 128x128 (alto y verdor) que se completa de a poco (1,6 ms por cuadro) con `grows()` de `world.js`: si sumás algo al suelo,
+    agregalo ahí (y si aparece después, `world.meadow.reset()`). Espigas y florcitas por manchones; se abre con `uFeet`; en invierno asoma por
+    manchones. Es un `InstancedBufferGeometry`: `ao.js` lo deja afuera. Volando a más de 41 m no se dibuja.
+    (3) **Agua** (`waterfx.js`, `WATER_GLSL`): el fondo de arena y piedritas corrido por la refracción, redes de luz, color según la hondura
+    (turquesa donde se hace pie) y espuma de orilla. Lo usan el río del jardín (`river.js`), el estanque (`pondMaterial`) y los ríos del
+    mundo abierto (`openwater.js`); la orilla del jardín es `bankMaterial`. Los tres necesitan `...DAY_U` en sus uniforms (sin eso, de día
+    reflejaban la noche violeta).
+    **Pinares del mundo abierto** (`wonders.js`): a menos de 46 m (`PINE_NEAR`) cada pino es de ramas con agujas (`pineNearGeometry`, con
+    `sprigTexture` de `pine.js`); más lejos, el liviano de siempre. El cambio lo decide el shader por instancia.
+    Los bancos de bruma (`mist.js`) se abren a menos de ~70 m: si no, cortan los árboles que los cruzan.
+    Faroles: `lampGlass()` en `world.js` (vidrio cálido con degradé, no un cubo blanco) y charcos de luz en la nieve.
   - **Que nada tape al personaje** (`src/scene/peek.js`): `peek(material)` cala con un tramado lo que queda entre la cámara y vos
     (`updatePeek` cada cuadro). Si sumás algo grande y con ramas o colgante, pasalo por ahí. Un choque con `cam` (más ancho que `r`)
     acorta la cámara antes: así funciona el árbol de Navidad.

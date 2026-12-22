@@ -1,12 +1,15 @@
-// Laboratorio de plantas: árboles, pasto y nieve solos, para verlos rápido. ?w=1 invierno, ?t=2 congela, ?low=1 Ahorro.
+// Laboratorio de plantas: árboles, pasto y nieve solos, para verlos rápido. ?w=1 invierno, ?d=1 de día, ?t=2 congela, ?low=1 Ahorro.
 import * as THREE from 'three';
 import { uTime } from '../src/scene/world.js';
-import { createTreePool, ahuehuete, tuftGeometry, tuftMaterial, setFrost } from '../src/scene/flora.js';
+import { createTreePool, ahuehuete, setFrost } from '../src/scene/flora.js';
+import { createMeadow } from '../src/scene/meadow.js';
+import { DAY_U } from '../src/scene/daylight.js';
 import { snowCover } from '../src/scene/navidad.js';
 import { grassTexture } from '../src/scene/textures.js';
 
 const q = new URLSearchParams(location.search);
 const W = q.get('w') === '1';
+const D = q.get('d') === '1';
 const tier = q.get('low') ? { grass: 6000 } : q.get('ultra') ? { ultra: true, bloom: true, grass: 24000 } : { bloom: true, grass: 18000 };
 const renderer = new THREE.WebGLRenderer({ canvas: document.getElementById('c'), antialias: true });
 renderer.setSize(innerWidth, innerHeight);
@@ -23,6 +26,17 @@ const lamp = new THREE.PointLight('#ffb36b', 5, 11, 1.7);
 lamp.position.set(3, 3, 6);
 scene.add(lamp);
 setFrost(W);
+if (D) {
+  scene.background.set('#a9d3ee');
+  scene.fog.color.set('#bcd9e8');
+  scene.children[0].color.set('#cfe4ff');
+  scene.children[0].groundColor.set('#8a8a5e');
+  scene.children[0].intensity = 1.5;
+  moon.color.set('#fff0d0');
+  moon.intensity = 2.4;
+  moon.position.set(-40, 34, 20);
+  DAY_U.uDay.value = 1;
+}
 const root = new THREE.Group();
 scene.add(root);
 const tex = grassTexture();
@@ -39,24 +53,13 @@ pool.end();
 const big = ahuehuete(tier);
 big.position.set(-24, 0, -12);
 root.add(big);
-const N = W ? 5000 : 11000;
-const g = new THREE.InstancedMesh(tuftGeometry(tier), tuftMaterial(new THREE.Color('#4a6a3a').multiply(gm.color)), N);
-const o = new THREE.Object3D();
-const c = new THREE.Color();
-for (let i = 0; i < N; i++) {
-  o.position.set((Math.random() - 0.5) * 60, 0, (Math.random() - 0.6) * 60);
-  o.rotation.set(0, Math.random() * 6.3, 0);
-  o.scale.set(0.8 + Math.random() * 0.6, (0.26 + Math.random() * 0.3) * (W ? 0.6 : 1), 0.8 + Math.random() * 0.6);
-  o.updateMatrix();
-  g.setMatrixAt(i, o.matrix);
-  g.setColorAt(i, c.setHSL(0.2 + Math.random() * 0.09, 0.42 + Math.random() * 0.18, 0.38 + Math.random() * 0.16));
-}
-root.add(g);
+const meadow = createMeadow(root, { tier, ground: new THREE.Color('#4a6a3a').multiply(gm.color), allow: (x, z) => (W ? Math.max(0, Math.sin(x * 0.9) * Math.cos(z * 0.8)) : 0.85), lush: () => 1 });
 if (W) snowCover([root]);
 const cam = new THREE.PerspectiveCamera(50, innerWidth / innerHeight, 0.1, 400);
 const at = (q.get('cam') || '0,2.4,13,0,2.6,0').split(',').map(Number);
 cam.position.set(at[0], at[1], at[2]);
 cam.lookAt(at[3], at[4], at[5]);
+meadow.update(cam, 500);
 const t0 = performance.now();
 const tick = () => {
   uTime.value = q.has('t') ? Number(q.get('t')) : (performance.now() - t0) / 1000;
@@ -66,3 +69,4 @@ const tick = () => {
 };
 tick();
 document.title = `${renderer.info.render.calls} dibujos, ${renderer.info.render.triangles} triángulos`;
+window.ready = true;

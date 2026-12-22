@@ -32,7 +32,7 @@ export function peek(mat, { hang = false } = {}) {
         float pkD = 1.0 / gl_FragCoord.w;
         float pkR = distance(gl_FragCoord.xy, uPeek.xy) / uPeek.z;
         float pk = (1.0 - smoothstep(0.55, 1.0, pkR)) * (1.0 - smoothstep(uPeek.w - 1.4, uPeek.w - 0.5, pkD));
-        ${hang ? 'pk = max(pk, (1.0 - smoothstep(uPeek.w * 0.3, uPeek.w * 0.56, pkD)) * 0.97);' : 'pk = max(pk, 1.0 - smoothstep(0.5, 1.6, pkD));'}
+        ${hang ? 'pk = max(pk, (1.0 - smoothstep(uPeek.w * 0.3, uPeek.w * 0.56, pkD)) * 1.04);' : 'pk = max(pk, 1.0 - smoothstep(0.5, 1.6, pkD));'}
         // Tramado de Jimenez: parejo y sin dibujo que se note; el suavizado de bordes lo termina de mezclar.
         if (pk > 0.02 && fract(52.9829189 * fract(dot(floor(gl_FragCoord.xy), vec2(0.06711056, 0.00583715)))) < pk) discard;
       }`);

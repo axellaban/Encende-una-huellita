@@ -58,7 +58,7 @@ export function createAO(scene, camera, width, height) {
     scene.traverse((o) => {
       if (!o.visible) return;
       // Pasto, flores y hojitas (miles de instancias finas) no aportan sombras de contacto y cuestan casi la mitad de este pase.
-      if (o.isPoints || o.isLine || o.isLine2 || o.isSprite || (o.isInstancedMesh && o.count >= 250) || (o.isMesh && seeThrough(o.material))) {
+      if (o.isPoints || o.isLine || o.isLine2 || o.isSprite || (o.isInstancedMesh && o.count >= 250) || o.geometry?.isInstancedBufferGeometry || (o.isMesh && seeThrough(o.material))) {
         o.visible = false;
         cache.push(o);
       }

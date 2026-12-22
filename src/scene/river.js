@@ -7,9 +7,30 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { CREEK_HALF, BRIDGE, creekZ, uTime, lampGlass } from './world.js';
 import { peek } from './peek.js';
 import { DAY_U, DAY_GLSL } from './daylight.js';
+import { WATER_GLSL } from './waterfx.js';
 import { uFrost } from './flora.js';
 import { glowTexture, labelTexture, woodTexture, twoSided } from './textures.js';
 import { paintedWallTexture, talaveraTexture, marigoldCluster, picadoBanner, PALETTE } from './muertos.js';
+
+// La orilla: arena y piedritas, mojadas y oscuras contra el agua, que se deshilachan hacia el pasto.
+function bankMaterial() {
+  const mat = new THREE.MeshLambertMaterial({ transparent: true, depthWrite: false });
+  Object.assign(mat.userData, { snowCover: 1, snowGround: true }); // en Navidad, la misma nieve que el suelo
+  mat.onBeforeCompile = (sh) => {
+    Object.assign(sh.uniforms, { uTime, uFrost }, DAY_U);
+    sh.vertexShader = `attribute vec3 aBank; varying float vBank; varying vec3 vBankW;\n${sh.vertexShader}`.replace('#include <begin_vertex>', '#include <begin_vertex>\nvBank = aBank.r; vBankW = (modelMatrix * vec4(position, 1.0)).xyz;');
+    sh.fragmentShader = `uniform float uTime; uniform float uFrost; varying float vBank; varying vec3 vBankW;\n${DAY_GLSL}\n${WATER_GLSL}\n${sh.fragmentShader}`
+      .replace('#include <map_fragment>', `{
+        float k = vBank; // (antes del color: en Navidad la nieve se apoya encima)
+        float ragged = k + (wtN(vBankW.xz * 1.3) - 0.5) * 0.55 + (wtN(vBankW.xz * 4.7) - 0.5) * 0.3;
+        diffuseColor.a = mix(smoothstep(0.12, 0.42, ragged), smoothstep(0.02, 0.3, k), uFrost);
+        float wet = smoothstep(0.72, 0.98, k + (wtN(vBankW.xz * 2.1) - 0.5) * 0.16);
+        diffuseColor.rgb = wtBed(vBankW.xz, 1.0) * mix(1.15, 0.42, wet);
+      }`);
+  };
+  mat.customProgramCacheKey = () => 'orilla-1';
+  return mat;
+}
 
 export function buildRiver({ ground, animated, colliders, r, density = 1, kit = null, ultra = false }) {
   // ---------- el cauce ----------
@@ -63,10 +84,8 @@ export function buildRiver({ ground, animated, colliders, r, density = 1, kit = 
 
   // Orillas: pasto -> tierra húmeda -> barro oscuro, del lado de afuera y del de adentro.
   {
-    const grass = new THREE.Color('#2c3d24');
-    const soil = new THREE.Color('#4a3a2c');
-    const wet = new THREE.Color('#2a211b');
-    const cols = [grass, soil, wet, wet, soil, grass];
+    // El color dice cuánta orilla queda (rojo: 1 junto al agua, 0 donde ya es pasto); lo pinta el shader.
+    const cols = [0, 0.7, 1, 1, 0.7, 0].map((k) => new THREE.Color().setRGB(k, k, k, THREE.LinearSRGBColorSpace));
     const off = [-2.2, -1.05, -0.45, 0.45, 1.05, 2.2];
     const banks = new THREE.Mesh(
       ribbon((t, v) => {
@@ -74,8 +93,10 @@ export function buildRiver({ ground, animated, colliders, r, density = 1, kit = 
         const base = widthAt(t);
         return Math.sign(off[k]) * (base + Math.abs(off[k]) - 0.45 + (k === 0 || k === 5 ? Math.sin(t * 90) * 0.3 : 0));
       }, 0.018, cols),
-      new THREE.MeshLambertMaterial({ vertexColors: true }),
+      bankMaterial(),
     );
+    banks.geometry.setAttribute('aBank', banks.geometry.attributes.color);
+    banks.geometry.deleteAttribute('color');
     banks.renderOrder = 0;
     ground.add(banks);
   }
@@ -114,6 +135,7 @@ export function buildRiver({ ground, animated, colliders, r, density = 1, kit = 
         float fbm(vec2 p){ float v = 0.0, a = 0.5; for (int i = 0; i < 4; i++) { v += a * n2(p); p = p * 2.07 + 3.1; a *= 0.5; } return v; }
         // El cielo que se refleja: violeta oscuro arriba, rosado y naranja contra el horizonte.
         ${DAY_GLSL}
+        ${WATER_GLSL}
         vec3 skyAt(vec3 d){
           float y = clamp(d.y, 0.0, 1.0);
           vec3 c = mix(vec3(0.22, 0.06, 0.16), vec3(0.06, 0.025, 0.11), smoothstep(0.0, 0.2, y));
@@ -129,12 +151,12 @@ export function buildRiver({ ground, animated, colliders, r, density = 1, kit = 
           float depth = smoothstep(0.0, 0.8, mid);
           // La corriente: más rápida en el medio que contra las orillas.
           float speed = 0.2 + depth * 0.38;
-          vec2 q = vec2(vUv.x * 1.5 - uTime * speed, across * 6.5);
+          vec2 q = vec2(vUv.x * 1.15 - uTime * speed, across * 5.0 + sin(vUv.x * 0.6 + uTime * 0.2) * 0.4);
           float e = 0.06;
           float f0 = fbm(q), fx = fbm(q + vec2(e, 0.0)), fy = fbm(q + vec2(0.0, e));
           vec2 q2 = vec2(vUv.x * 5.0 - uTime * speed * 1.7, across * 18.0 + sin(vUv.x * 2.0 + uTime) * 0.4);
           float g0 = n2(q2), gx = n2(q2 + vec2(e, 0.0)), gy = n2(q2 + vec2(0.0, e));
-          vec2 grad = vec2(fx - f0, fy - f0) / e * 0.09 + vec2(gx - g0, gy - g0) / e * 0.035;
+          vec2 grad = vec2(fx - f0, fy - f0) / e * 0.085 + vec2(gx - g0, gy - g0) / e * 0.022;
           #ifdef ULTRA
           // Ultra: una tercera capa de arruguitas finas que el viento empuja contra la corriente, y la corriente
           // que se abre alrededor de las piedras de las orillas.
@@ -183,34 +205,27 @@ export function buildRiver({ ground, animated, colliders, r, density = 1, kit = 
               refl += bc * eb * fb * 0.35;
             }
           }
-          // Lo que se ve a través del agua: barro cerca de la orilla, azul muy oscuro en el medio.
-          vec3 body = mix(vec3(0.035, 0.032, 0.022), vec3(0.01, 0.03, 0.035), smoothstep(0.0, 0.3, mid));
-          body = mix(body, vec3(0.003, 0.012, 0.028), depth);
-          body *= 0.75 + f0 * 0.5;
-          // De día se ve el agua: verdosa en la orilla, azul en el medio.
-          body = mix(body, mix(vec3(0.16, 0.22, 0.17), vec3(0.045, 0.17, 0.24), smoothstep(0.0, 0.55, mid)) * (0.7 + f0 * 0.6), uDay);
-          fres = min(1.0, fres + 0.12 * uDay);
-          #ifdef ULTRA
-          // Reflejos de luz que bailan en el fondo (cáusticas), más visibles donde el agua es poco profunda.
-          {
-            vec2 cq = vW.xz * 1.7;
-            float c1 = n2(cq + vec2(uTime * 0.35, -uTime * 0.2));
-            float c2 = n2(cq * 1.3 - vec2(uTime * 0.28, uTime * 0.31) + 7.0);
-            float cau = pow(1.0 - abs(c1 - c2), 9.0);
-            body += vec3(0.07, 0.22, 0.26) * cau * (1.0 - smoothstep(0.1, 0.75, mid)) * 0.9;
-          }
-          #endif
+          // Metros hasta la orilla (nunca pareja) y cuánta agua hay ahí: se ve el fondo cerca y se pierde en el medio.
+          float eM = min(across, 1.0 - across) * ${(CREEK_HALF * 2).toFixed(2)};
+          float shore = eM - 0.16 - (wtN(vW.xz * 0.9) - 0.5) * 0.36 - (wtN(vW.xz * 2.9) - 0.5) * 0.14;
+          if (shore < -0.03) discard;
+          float dep = 1.55 * (1.0 - exp(-max(shore, 0.0) * 0.95));
+          float fine = 1.0 - smoothstep(16.0, 60.0, length(cameraPosition - vW));
+          vec3 body = wtThrough(vW.xz, dep, V, grad, fine);
+          fres = min(1.0, fres + 0.05 * uDay);
           vec3 c = mix(body, refl, clamp(fres, 0.0, 1.0));
           // Destellos sueltos que viajan con el agua: plancton que titila azul.
           vec2 g = vec2(vUv.x * 1.4 - uTime * 0.45, across * 9.0);
           float sp = h(floor(g));
           float tw = smoothstep(0.9, 1.0, sp) * (0.5 + 0.5 * sin(uTime * 3.0 + sp * 40.0));
           c += mix(vec3(0.9, 0.85, 0.75), vec3(0.35, 1.5, 2.2), uBio) * tw * (1.0 - smoothstep(0.0, 0.2, length(fract(g) - 0.5))) * mix(depth, 1.0, uBio * 0.6);
-          // Espumita contra las orillas, cortada por la corriente.
-          float band = (1.0 - smoothstep(0.0, 0.06, across)) + smoothstep(0.94, 1.0, across);
+          // Espumita que besa la orilla.
           float churn = fbm(vec2(vUv.x * 3.0 - uTime * 0.5, across * 10.0));
-          float foam = band * smoothstep(0.5, 0.75, churn);
-          c = mix(c, vec3(0.14, 0.15, 0.18), foam * 0.55 * (1.0 - uBio * 0.7));
+          float foam = wtFoam(vec2(vUv.x * 1.03 - uTime * 0.35, across * 5.6), shore, 0.55);
+          c = mix(c, wtFoamCol(), foam * 0.75);
+          // Destellos del sol en las olitas.
+          vec2 sg = vW.xz * 5.0 + grad * 14.0;
+          c += vec3(1.5, 1.35, 1.0) * step(0.94, wtH(floor(sg))) * (1.0 - smoothstep(0.05, 0.3, length(fract(sg) - 0.5))) * pow(0.5 + 0.5 * sin(uTime * 2.6 + wtH(floor(sg) + 3.0) * 60.0), 6.0) * uDay * fine * smoothstep(0.02, 0.09, length(grad));
           // Bioluminiscencia: el agua brilla azul eléctrico donde se agita (contra la orilla, en las
           // crestas de las olitas) y alrededor de lo que se mueve, con anillos que se abren.
           float edge = (1.0 - smoothstep(0.0, 0.12, across)) + smoothstep(0.88, 1.0, across);
@@ -238,8 +253,10 @@ export function buildRiver({ ground, animated, colliders, r, density = 1, kit = 
             float rim = smoothstep(iw - 0.05, iw, bank) * ice;
             c = mix(c, ic + vec3(0.14, 0.17, 0.2) * rim, ice * 0.96);
           }
-          gl_FragColor = vec4(c, mix(0.8, 0.97, smoothstep(0.0, 0.12, mid)));
+          gl_FragColor = vec4(c, mix(mix(0.35, 0.98, smoothstep(0.0, 0.3, shore)), 0.98, uFrost));
           #include <fog_fragment>
+          #include <tonemapping_fragment>
+          #include <colorspace_fragment>
         }`,
     }),
   );
@@ -303,7 +320,7 @@ export function buildRiver({ ground, animated, colliders, r, density = 1, kit = 
         blades.push(tip.toNonIndexed());
       }
     }
-    const reeds = new THREE.Mesh(mergeGeometries(blades), new THREE.MeshLambertMaterial({ color: uFrost.value ? '#a08a62' : '#6b8a4e', emissive: uFrost.value ? '#2a2418' : '#1a2812' }));
+    const reeds = new THREE.Mesh(mergeGeometries(blades), new THREE.MeshLambertMaterial({ color: uFrost.value ? '#a08a62' : '#6b8a4e', emissive: uFrost.value ? '#54442c' : '#2a3d1c' }));
     reeds.material.onBeforeCompile = (sh) => {
       sh.uniforms.uTime = uTime;
       sh.vertexShader = `uniform float uTime;\n${sh.vertexShader}`.replace('#include <begin_vertex>', `#include <begin_vertex>

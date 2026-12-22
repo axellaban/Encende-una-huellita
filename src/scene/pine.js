@@ -8,7 +8,7 @@ import { uTime, rand } from './world.js';
 
 
 let tex = null;
-function sprigTexture() {
+export function sprigTexture() {
   if (tex) return tex;
   const c = document.createElement('canvas');
   c.width = 256;
