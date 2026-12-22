@@ -1,4 +1,4 @@
-// Las agujas del árbol de Navidad: ramitos de pino sembrados sobre las ramas horneadas (public/navidad/navidad.bin),
+// Las agujas del árbol de Navidad: ramitos de pino sembrados sobre las ramas horneadas (src/modelos/navidad.bin),
 // que por sí solas se ven facetadas de cerca. Cada ramito es una tarjeta con recorte que cae siguiendo la rama, toma el
 // color (con su sombra y su nieve) del punto donde nace y se mece apenas en la punta. Un solo dibujo por árbol.
 import * as THREE from 'three';

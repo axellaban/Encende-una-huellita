@@ -185,6 +185,9 @@ try {
   // Revisar cada shader pide al navegador 4 respuestas que lo frenan hasta que termina de compilarlo
   // (~90 shaders al entrar). En desarrollo sí, para ver los errores; publicado, no.
   renderer.debug.checkShaderErrors = !!import.meta.env.DEV;
+  // Three pregunta esto al subir la primera textura y lo recuerda. Preguntarlo ahora sale gratis; más tarde la
+  // respuesta hace cola atrás de todos los shaders que se están compilando (medio segundo con la página frenada).
+  renderer.capabilities.getMaxAnisotropy();
 } catch {
   renderer = null;
 }
@@ -540,11 +543,9 @@ function precompilePasses() {
 // navegador para que la pantalla de inicio siga viva y lleguen las respuestas de la red y las tipografías.
 let bootFailed = false;
 const breathe = async () => {
-  await (globalThis.scheduler?.yield?.() ?? new Promise((r) => {
-    const ch = new MessageChannel();
-    ch.port1.onmessage = () => r();
-    ch.port2.postMessage(0);
-  }));
+  // Con setTimeout y no con scheduler.yield(): ése vuelve antes que las respuestas de la red, y la lista de huellitas
+  // (que ya había llegado) esperaba a que terminara todo el armado.
+  await new Promise((r) => { setTimeout(r); });
   if (bootFailed) throw new Error('arranque cancelado');
 };
 
@@ -5278,6 +5279,18 @@ addEventListener('huellita:storage-full', () => toast('Este navegador ya no tien
 addEventListener('hashchange', openFromHash);
 addEventListener('keydown', (e) => { if (e.key === 'Escape' && !sheetEl.hidden && !$$('dialog[open]').length) closeSheet(); });
 
+// Guarda el jardín en el dispositivo para la próxima visita (src/sw.js), sin apuro: cuando ya se puede entrar.
+function keepOffline() {
+  if (!import.meta.env.PROD || !navigator.serviceWorker) return;
+  setTimeout(async () => {
+    try {
+      await navigator.serviceWorker.register('/sw.js');
+      const sw = (await navigator.serviceWorker.ready).active;
+      sw?.postMessage({ keep: performance.getEntriesByType('resource').map((r) => r.name).filter((u) => /\/(assets|ultra)\//.test(u)) });
+    } catch { /* sin guardado: anda como siempre */ }
+  }, 6000);
+}
+
 (async () => {
   const label = $('#enter-label');
   const loading = $('#garden-loading');
@@ -5363,6 +5376,7 @@ addEventListener('keydown', (e) => { if (e.key === 'Escape' && !sheetEl.hidden &
     if (a.dw) bits.push(`${a.dw} ${a.dw === 1 ? 'palabra amable' : 'palabras amables'}`);
     awayMsg = `🤍 Mientras no estabas, ${a.m.name} recibió ${bits.join(', ').replace(/, ([^,]*)$/, ' y $1')}.`;
   }
+  keepOffline();
   try { cozy?.setJarCount((await api.jar()).count); } catch { /* nada */ }
   setInterval(checkCandleHour, 60_000);
 })();

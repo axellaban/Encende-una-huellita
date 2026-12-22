@@ -3,19 +3,22 @@
 import { FEATURED } from '../server/seed.js';
 import { cleanLook } from '../server/looks.js';
 import { GLOW } from '../server/glow.js';
+import { early } from './early.js';
 import { recoverDemo, MIGRATION_KEY, SHARED_KEY } from './migrate.js';
 
 const LS_KEY = 'huellita.local.v2';
 const TOKENS_KEY = 'huellita.tokens';
 
-async function req(path, opts = {}) {
+// `key`: si boot.js ya lo pidió al abrir la página, se usa esa respuesta (una sola vez).
+async function req(path, opts = {}, key = null) {
   let r;
+  const ask = () => fetch(path, {
+    ...opts,
+    headers: { 'Content-Type': 'application/json', ...(opts.headers || {}) },
+    body: opts.body ? JSON.stringify(opts.body) : undefined,
+  });
   try {
-    r = await fetch(path, {
-      ...opts,
-      headers: { 'Content-Type': 'application/json', ...(opts.headers || {}) },
-      body: opts.body ? JSON.stringify(opts.body) : undefined,
-    });
+    r = await (key ? early(key, ask) : ask());
   } catch {
     throw new Error('Sin conexión. Revisá tu internet y probá de nuevo.');
   }
@@ -36,7 +39,7 @@ function setToken(id, token) {
 
 const remote = {
   mode: 'server',
-  list: () => req('/api/memorials'),
+  list: () => req('/api/memorials', {}, 'list'),
   get: (id) => req(`/api/memorials/${encodeURIComponent(id)}`),
   async create(data) {
     const r = await req('/api/memorials', { method: 'POST', body: data });
@@ -54,7 +57,7 @@ const remote = {
   hug: (id, who) => req(`/api/memorials/${encodeURIComponent(id)}/hug`, { method: 'POST', body: who }),
   sign: (id, entry) => req(`/api/memorials/${encodeURIComponent(id)}/guestbook`, { method: 'POST', body: entry }),
   heartbeat: (info) => req('/api/now', { method: 'POST', body: info }),
-  night: () => req('/api/night'),
+  night: () => req('/api/night', {}, 'night'),
   jar: () => req('/api/jar'),
   jarAdd: (text, visitor) => req('/api/jar', { method: 'POST', body: { text, visitor } }),
   comfort: () => req('/api/comfort'),
@@ -342,7 +345,10 @@ export async function connect({ onProgress } = {}) {
   try {
     const ctrl = new AbortController();
     timer = setTimeout(() => ctrl.abort(), 10000);
-    const r = await fetch('/api/health', { cache: 'no-store', signal: ctrl.signal });
+    const r = await Promise.race([
+      early('health', () => fetch('/api/health', { cache: 'no-store', signal: ctrl.signal })),
+      new Promise((_, no) => { ctrl.signal.addEventListener('abort', () => no(new Error('tardó demasiado'))); }),
+    ]);
     connected = r.ok && (await r.json()).ok;
   } catch { /* decide abajo si puede ofrecer demo */ }
   finally { clearTimeout(timer); }

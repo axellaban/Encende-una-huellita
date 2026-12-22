@@ -4,11 +4,20 @@ Lista para quien siga el proyecto (persona o IA). Leé primero [`AGENTS.md`](AGE
 Prioridad: **P0** = verificar/arreglar antes de mostrarlo a más gente, **P1** = lo que más suma,
 **P2** = completa el relevamiento del sitio de referencia, **P3** = deuda técnica y mejoras.
 
+## ⚡ 22/12/2026: que cargue más rápido
+
+- [x] Pedidos desde el primer instante, paquete de Navidad 2,5 veces más liviano, armado sin esperas y programa guardado en el
+      dispositivo (AGENTS → Carga, segunda tanda).
+- [ ] Medirlo en un iPhone y un Android reales (los números son de un emulador con la red y el procesador frenados).
+- [ ] Menos programas gráficos: al entrar en Navidad se compilan ~150. Muchos son variantes casi iguales del mismo material.
+- [ ] Partir `main.js` (lo que no hace falta para entrar: guía, libro, tarjetas) y achicar `public/ultra/models.bin` igual que el
+      de Navidad (sólo escritorio).
+
 ## 🆕 20/12/2026: modo Navidad (nieve, árbol gigante, renos), horneado con Blender
 
 Pedido del dueño: "transformemos todo en Navidad… árbol gigante hermosísimo, copos de nieve, muy cozy, renos".
 Del 1/12 al 6/1, en todos los niveles (celular incluido), se apaga en Opciones. Ver AGENTS → Modo Navidad.
-- [x] Paquete horneado (`blender/bake_navidad.py` → `public/navidad/navidad.bin`, ~1 MB): árbol, guirnalda, estrella,
+- [x] Paquete horneado (`blender/bake_navidad.py` → `src/modelos/navidad.bin`, ~0,5 MB): árbol, guirnalda, estrella,
       renos (parado, echado, cabeza que mira), trineo, muñeco de nieve, coronas, bastones y regalos.
 - [x] Nieve que cae, nieve acumulada en todo lo que mira para arriba (salvo bajo techo), cielo de invierno con
       aurora, luces que titilan, papel picado de posada, gorros de Papá Noel, farolitos navideños, cascabeles.

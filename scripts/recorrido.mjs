@@ -14,7 +14,7 @@ const require = createRequire(import.meta.url);
 const { chromium, devices } = require('playwright');
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const URL0 = process.argv[2] || 'http://localhost:8787';
-const ONLY = (process.argv[3] || 'celular,se,acostado,compu,demo,sinwebgl').split(',');
+const ONLY = (process.argv[3] || 'celular,se,acostado,compu,demo,guardado,sinwebgl').split(',');
 const GL = ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'];
 const CHROME = process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : {};
 const PHOTO = path.join(ROOT, 'public/huellitas/luca-2.jpg');
@@ -590,6 +590,33 @@ async function noGL() {
   await b.close();
 }
 
+// La segunda visita sale del dispositivo (src/sw.js), y sin internet la página abre igual y ofrece reintentar.
+async function guardado(b) {
+  const tag = 'guardado';
+  const { ctx, p } = await context(b, 'iPhone 13', {});
+  await p.goto(URL0, { waitUntil: 'commit' });
+  const ready = () => p.waitForSelector('#enter:not([disabled])', { timeout: 60000 });
+  await ready();
+  await p.waitForFunction(() => navigator.serviceWorker?.controller, null, { timeout: 60000 }).catch(() => {});
+  await wait(p, 3000);
+  const kept = await p.evaluate(async () => {
+    const all = [];
+    for (const k of await caches.keys()) for (const r of await (await caches.open(k)).keys()) all.push(new URL(r.url).pathname);
+    return all;
+  });
+  check(tag, 'el programa queda en el dispositivo', kept.includes('/') && kept.some((f) => /\/index-.*\.js$/.test(f)), String(kept.length));
+  check(tag, 'las huellitas no se guardan ahí', !kept.some((f) => f.startsWith('/api/')));
+  await p.goto(URL0, { waitUntil: 'commit' });
+  await ready();
+  const again = await p.evaluate(() => performance.getEntriesByType('resource').filter((r) => /\/assets\//.test(r.name)).reduce((a, r) => a + r.transferSize, 0));
+  check(tag, 'la segunda visita no baja el programa', again < 20000, `${again} bytes`);
+  await ctx.setOffline(true);
+  await p.goto(URL0, { waitUntil: 'commit' }).catch(() => {});
+  await p.waitForSelector('#connection-error:not([hidden])', { timeout: 60000 }).catch(() => {});
+  check(tag, 'sin internet abre y ofrece reintentar', await visible(p, '#connection-error').catch(() => false));
+  await ctx.close();
+}
+
 const b = await chromium.launch({ ...CHROME, args: GL });
 if (ONLY.includes('celular')) await full(b, 'celular', 'iPhone 13');
 if (ONLY.includes('se')) await full(b, 'iPhone SE', 'iPhone SE');
@@ -597,6 +624,7 @@ if (ONLY.includes('acostado')) await full(b, 'acostado', 'iPhone 13 landscape');
 if (ONLY.includes('compu')) await full(b, 'compu', 'compu');
 if (ONLY.includes('ultra')) await full(b, 'ultra', 'ultra'); // no va en la lista de siempre: es lento, se pide a mano
 if (ONLY.includes('demo')) await demo(b);
+if (ONLY.includes('guardado')) await guardado(b);
 await b.close();
 if (ONLY.includes('sinwebgl')) await noGL();
 console.log(`\n${total - fails}/${total} bien${fails ? ` · ${fails} con problemas` : ''}`);

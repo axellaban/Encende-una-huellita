@@ -310,6 +310,7 @@ export function createSpirits(scene, { blocked, tier }) {
   const ball = createBall(scene);
   ball.pos.set(MEADOW.x + 1.5, ball.r, MEADOW.z - 1);
   const pack = [];
+  let arriving = []; // los que faltan crear (setPack)
   let companion = null;
   const remotes = new Map();
   const pickables = [ball.hit];
@@ -1360,20 +1361,28 @@ export function createSpirits(scene, { blocked, tier }) {
     const key = `${floor}|` + chosen.map((m, i) => `${m.id}:${zoneForIndex(i)}:${m.look ? JSON.stringify(m.look) : ''}`).join('|');
     if (key === packKey) return;
     packKey = key;
+    // Armar cada espíritu cuesta unos milisegundos y son hasta 16: los primeros aparecen ya y el resto, uno por cuadro.
     const keep = new Map(pack.map((a) => [a.d.key, a]));
     const next = [];
+    let made = 0;
+    arriving = [];
     chosen.forEach((m, i) => {
       const zone = zoneForIndex(i);
       const k = `${floor}:${m.id}:${zone}:${m.look ? JSON.stringify(m.look) : ''}`;
       let a = keep.get(k);
       if (a) keep.delete(k);
       else {
-        a = spawnAgent(lookFor(m), { name: m.name, memorialId: m.featured || m.candles !== undefined ? m.id : null, zone }, 'pack');
-        a.d.key = k;
-        if (zone === 'field') a.d.home = fieldHomes[i % fieldHomes.length];
-        a.pos.copy(zonePoint(a));
-        a.pos.y = groundY(a.pos.x, a.pos.z, up);
-        go(a, 'idle');
+        const make = () => {
+          const b = spawnAgent(lookFor(m), { name: m.name, memorialId: m.featured || m.candles !== undefined ? m.id : null, zone }, 'pack');
+          b.d.key = k;
+          if (zone === 'field') b.d.home = fieldHomes[i % fieldHomes.length];
+          b.pos.copy(zonePoint(b));
+          b.pos.y = groundY(b.pos.x, b.pos.z, up);
+          go(b, 'idle');
+          return b;
+        };
+        if (made++ >= 3) { arriving.push(make); return; }
+        a = make();
       }
       next.push(a);
     });
@@ -1599,6 +1608,7 @@ export function createSpirits(scene, { blocked, tier }) {
       player.still = moving ? 0 : player.still + dt;
     },
     update(dt, cam) {
+      if (arriving.length) pack.push(arriving.shift()());
       camPos = cam;
       // En el mundo abierto infinito, los espíritus de la zona 'lawn' van apareciendo en los claros por donde caminás.
       if (!up && Math.hypot(player.pos.x, player.pos.z) > GARDEN_RADIUS - 6) {

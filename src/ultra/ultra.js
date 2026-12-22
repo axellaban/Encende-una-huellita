@@ -13,7 +13,8 @@ import { HDRLoader } from 'three/examples/jsm/loaders/HDRLoader.js';
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { setSurfacePack } from '../scene/textures.js';
 
-const BASE = `${import.meta.env.BASE_URL}ultra/`;
+// Con ?v= (la huella de los archivos, vite.config.js) se guardan un año en el navegador.
+const at = (file) => `${import.meta.env.BASE_URL}ultra/${file}?v=${__ULTRA_V__}`;
 
 function loadImage(url) {
   return new Promise((resolve) => {
@@ -69,7 +70,7 @@ function boxUV(g, k, grain) {
 
 async function loadKit() {
   try {
-    const buf = await (await fetch(`${BASE}models.bin`)).arrayBuffer();
+    const buf = await (await fetch(at('models.bin'))).arrayBuffer();
     const headLen = new DataView(buf).getUint32(0, true);
     const head = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 4, headLen)));
     const base = 4 + headLen;
@@ -105,19 +106,16 @@ async function loadKit() {
 // con el detalle encima.
 export async function loadPack() {
   try {
-    const manifest = await (await fetch(`${BASE}manifest.json`)).json();
-    const keys = Object.keys(manifest);
+    // Todo a la vez (antes eran cuatro tandas, una atrás de la otra).
+    const rest = Promise.all([new HDRLoader().loadAsync(at('env.hdr')).catch(() => null), loadKit(), loadHallLight()]);
+    const manifest = await (await fetch(at('manifest.json'))).json();
     const pack = {};
-    await Promise.all(keys.map(async (key) => {
-      const [d, n, orm] = await Promise.all(['d', 'n', 'orm'].map((s) => loadImage(`${BASE}${key}.${s}.webp`)));
+    await Promise.all(Object.keys(manifest).map(async (key) => {
+      const [d, n, orm] = await Promise.all(['d', 'n', 'orm'].map((s) => loadImage(at(`${key}.${s}.webp`))));
       pack[key] = { d, n, orm, gain: manifest[key].gain || 1 };
     }));
-    const [env, kit] = await Promise.all([
-      new HDRLoader().loadAsync(`${BASE}env.hdr`).catch(() => null),
-      loadKit(),
-    ]);
+    const [env, kit, hallLight] = await rest;
     setSurfacePack(pack);
-    const hallLight = await loadHallLight();
     return { pack, env, kit, hallLight };
   } catch {
     return null;
@@ -130,9 +128,9 @@ export async function loadPack() {
 async function loadHallLight() {
   try {
     const [meta, ao, gi] = await Promise.all([
-      fetch(`${BASE}hall_light.json`).then((r) => r.json()),
-      loadImage(`${BASE}hall_ao.webp`),
-      loadImage(`${BASE}hall_gi.webp`),
+      fetch(at('hall_light.json')).then((r) => r.json()),
+      loadImage(at('hall_ao.webp')),
+      loadImage(at('hall_gi.webp')),
     ]);
     if (!ao || !gi) return null;
     const tex = (img) => {

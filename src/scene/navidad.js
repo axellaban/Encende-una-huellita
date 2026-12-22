@@ -1,7 +1,7 @@
 // Navidad en el jardín (del 1 de diciembre al 6 de enero, en todos los niveles y también en el celular):
 // nieve que cae alrededor de la cámara, nieve acumulada sobre todo lo que mira hacia arriba (techos, copas,
 // bancos, faroles, el suelo), cielo de invierno, y las piezas horneadas en Blender (blender/bake_navidad.py →
-// public/navidad/navidad.bin): el árbol gigante de la plazoleta con adornos, luces que titilan, guirnalda y
+// src/modelos/navidad.bin): el árbol gigante de la plazoleta con adornos, luces que titilan, guirnalda y
 // estrella; renos que pastan y te miran cuando pasás; el trineo cargado de regalos; muñecos de nieve; coronas
 // en los faroles y en la entrada del salón; bastones de caramelo y guirnaldas de luces por el camino.
 //
@@ -9,7 +9,6 @@
 // Los colores de las piezas vienen pintados en los vértices (con la oclusión de Cycles ya multiplicada):
 // cada pieza es un solo material, sin texturas.
 import * as THREE from 'three';
-import { mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import {
   uTime, HALL_CENTER, HALL_RADIUS, ROOM_R, ROOM_WALL_H, ROOM_ARCS, CORRIDOR, corridorFrame, CORRIDOR_DEG, PLAZA, LAMP_SPOTS,
   PATH_HALF, PATH_START, BRIDGE, WIND_DIR, ELEVATOR_POSITIONS, LIFT_DEGS, LIFT_WIDTH, groundY, onPath, inFeature, inWater, insideHall, nearCreek, MEADOW, MEADOW_R, ICE_LAKE, setIceOver } from './world.js';
@@ -26,6 +25,9 @@ import { lakeNear } from './regions.js';
 import { valleyItemsNear, valleyClearance, valleyNearest } from './valley.js';
 import { createMountains, setTerrainOn, terrainHeight } from './mountains.js';
 import { createPenguins } from './penguins.js';
+import { readPack } from '../meshpack.js';
+import { early } from '../early.js';
+import KIT_URL from '../modelos/navidad.bin?url';
 
 const KEY = 'huellita.navidad';
 
@@ -49,39 +51,26 @@ export function setNavidadChoice(on) {
 }
 
 // ---------- el paquete horneado ----------
-// navidad.bin: 4 bytes con el largo de la cabecera JSON, la cabecera y por pieza: posiciones en 16 bits (dentro de
-// su caja lo..hi), normales en 8 bits con signo, color RGB en 8 bits e índices de 16 o 32 bits.
+// src/modelos/navidad.bin: lo hornea blender/bake_navidad.py y lo achica scripts/empaquetar-modelos.mjs (meshpack.js lo lee).
 const toLin = (c) => (c < 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
 const LIN = new Uint16Array(256).map((_, i) => Math.round(toLin(i / 255) * 65535));
 export async function loadNavidadKit() {
   try {
-    const res = await fetch(`${import.meta.env.BASE_URL}navidad/navidad.bin`);
+    const res = await early('kit', () => fetch(KIT_URL));
     if (!res.ok) return null;
-    const buf = await res.arrayBuffer();
-    const headLen = new DataView(buf).getUint32(0, true);
-    const head = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 4, headLen)));
-    const base = 4 + headLen;
     const kit = {};
-    for (const [name, e] of Object.entries(head)) {
-      const q = new Uint16Array(buf, base + e.pos, e.vertices * 3);
-      const pos = new Float32Array(e.vertices * 3);
-      for (let i = 0; i < pos.length; i++) {
-        const k = i % 3;
-        pos[i] = e.lo[k] + (q[i] / 65535) * (e.hi[k] - e.lo[k]);
-      }
+    for (const [name, e] of Object.entries(readPack(await res.arrayBuffer()))) {
       const g = new THREE.BufferGeometry();
-      g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-      g.setAttribute('normal', new THREE.BufferAttribute(new Int8Array(buf.slice(base + e.nor, base + e.nor + e.vertices * 3)), 3, true));
+      g.setAttribute('position', new THREE.BufferAttribute(e.position, 3));
+      g.setAttribute('normal', new THREE.BufferAttribute(e.normal, 3, true));
       // Los colores vienen en sRGB (como se pintaron); three espera los de vértice en lineal. Se pasan a 16 bits
       // para no perder los verdes oscuros del árbol.
-      const c8 = new Uint8Array(buf, base + e.col, e.vertices * 3);
-      const c16 = new Uint16Array(c8.length);
-      for (let i = 0; i < c8.length; i++) c16[i] = LIN[c8[i]];
+      const c16 = new Uint16Array(e.color.length);
+      for (let i = 0; i < c16.length; i++) c16[i] = LIN[e.color[i]];
       g.setAttribute('color', new THREE.BufferAttribute(c16, 3, true));
-      const I = e.i32 ? Uint32Array : Uint16Array;
-      g.setIndex(new THREE.BufferAttribute(new I(buf.slice(base + e.idx, base + e.idx + e.triangles * 3 * I.BYTES_PER_ELEMENT)), 1));
+      g.setIndex(new THREE.BufferAttribute(e.index, 1));
       g.computeBoundingSphere();
-      g.userData.extra = e.extra || {};
+      g.userData.extra = e.extra;
       kit[name] = g;
     }
     return kit;
@@ -1117,6 +1106,7 @@ function createFarRange(root, tier, fogColor) {
   const rnd = (() => { let q = 9871; return () => { q = (q * 16807) % 2147483647; return q / 2147483647; }; })();
   const pos = [];
   const aux = [];
+  const idx = [];
   const RS = low ? 18 : 28;
   const HS = low ? 7 : 10;
   for (let i = 0; i < N; i++) {
@@ -1138,17 +1128,24 @@ function createFarRange(root, tier, fogColor) {
       const rad = B * ((1 - t) ** 1.2 + 0.04 * Math.sin(t * 8 + seed + an) * t * (1 - t) * 4) * (0.78 + 0.36 * crest * crest + 0.07 * Math.sin(an * 7 + seed * 2 + t * 4));
       return [cx + Math.cos(an) * rad, -6 + t * (H + 6), cz + Math.sin(an) * rad];
     };
+    // Anillos de vértices compartidos (las laderas salen suaves y no como pirámides de papel) y la cumbre.
+    const o = pos.length / 3;
+    for (let jj = 0; jj < HS; jj++) for (let ii = 0; ii < RS; ii++) { pos.push(...at(ii, jj)); aux.push(H, seed); }
+    pos.push(...at(0, HS));
+    aux.push(H, seed);
+    const vert = (ii, jj) => (jj === HS ? o + HS * RS : o + jj * RS + (ii % RS));
     for (let jj = 0; jj < HS; jj++) {
       for (let ii = 0; ii < RS; ii++) {
-        const A = at(ii, jj); const Bq = at(ii + 1, jj); const C = at(ii + 1, jj + 1); const D = at(ii, jj + 1);
-        for (const v of [A, D, Bq, Bq, D, C]) { pos.push(...v); aux.push(H, seed); }
+        const A = vert(ii, jj); const Bq = vert(ii + 1, jj); const D = vert(ii, jj + 1);
+        idx.push(A, D, Bq);
+        if (jj < HS - 1) idx.push(Bq, D, vert(ii + 1, jj + 1));
       }
     }
   }
-  let geo = new THREE.BufferGeometry();
+  const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
   geo.setAttribute('aux', new THREE.Float32BufferAttribute(aux, 2));
-  geo = mergeVertices(geo, 0.05); // unidas, para que las laderas salgan suaves y no como pirámides de papel
+  geo.setIndex(idx);
   geo.computeVertexNormals();
   const mat = new THREE.ShaderMaterial({
     fog: false,

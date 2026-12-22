@@ -7,7 +7,7 @@ agujas con nieve arriba, pelaje del reno, rayas del bastón...) multiplicado por
 pieza entera se dibuja con un solo material y el archivo queda chico: posiciones en 16 bits, normales y colores en 8.
 Lo usan todos los niveles (también el celular), por eso las piezas tienen pocos triángulos.
 
-Salida: public/navidad/navidad.bin (4 bytes con el largo de la cabecera JSON, la cabecera y los datos).
+Salida: blender/salida/navidad.bin; después correr `node scripts/empaquetar-modelos.mjs`, que lo achica a src/modelos/navidad.bin (el que baja la app) (4 bytes con el largo de la cabecera JSON, la cabecera y los datos).
 
 Uso:  python blender/bake_navidad.py [pieza ...]     (sin nombres, todas)
       python blender/bake_navidad.py --preview       (además deja un PNG de cada pieza en $TMPDIR/huellita-blender-*/navidad)
@@ -24,7 +24,7 @@ import numpy as np
 sys.path.insert(0, os.path.dirname(__file__))
 import common as C  # noqa: E402
 
-OUT = os.path.join(os.path.dirname(__file__), '..', 'public', 'navidad', 'navidad.bin')
+OUT = os.path.join(os.path.dirname(__file__), 'salida', 'navidad.bin')
 RNG = np.random.default_rng(1225)
 
 

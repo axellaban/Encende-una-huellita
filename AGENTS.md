@@ -208,10 +208,10 @@ Node 22. Sin dependencias de servidor (sólo `three` y `vite`).
     marco `fBorder`), cambiá también `blender/bake_models.py` y volvé a hornear. Si el paquete no carga, queda
     como "Alta". Las superficies nuevas creadas **después** de armar el jardín (p. ej. al cambiar de piso) no se
     mejoran. Cómo regenerar el paquete: `blender/README.md`.
-  - **Modo Navidad** (`src/scene/navidad.js` + `blender/bake_navidad.py` → `public/navidad/navidad.bin`, **todos los niveles,
+  - **Modo Navidad** (`src/scene/navidad.js` + `blender/bake_navidad.py` → `blender/salida/navidad.bin` → `scripts/empaquetar-modelos.mjs` → `src/modelos/navidad.bin`, **todos los niveles,
     celular incluido**): temporada del 1/12 al 6/1 (`inSeason`); Opciones → "🎄 Navidad" lo apaga o prende fuera de temporada
     (`setNavidadChoice`, clave `huellita.navidad`, se borra si coincide con el calendario) y `?navidad=0/1` lo fuerza. Es una capa
-    encima del Día de Muertos (no lo reemplaza). Qué hace: (1) **paquete horneado** (~1 MB, formato propio parecido a `models.bin`:
+    encima del Día de Muertos (no lo reemplaza). Qué hace: (1) **paquete horneado** (baja en ~0,5 MB; lo lee `src/meshpack.js`, ver Carga. El original de Blender, parecido a `models.bin`:
     posiciones uint16 cuantizadas en la caja `lo`/`hi`, normales int8, color **sRGB** uint8 con la oclusión ya multiplicada, índices
     uint16/uint32 y `extra` por pieza): árbol gigante de 12 m con 19 pisos de ramas caídas y nieve en las puntas (`extra`: adornos,
     luces en espiral y la estrella), guirnalda de oropel, estrella, reno parado/echado + cabeza aparte (mira al personaje, pasta,
@@ -501,6 +501,25 @@ Node 22. Sin dependencias de servidor (sólo `three` y `vite`).
     formas. Marcas de tiempo `huellita:*` (`performance.getEntriesByType('mark')`, con cuántos programas y
     texturas había): mundo, tipografias, salon, conectado, armado, texturas, shaders, huellitas, entrar,
     primer-cuadro.
+  - **Carga, segunda tanda** (22/12/2026; Chromium tamaño iPhone, red de 6 Mbps y procesador frenado 4 veces: de
+    ~20,7 s a ~7,9 s hasta "Entrar" y de 2,2 a 1,5 MB; al volver, ~6,8 s y casi 0 bytes). No lo deshagas:
+    (1) **`src/boot.js`** (1 kB, aparte del programa, lo arma `vite.config.js`): pide la conexión, la lista, la noche y el
+    paquete de Navidad apenas abre la página; quien los usa los toma con `early(key, ask)` (`src/early.js`, una sola vez, y
+    si falló lo pide de nuevo). La cuenta de "es Navidad" está copiada de `navidadOn()`: si cambia una, cambiar la otra.
+    (2) **`breathe()` usa `setTimeout`**, no `scheduler.yield()`: ése vuelve antes que las respuestas de la red y la lista,
+    que ya había llegado, esperaba a que terminara todo el armado.
+    (3) **Paquete de Navidad 2,5 veces más liviano** (1.252 → 498 kB con Brotli): `scripts/empaquetar-modelos.mjs` cuenta cada
+    triángulo desde su vecino y cada vértice como diferencia con lo esperado; `src/meshpack.js` lo lee. El script compara con
+    el original y falla si algo se movió más de 1 mm. Después de hornear, correrlo siempre.
+    (4) **`renderer.capabilities.getMaxAnisotropy()` apenas se crea el renderer**: preguntado más tarde hace cola atrás de los
+    shaders (0,5 s con la página frenada).
+    (5) **Espíritus de a uno por cuadro** (`arriving` en `spirits.js`): los tres primeros ya, el resto mientras se ve la entrada.
+    (6) **Guardado en el dispositivo** (`src/sw.js`, service worker; se registra 6 s después de poder entrar): `/assets/` y
+    `/ultra/?v=` salen del dispositivo; **la página siempre de la red primero** (lo publicado se ve enseguida; la copia es sólo
+    para cuando no hay red o tarda más de 5 s); la API nunca se guarda. Cada publicación borra lo de la anterior. Para
+    apagarlo, publicar un `sw.js` que borre los caches y se desregistre (borrar el archivo no alcanza).
+    (7) `vercel.json`: `/ultra/` un año (la versión va en `?v=`, `__ULTRA_V__`, cambia sola); `/huellitas/` y los íconos, una
+    semana: **si cambiás una de esas imágenes, cambiale el nombre o el `?v=`**.
 - **Backend**: `server/core.js` (rutas, independiente del runtime) + `server/store.js` (lógica sobre
   comandos Redis) + `server/kv/` (cliente REST de Upstash y emulador de Redis en memoria/archivo).
   - Local: `server/index.js`. Vercel: `api/handler.js` (todas las `/api/*` llegan por el rewrite de `vercel.json`).
@@ -540,7 +559,7 @@ Node 22. Sin dependencias de servidor (sólo `three` y `vite`).
   y arcos van sobre un carrizo (un tubo) para que las flores no parezcan flotar.
 - Todo lo visible se genera en canvas/geometría: no hay modelos ni imágenes externas salvo las fotos
   de `public/huellitas/`, los íconos de `public/` y **el paquete del nivel Ultra** (`public/ultra/`, horneado
-  con Blender desde `blender/`; sólo escritorio, ver abajo) y **el paquete de Navidad** (`public/navidad/`, `blender/bake_navidad.py`, todos los niveles).
+  con Blender desde `blender/`; sólo escritorio, ver abajo) y **el paquete de Navidad** (`src/modelos/`, `blender/bake_navidad.py`, todos los niveles).
 - CSS: tema vino en paneles (`dialog.modal`, `.sheet`) vía variables; los "papeles" (notas, libro,
   diario, estampita) son claros con tinta oscura. `[hidden]` siempre gana (`display:none !important`).
 
@@ -555,7 +574,7 @@ entrar, bienvenida, visitar a Luca, vela (y que no sume dos veces), flor, abrazo
 compartir, sumar una mascota con foto y "cómo era", editar, diario, pasear, caminar, pelota, llamar,
 Hoy, lista con búsqueda, menú → Prado, gestos y frases, guía, frasco, farolillo, consuelo, "Así te
 ven los demás", pisos y quitar la huellita. En celular, compu, celular acostado, iPhone SE, modo demo
-(`/api/health` con `ok:false`) y sin WebGL (`--disable-webgl`: tiene que verse el aviso y poder abrir
+(`/api/health` con `ok:false`), el guardado en el dispositivo (`guardado`: segunda visita y sin internet) y sin WebGL (`--disable-webgl`: tiene que verse el aviso y poder abrir
 fichas por encima).
 
 ## Cómo verificar visualmente (sin GPU)
