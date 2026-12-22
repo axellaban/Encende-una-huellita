@@ -6,19 +6,22 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { HALL_CENTER, ROOM_R, ROOM_WALL_H, CORRIDOR, CORRIDOR_DEG, ROOM_ARCS, LIFT_ARCS, corridorFrame, rand, uTime } from './world.js';
+import { HALL_CENTER, ROOM_R, ROOM_WALL_H, CORRIDOR, CORRIDOR_DEG, ROOM_ARCS, LIFT_ARCS, LAMP_SPOTS, corridorFrame, rand, uTime } from './world.js';
 import { portraitTexture, photoTexture, vacantCellTexture, labelTexture, twoSided, flameTexture, flameTextureHD, glowTexture, woodTexture, lightConeTexture, emojiTexture, lanternTexture } from './textures.js';
 import { stageOf } from '../../server/glow.js';
 import { giftMesh, idleGift } from './gifts3d.js';
 import { CORRIDOR_NAMES } from '../floors.js';
 import { releaseAfterUpload } from './release.js';
+import { salon, salonLamp, salonPlan, updateSalonLight } from './salonlight.js';
+import { alcoveTexture, linenTexture, muralTexture } from './mural.js';
 import { paperLantern, flickerLantern } from './lanterns.js';
 import { PALETTE, paintedWallTexture, talaveraTexture, marigoldGeometry, marigoldMaterial, marigoldCluster, picadoBanner, sugarSkull, panDeMuerto, backgroundTexture } from './muertos.js';
 
 // Ramo del jarrito: [x, y, z, tamaño] de cada flor (se van sumando con las flores que le dejan).
 const BOUQUET = [[0, 0.135, 0, 1.15], [-0.032, 0.12, 0.018, 1], [0.03, 0.125, -0.012, 1], [0.006, 0.118, 0.034, 0.95], [-0.012, 0.15, -0.028, 0.9]];
 
-const WALL_COLORS = ['#178f8c', '#c2186b', '#d9901c', '#6a2aa6', '#239a62', '#d9661a', '#2f6fd6', '#b5307a'];
+// Colores de cal, tibios y un poco apagados: hacen de fondo a las fotos, no compiten.
+const WALL_COLORS = ['#2f7d78', '#a8434f', '#c98a34', '#6b4a86', '#3f7f58', '#b8613a', '#3f6a96', '#99476a'];
 
 // ---------- el plano de los nichos ----------
 export const CORRIDORS = CORRIDOR_DEG.length;
@@ -181,9 +184,9 @@ function doorTextures() {
   const plaque = (g) => rrect(g, W / 2 - 92, H / 2 - 30, 184, 60, 10);
   const map = canvasTex(W, H, (g) => {
     const bg = g.createLinearGradient(0, 0, W, H);
-    bg.addColorStop(0, '#462a1a');
-    bg.addColorStop(0.5, '#3b2315');
-    bg.addColorStop(1, '#311c10');
+    bg.addColorStop(0, '#8a5836');
+    bg.addColorStop(0.5, '#7a4b2d');
+    bg.addColorStop(1, '#6a3f25');
     g.fillStyle = bg;
     g.fillRect(0, 0, W, H);
     // Veta de la madera de nogal en alta definición.
@@ -215,6 +218,14 @@ function doorTextures() {
     g.lineWidth = 3.5;
     panel(g, 80);
     g.stroke();
+    // Florcitas pintadas en las cuatro esquinas del panel, con sus hojas (como los muebles de pueblo).
+    for (const [x, y, a] of [[112, 112, 0.78], [W - 112, 112, 2.36], [112, H - 112, -0.78], [W - 112, H - 112, -2.36]]) {
+      g.save(); g.translate(x, y); g.rotate(a);
+      g.fillStyle = 'rgba(110,150,92,0.85)';
+      for (const [lx, ly, lr] of [[30, 13, 0.35], [30, -13, -0.35], [52, 0, 0]]) { g.beginPath(); g.ellipse(lx, ly, 15, 5.5, lr, 0, Math.PI * 2); g.fill(); }
+      for (const [rr, m, f] of [[13, 10, '#c9621c'], [8, 8, '#efa038'], [0, 1, '#ffd98a']]) { g.fillStyle = f; for (let i = 0; i < m; i++) { const q = (i / m) * Math.PI * 2; g.beginPath(); g.arc(Math.cos(q) * rr, Math.sin(q) * rr, 6, 0, Math.PI * 2); g.fill(); } }
+      g.restore();
+    }
     // La plaquita de bronce bruñido con sus tornillitos y una florcita grabada.
     const gr = g.createLinearGradient(0, H / 2 - 30, 0, H / 2 + 30);
     gr.addColorStop(0, '#fae39c');
@@ -241,7 +252,7 @@ function doorTextures() {
     g.beginPath(); g.arc(W - 36, H / 2, 12, 0, Math.PI * 2); g.fill();
   });
   const glow = canvasTex(W, H, (g) => {
-    g.fillStyle = '#1c130d';
+    g.fillStyle = '#120b07';
     g.fillRect(0, 0, W, H);
     g.lineWidth = 8;
     g.strokeStyle = '#4a3420';
@@ -642,6 +653,41 @@ function folkPaintingTexture(kind = 0) {
   return t;
 }
 
+// Las lamparitas se achican hasta desaparecer cuando pasan pegadas a la cámara (si no, son un disco que tapa todo).
+function bulbMaterial() {
+  const m = new THREE.MeshBasicMaterial();
+  m.onBeforeCompile = (sh) => {
+    sh.vertexShader = sh.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
+      #ifdef USE_INSTANCING
+        transformed *= smoothstep(1.0, 4.0, -(modelViewMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0)).z);
+      #endif`);
+  };
+  m.customProgramCacheKey = () => 'lamparitas-1';
+  return m;
+}
+
+// Un pilar de la pérgola: torneado, con zócalo, anillos dorados y una franja pintada (color por vértice).
+let postGeo = null;
+function turnedPost() {
+  if (postGeo) return postGeo.clone();
+  const prof = [[0.23, 0], [0.23, 0.42], [0.19, 0.46], [0.2, 0.52], [0.16, 0.58], [0.135, 0.7], [0.15, 1.5], [0.145, 2.6], [0.175, 2.64], [0.175, 2.72], [0.14, 2.76], [0.145, 3.3], [0.175, 3.34], [0.175, 3.42], [0.135, 3.46], [0.12, 5.6], [0.11, 6.7], [0.16, 6.78], [0.14, 6.86], [0.2, 7.12], [0.21, POST_H]];
+  const g = new THREE.LatheGeometry(prof.map(([x, y]) => new THREE.Vector2(x, y)), 12);
+  const p = g.attributes.position;
+  const uv = g.attributes.uv;
+  const C = new Float32Array(p.count * 3);
+  const c = new THREE.Color();
+  for (let i = 0; i < p.count; i++) {
+    const y = p.getY(i);
+    const gold = (y > 2.6 && y < 2.74) || (y > 3.32 && y < 3.44) || (y > 0.45 && y < 0.54) || (y > 6.74 && y < 6.88);
+    c.set(gold ? '#ffe08a' : y > 2.74 && y < 3.32 ? '#ff8a90' : y < 0.45 ? '#f0cdb0' : '#ffd9b4');
+    c.toArray(C, i * 3);
+    uv.setXY(i, uv.getX(i) * 0.8, y / 2.4);
+  }
+  g.setAttribute('color', new THREE.BufferAttribute(C, 3));
+  postGeo = g;
+  return g.clone();
+}
+
 // Una caja con las UV escaladas a metros (para texturas que se repiten, como la madera o la talavera).
 function box(w, h, d, x, y, z, uvScale = 0) {
   const g = new THREE.BoxGeometry(w, h, d);
@@ -728,6 +774,11 @@ export function buildHall(scene, colliders, tier, kit = null) {
   // Las veladoras comparten piezas entre todas: se rearman si cambia el nivel (Ultra trae el vaso acanalado).
   if ((kit?.candle_glass ?? null) !== velaGlassHD) { velaGlassHD = kit?.candle_glass ?? null; velaKit = null; }
   const r = rand(11);
+  // La luz del salón (salonlight.js): dónde está cada cosa que alumbra.
+  salonPlan({ center: HALL_CENTER, radius: ROOM_R, wallH: ROOM_WALL_H, dirs: CORRIDOR_DEG.map((_, c) => corridorFrame(c).u) });
+  salonLamp(EASEL_POS.x, 2.6, EASEL_POS.z + 0.9, 2.6);
+  salonLamp(HALL_CENTER.x, 1.0, HALL_CENTER.z - 5.6, 1.5);
+  for (const [x, z] of LAMP_SPOTS) if (Math.hypot(x - HALL_CENTER.x, z - HALL_CENTER.z) < ROOM_R) salonLamp(x, 3.2, z, 1.25);
   // Copia de un material para usarlo con una pieza del kit (no se prende vertexColors en el compartido).
   const withAO = (m) => { const c = m.clone(); c.vertexColors = true; return c; };
   const frameMat = new THREE.MeshLambertMaterial({ color: '#efe2c8', emissive: '#3a2a1a', emissiveIntensity: 0.5 });
@@ -737,20 +788,21 @@ export function buildHall(scene, colliders, tier, kit = null) {
   const innerWarmMat = new THREE.SpriteMaterial({ map: glowTexture(), blending: THREE.AdditiveBlending, transparent: true, depthWrite: false, opacity: 0.24, color: new THREE.Color(1.4, 0.95, 0.48) });
   const matMat = new THREE.MeshLambertMaterial({ color: '#f1e6d4' });
   const waxMat = new THREE.MeshLambertMaterial({ color: '#fff3e0', emissive: '#7a5226', emissiveIntensity: 0.45 });
-  const postMat = new THREE.MeshLambertMaterial({ map: paintedWallTexture('#b5307a') });
+  const postMat = salon(new THREE.MeshLambertMaterial({ map: paintedWallTexture('#a4566a') }));
   const marigoldGeo = marigoldGeometry(0.04, '#ffffff', r);
   const flowerMats = [PALETTE.cempasuchil, PALETTE.naranja, PALETTE.amarillo, '#e04b8a'].map((c) => new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true, side: THREE.DoubleSide, color: c, emissive: c, emissiveIntensity: 0.25 }));
   const talavera = (() => { const t = talaveraTexture().clone(); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.needsUpdate = true; return t; })();
-  const tileMat = new THREE.MeshLambertMaterial({ map: talavera, emissive: '#ffffff', emissiveMap: talavera, emissiveIntensity: 0.12 });
+  const tileMat = salon(new THREE.MeshLambertMaterial({ map: talavera, emissive: '#ffffff', emissiveMap: talavera, emissiveIntensity: 0.08 }));
   // Madera de los muros: un poco de luz propia, para que de noche no queden negros.
-  const darkWood = woodTexture('#4a2c1c');
+  const darkWood = woodTexture('#6a4229');
   darkWood.wrapS = darkWood.wrapT = THREE.RepeatWrapping;
-  const nicheMat = new THREE.MeshLambertMaterial({ map: darkWood, emissive: '#ffffff', emissiveMap: darkWood, emissiveIntensity: 0.2 });
+  const nicheMat = salon(new THREE.MeshLambertMaterial({ map: darkWood, emissive: '#ffffff', emissiveMap: darkWood, emissiveIntensity: 0.13 }));
   const trimWood = woodTexture('#8a5a36');
   trimWood.wrapS = trimWood.wrapT = THREE.RepeatWrapping;
-  const trimMat = new THREE.MeshLambertMaterial({ map: trimWood, emissive: '#ffffff', emissiveMap: trimWood, emissiveIntensity: 0.22 });
-  const creamMat = new THREE.MeshLambertMaterial({ color: '#fbefd9', emissive: '#3a2a1a', emissiveIntensity: 0.6 });
-  const roofMat = new THREE.MeshLambertMaterial({ color: '#b5482a', emissive: '#2a0e06' });
+  const trimMat = salon(new THREE.MeshLambertMaterial({ map: trimWood, emissive: '#ffffff', emissiveMap: trimWood, emissiveIntensity: 0.15 }));
+  const backed = (m) => [m, m, m, m, m, trimMat]; // un cuadro visto de atrás: madera, no dorado
+  const creamMat = salon(new THREE.MeshLambertMaterial({ color: '#f3e2c4', emissive: '#3a2a1a', emissiveIntensity: 0.4 }));
+  const roofMat = salon(new THREE.MeshLambertMaterial({ map: trimWood, color: '#f0c0a0', emissive: '#180a05' }));
   const animators = [];
   // Lo que tapa los toques (muros): así no se abre un nicho que está del otro lado de una pared.
   const blockers = [];
@@ -800,12 +852,12 @@ export function buildHall(scene, colliders, tier, kit = null) {
     const trims = [];
     const cornices = [];
     const T = 0.4;
-    const outerMat = new THREE.MeshLambertMaterial({ map: paintedWallTexture('#c9663a'), emissive: '#2a0e06' });
-    const cabMat = new THREE.MeshLambertMaterial({ map: darkWood, color: '#331d10', emissive: '#170b05' });
+    const outerMat = salon(new THREE.MeshLambertMaterial({ map: kit?.batten ? paintedWallTexture('#c9663a') : muralTexture('#b9603c', 3), emissive: '#1c0a05' }));
+    const cabMat = salon(new THREE.MeshLambertMaterial({ map: darkWood, color: '#b98a68', emissive: '#170b05' }));
     // Interior crema cálido de cada nicho de la vitrina (debajo del umbral de bloom para que se vea nítido y luminoso).
-    const cabAlcoveMat = new THREE.MeshBasicMaterial({ color: '#ddd3c2' });
-    const cabShelfMat = new THREE.MeshLambertMaterial({ color: '#ebe1d0', emissive: '#594836', emissiveIntensity: 0.55 });
-    const darkFrameMat = new THREE.MeshLambertMaterial({ color: '#1b120c', emissive: '#0a0604' });
+    const cabAlcoveMat = new THREE.MeshBasicMaterial({ map: alcoveTexture(), color: '#e6d8c2' });
+    const cabShelfMat = salon(new THREE.MeshLambertMaterial({ color: '#dcc39c', emissive: '#594836', emissiveIntensity: 0.4 }));
+    const darkFrameMat = new THREE.MeshLambertMaterial({ color: '#4a2a18', emissive: '#1a0d06' });
     const cabMatHD = kit?.vitrine ? withAO(cabMat) : null;
     const darkFrameHD = kit ? withAO(darkFrameMat) : null;
     const goldFrameHD = kit ? withAO(goldMat) : null;
@@ -940,7 +992,12 @@ export function buildHall(scene, colliders, tier, kit = null) {
         const mid = onRing((ta + tb) / 2, ROOM_R * Math.cos(rad((tb - ta) / 2)));
         const ry = rad((ta + tb) / 2) + Math.PI; // la cara +z mira al centro
         const place = (g) => g.rotateY(ry).translate(mid.x, 0, mid.z);
-        outer.push(place(box(len, ROOM_WALL_H, T, 0, ROOM_WALL_H / 2, 0)));
+        const slab = box(len, ROOM_WALL_H, T, 0, ROOM_WALL_H / 2, 0);
+        { // el canto del muro usa sólo una tirita del dibujo (si no, sale aplastado)
+          const uv = slab.attributes.uv; const nr = slab.attributes.normal;
+          for (let i = 0; i < uv.count; i++) if (Math.abs(nr.getX(i)) > 0.5) uv.setX(i, uv.getX(i) * (T / len));
+        }
+        outer.push(place(slab));
         if (outerHD) {
           // Ultra: el muro por fuera lleva zócalo de piedra y listones verticales (la cara de afuera mira a -z local).
           const out = new THREE.Mesh(kit.plinth, outerHD.stone);
@@ -972,7 +1029,7 @@ export function buildHall(scene, colliders, tier, kit = null) {
         }
         colliders.segments.push([pa.x, pa.z, pb.x, pb.z]);
       }
-      const paint = new THREE.Mesh(mergeGeometries(inner), new THREE.MeshLambertMaterial({ map: paintedWallTexture(WALL_COLORS[ai % WALL_COLORS.length]), emissive: '#1a0c08' }));
+      const paint = new THREE.Mesh(mergeGeometries(inner), salon(new THREE.MeshLambertMaterial({ map: muralTexture(WALL_COLORS[ai % WALL_COLORS.length], ai + 1), emissive: '#140906' })));
       scene.add(paint);
       if (a1 - a0 > 30) {
         // Tramos largos de la entrada: dos vitrinas grandes de obituarios por pared, centradas a cada lado del pilar central del tramo.
@@ -1097,7 +1154,7 @@ export function buildHall(scene, colliders, tier, kit = null) {
     const leafParts = [];
     const flowerPts = [];
     const coneMat = new THREE.MeshBasicMaterial({ map: lightConeTexture(), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: tier.bloom ? 0.035 : 0.06 });
-    const runnerMat = new THREE.MeshLambertMaterial({ map: runnerTexture(), emissive: '#3a0a12', polygonOffset: true, polygonOffsetFactor: -2 });
+    const runnerMat = salon(new THREE.MeshLambertMaterial({ map: runnerTexture(), emissive: '#1c0508', polygonOffset: true, polygonOffsetFactor: -2 }));
     const vitralGlow = new THREE.SpriteMaterial({ map: glowTexture(), blending: THREE.AdditiveBlending, transparent: true, depthWrite: false, opacity: 0.1, color: new THREE.Color(1.0, 0.7, 0.45) });
     const leafMat2 = new THREE.MeshLambertMaterial({ color: '#3f7a35', emissive: '#0c1c08', side: THREE.DoubleSide });
     const slotRow = (rowIdx) => ROWS_Y[ROW_ORDER[rowIdx]];
@@ -1447,7 +1504,7 @@ export function buildHall(scene, colliders, tier, kit = null) {
   // ---------- puertitas de los nichos (todas en un solo dibujo) ----------
   const DT = doorTextures();
   const doorGeo = new THREE.BoxGeometry(OW - 0.02, OH - 0.02, 0.045).translate((OW - 0.02) / 2, 0, 0.0225);
-  const doorMat = new THREE.MeshLambertMaterial({ map: DT.map, emissive: '#ffcf8a', emissiveMap: DT.glow, emissiveIntensity: 0.75 });
+  const doorMat = salon(new THREE.MeshLambertMaterial({ map: DT.map, emissive: '#ffcf8a', emissiveMap: DT.glow, emissiveIntensity: 0.4 }));
   const doors = new THREE.InstancedMesh(doorGeo, doorMat, SLOTS_PER_FLOOR);
   doors.frustumCulled = false;
   const doorBase = slots.map((_, i) => new THREE.Color().setHSL(0.07 + ((i * 37) % 10) * 0.003, 0.25, 0.62 + ((i * 53) % 7) * 0.03));
@@ -1584,13 +1641,14 @@ export function buildHall(scene, colliders, tier, kit = null) {
       paint.needsUpdate = true;
       return [new THREE.MeshLambertMaterial({ map: paint, vertexColors: true }), new THREE.MeshLambertMaterial({ color: '#d9c7a3', emissive: '#2a2012', vertexColors: true })];
     })() : null;
+    const turnedPosts = [];
     for (const pt of posts) {
       if (postHD) {
         const hd = new THREE.Mesh(kit.hall_post, postHD);
         hd.position.set(pt.x, 0, pt.z);
         scene.add(hd);
       } else {
-        parts.push(new THREE.BoxGeometry(0.26, POST_H, 0.26).translate(pt.x, POST_H / 2, pt.z).toNonIndexed());
+        turnedPosts.push(turnedPost().translate(pt.x, 0, pt.z));
       }
       colliders.circles.push({ x: pt.x, z: pt.z, r: 0.2 });
     }
@@ -1626,6 +1684,7 @@ export function buildHall(scene, colliders, tier, kit = null) {
       parts.push(pole.toNonIndexed());
     }
     if (parts.length) scene.add(new THREE.Mesh(mergeGeometries(parts), postMat));
+    if (turnedPosts.length) scene.add(new THREE.Mesh(mergeGeometries(turnedPosts), salon(new THREE.MeshLambertMaterial({ vertexColors: true, map: trimWood, emissive: '#140806' }))));
 
     // Cartel de bienvenida colgado en la entrada.
     const a = onRing(-17, ROOM_R - 0.38);
@@ -1726,7 +1785,7 @@ export function buildHall(scene, colliders, tier, kit = null) {
     scene.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(gatePts), 90, 0.06, 6, false), new THREE.MeshLambertMaterial({ color: '#4a6a2e', emissive: '#14200a' })));
   }
   scene.add(new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(wire), new THREE.LineBasicMaterial({ color: '#1b1512', transparent: true, opacity: 0.7 })));
-  const bulbMesh = new THREE.InstancedMesh(new THREE.SphereGeometry(0.05, 8, 6), new THREE.MeshBasicMaterial(), bulbs.length);
+  const bulbMesh = new THREE.InstancedMesh(new THREE.SphereGeometry(0.05, 8, 6), bulbMaterial(), bulbs.length);
   const bulbPhase = bulbs.map(() => r() * 100);
   const bulbBase = bulbs.map((_, i) => new THREE.Color().setHSL(0.09 + (i % 5 === 0 ? 0.03 : 0), 0.9, 0.62));
   {
@@ -1750,7 +1809,7 @@ export function buildHall(scene, colliders, tier, kit = null) {
   let bedFlowersMesh = null;
   const bedBaseCols = [];
   {
-    const bed = new THREE.Mesh(new THREE.CylinderGeometry(BED_R, BED_R + 0.15, 0.45, 40), new THREE.MeshLambertMaterial({ color: '#8b7d72' }));
+    const bed = new THREE.Mesh(new THREE.CylinderGeometry(BED_R, BED_R + 0.15, 0.45, 40), salon(new THREE.MeshLambertMaterial({ color: '#a08a76' })));
     bed.position.copy(HALL_CENTER).setY(0.3);
     const soil = new THREE.Mesh(new THREE.CylinderGeometry(BED_R - 0.18, BED_R - 0.18, 0.05, 40), new THREE.MeshLambertMaterial({ color: '#3b2a20' }));
     soil.position.copy(HALL_CENTER).setY(0.53);
@@ -1778,10 +1837,10 @@ export function buildHall(scene, colliders, tier, kit = null) {
 
   // ---------- living central del salón: sillones cómodos, alfombra circular y atriles con cuadritos ----------
   {
-    const sofaFabric = woven(new THREE.MeshLambertMaterial({ color: '#d9c4a4', emissive: '#4d3520', emissiveIntensity: 0.3 }));
-    const cushionMat = woven(new THREE.MeshLambertMaterial({ color: '#efe2cb', emissive: '#594736', emissiveIntensity: 0.32 }));
-    const rugMat = new THREE.MeshLambertMaterial({ map: roundRugTexture(tier.bloom ? 1024 : 512), emissive: '#2a1a10', emissiveIntensity: 0.4 });
-    const easelWoodMat = new THREE.MeshLambertMaterial({ map: darkWood, color: '#3b2416', emissive: '#170c06' });
+    const sofaFabric = salon(woven(new THREE.MeshLambertMaterial({ color: '#cfae84', emissive: '#4d3520', emissiveIntensity: 0.2 })));
+    const cushionMat = salon(woven(new THREE.MeshLambertMaterial({ color: '#e6d0ab', emissive: '#594736', emissiveIntensity: 0.22 })));
+    const rugMat = salon(new THREE.MeshLambertMaterial({ map: roundRugTexture(tier.bloom ? 1024 : 512), emissive: '#2a1a10', emissiveIntensity: 0.25 }));
+    const easelWoodMat = salon(new THREE.MeshLambertMaterial({ map: darkWood, color: '#c49a78', emissive: '#170c06' }));
     const potWhiteMat = new THREE.MeshLambertMaterial({ color: '#f4eee4', emissive: '#3b3228', emissiveIntensity: 0.45 });
     const plantGreenMat = new THREE.MeshLambertMaterial({ color: '#589c48', emissive: '#183312', emissiveIntensity: 0.35 });
 
@@ -1929,7 +1988,7 @@ export function buildHall(scene, colliders, tier, kit = null) {
       // Marco dorado con arquito ornamental arriba.
       const fw = 1.08;
       const fh = 1.34;
-      const frame = new THREE.Mesh(new THREE.BoxGeometry(fw, fh, 0.055), goldMat);
+      const frame = new THREE.Mesh(new THREE.BoxGeometry(fw, fh, 0.055), backed(goldMat));
       frame.position.set(0, 1.42, 0.08);
       frame.rotation.x = -0.06;
       const topOrn = new THREE.Mesh(new THREE.TorusGeometry(0.14, 0.028, 8, 24, Math.PI), goldMat);
@@ -2053,13 +2112,13 @@ export function buildHall(scene, colliders, tier, kit = null) {
   const easelCol = { x: EASEL_POS.x, z: EASEL_POS.z - 0.2 * ALTAR_SCALE, r: 1.7 * ALTAR_SCALE };
   colliders.circles.push(easelCol);
   // Ofrenda de tres escalones con mantel, papel picado, flores, calaveritas y pan de muerto.
-  const cloth = new THREE.MeshLambertMaterial({ color: '#fbf3e6', emissive: '#2a1a14' });
+  const cloth = salon(new THREE.MeshLambertMaterial({ map: kit ? null : linenTexture(), color: kit ? '#fbf3e6' : '#ffffff', emissive: '#1c110c' }));
   const steps = [[3.0, 0.35, 1.7, -0.15], [2.4, 0.7, 1.15, -0.42], [1.8, 1.05, 0.6, -0.7]];
   // Con kit, los tres escalones son un solo mantel con pliegues y aristas redondeadas, más el cordón dorado.
   if (kit) easel.add(new THREE.Mesh(kit.altar_cloth, withAO(cloth)), new THREE.Mesh(kit.altar_trim, withAO(goldMat)));
   steps.forEach(([w, h, d, z], i) => {
     if (!kit) {
-      const bx = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), cloth);
+      const bx = new THREE.Mesh(box(w, h, d, 0, 0, 0, 1), cloth);
       bx.position.set(0, h / 2, z);
       easel.add(bx);
     }
@@ -2151,7 +2210,7 @@ export function buildHall(scene, colliders, tier, kit = null) {
     });
   }
 
-  const fBorder = kit ? new THREE.Mesh(kit.featured, withAO(goldMat)) : new THREE.Mesh(new THREE.BoxGeometry(1.36, 1.68, 0.08), goldMat);
+  const fBorder = kit ? new THREE.Mesh(kit.featured, withAO(goldMat)) : new THREE.Mesh(new THREE.BoxGeometry(1.36, 1.68, 0.08), backed(goldMat));
   fBorder.position.set(0, 1.9, -0.6);
   const fMat = new THREE.Mesh(new THREE.PlaneGeometry(1.24, 1.56), matMat.clone());
   fMat.position.set(0, 1.9, -0.555);
@@ -2746,6 +2805,7 @@ export function buildHall(scene, colliders, tier, kit = null) {
           });
         }
       }
+      updateSalonLight(t);
       animators.forEach((fn) => fn(t));
       if (fountain.visible) {
         for (const f of floaters) { const a = f.a + t * f.s; f.c.position.x = Math.cos(a) * f.d; f.c.position.z = Math.sin(a) * f.d; f.c.position.y = 0.35 + Math.sin(t * 1.3 + f.a) * 0.01; }

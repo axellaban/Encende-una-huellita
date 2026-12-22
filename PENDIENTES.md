@@ -16,8 +16,8 @@ Prioridad: **P0** = verificar/arreglar antes de mostrarlo a más gente, **P1** =
 - [x] Las cuatro ideas del dueño: tu mascota te trae cositas (14, en «Lo que me trajo»), bolas de nieve (botón ❄️ o tecla B), frío que
       escarcha la pantalla y se va con el fuego, el chocolate o tu mascota pegada, y día y noche según la hora real del dispositivo.
 - [ ] **Próxima tanda, pedida por el dueño: llevar la imagen a una estética esculpida y tibia** (referencia de nivel: juegos de aldea
-      hechos en Unreal; arte propio, sin copiar personajes ni diseños). En orden: ~~(1) pasto, agua y árboles~~ (hecho el 22/12: `AGENTS.md` → Naturaleza); (2) tu personaje y Luca;
-      (3) el salón; (4) luz horneada en todo el jardín; ~~(5) animaciones más ricas~~ (hecho el 22/12: personaje,
+      hechos en Unreal; arte propio, sin copiar personajes ni diseños). En orden: ~~(1) pasto, agua y árboles~~ (hecho el 22/12: `AGENTS.md` → Naturaleza); ~~(2) tu personaje y Luca;
+      (3) el salón~~ (hechos el 22/12: pelo por mechones, Luca según su foto, salón con luz propia, paredes pintadas y madera cálida); (4) luz horneada en todo el jardín; ~~(5) animaciones más ricas~~ (hecho el 22/12: personaje,
       mascotas y renos con peso e inercia, río con corriente y reflejo, viento rama por rama). En la compu hay margen; en el celular, hasta
       donde alcance la memoria del iPhone (medir con `?perf`).
 

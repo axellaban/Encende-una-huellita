@@ -11,6 +11,7 @@ import { FURS } from '../../server/looks.js';
 import { readPack } from '../meshpack.js';
 import { early } from '../early.js';
 import { FRAME, SHAPES, field, frontZ, influences, sculpt } from './petShape.js';
+import { createTufts, scatter, tuftDetail } from './petFur.js';
 import PETS_URL from '../modelos/mascotas.bin?url';
 
 export { FURS };
@@ -33,6 +34,8 @@ export function lookFor(m) {
   const l = m.look || {};
   const fur = FURS.find((f) => f.id === l.fur)?.hex || FURS[Math.floor(r() * FURS.length)].hex;
   const AUTO_PATTERNS = ['solid', 'tuxedo', 'socks', 'spots', 'patches', 'bicolor', 'calico', 'tabby', 'mask', 'eye'];
+  // Los perros grandes tienen cuerpo de adulto (los demás, de cachorro).
+  const grande = kind === 'perro' && ['l', 'xl'].includes(l.size) && l.snout !== 'flat';
   const pattern = l.pattern || (l.fur === 'atigrado' ? 'tabby' : r() < 0.32 ? 'solid' : AUTO_PATTERNS[Math.floor(r() * AUTO_PATTERNS.length)]);
   const fur2 = FURS.find((f) => f.id === l.fur2)?.hex || (pattern !== 'solid' && r() < 0.5 ? FURS[Math.floor(r() * FURS.length)].hex : null);
   const coat = ['short', 'normal', 'fluffy', 'curly'].includes(l.coat) ? l.coat : ['normal', 'normal', 'fluffy', 'short', 'curly'][Math.floor(r() * 5)];
@@ -52,6 +55,9 @@ export function lookFor(m) {
     dress: l.wear ? undefined : seq(hash(`punto·${m.name || ''}`))(),
     wear: l.wear,
     kind,
+    build: grande ? 'grande' : kind,
+    smile: !!l.smile, // la lengua afuera, contento
+    grey: l.grey || 0, // canas en el hocico
     fur,
     fur2,
     coat,
@@ -86,7 +92,7 @@ function spiritMaterial(rim, shell = false, shared = null) {
   const mat = ultraPets
     ? new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.82, metalness: 0, envMapIntensity: 0.8 })
     : new THREE.MeshLambertMaterial({ vertexColors: true });
-  const u = shared ?? { uRim: { value: new THREE.Color(rim).lerp(new THREE.Color('#ffd9a8'), 0.35) }, uPulse: { value: 0 } };
+  const u = shared ?? { uRim: { value: new THREE.Color(rim).lerp(new THREE.Color('#ffd0a0'), 0.72) }, uPulse: { value: 0 } };
   mat.userData.u = u;
   const own = shell ? { uShell: { value: new THREE.Vector2(0, 0) } } : {};
   mat.userData.shell = own.uShell;
@@ -132,8 +138,8 @@ function spiritMaterial(rim, shell = false, shared = null) {
        float edge = 1.0 - ndv;
        float fres = edge * edge * edge;
        // Pelo a contraluz (claro en los filos) y una luz tibia propia: es un espíritu.
-       totalEmissiveRadiance += diffuseColor.rgb * (0.2 + vFx.x + fres * 0.7 * furK + max(0.0, N.y) * 0.12)
-         + uRim * (fres * (0.2 + uPulse * 0.35) * furK) * ${shell ? '0.8' : '1.0'};`,
+       totalEmissiveRadiance += diffuseColor.rgb * (0.2 + vFx.x + fres * ${shell ? '0.25' : '0.55'} * furK + max(0.0, N.y) * 0.12)
+         + uRim * (fres * (0.2 + uPulse * 0.35) * furK) * ${shell ? '0.25' : '1.0'};`,
     );
   };
   mat.customProgramCacheKey = () => `spirit-pet-${ultraPets ? 'u' : 'l'}6${shell ? 's' : ''}`;
@@ -203,9 +209,11 @@ function noise3(x, y, z) {
 
 export function createPet(look) {
   const s = look.size;
-  const kind = SHAPES[look.kind] ? look.kind : 'perro';
+  const kind = SHAPES[look.build] ? look.build : SHAPES[look.kind] ? look.kind : 'perro';
   const cat = kind === 'gato';
   const bunny = kind === 'otro';
+  const big = kind === 'grande';
+  const FZ = big ? 0.045 : 0; // cuánto más adelante tiene la cara
   const { H, legU, legL, bodyL, headUp, legX } = FRAME[kind];
   const prims = SHAPES[kind];
   const body = bodyOf(kind);
@@ -219,7 +227,7 @@ export function createPet(look) {
     return b;
   };
   const earDown = !cat && !bunny && look.ears === 'down';
-  const EAR = cat ? [0.076, 0.112, -0.012] : bunny ? [0.04, 0.112, -0.015] : earDown ? [0.108, 0.098, -0.02] : [0.078, 0.112, -0.015];
+  const EAR = cat ? [0.076, 0.112, -0.012] : bunny ? [0.04, 0.112, -0.015] : earDown ? (big ? [0.072, 0.1, -0.028] : [0.108, 0.098, -0.02]) : [0.078, 0.112, -0.015];
 
   const root = bone('root', null, 0, 0, 0);
   const hips = bone('hips', root, 0, H, -bodyL / 2);
@@ -231,21 +239,21 @@ export function createPet(look) {
 
   // El hocico se estira o se achata: se corre hacia adelante lo que está delante de la cara (también nariz y boca).
   const L = bunny ? 1 : cat ? 1 : look.snout < 0.8 ? 0.5 : look.snout > 1.3 ? 1.42 : lerp(0.82, 1.14, clamp01((look.snout - 0.8) / 0.5));
-  const Z0 = 0.4;
+  const Z0 = big ? 0.45 : 0.4;
   const warpZ = (y, z) => (L === 1 || z < Z0 ? z : Z0 + (z - Z0) * lerp(1, L, 1 - sm(0.69, 0.745, y)));
-  const eyeAt = cat ? [0.063, 0.636] : bunny ? [0.076, 0.528] : [0.06, 0.708];
-  const eyeR = cat ? 0.036 : bunny ? 0.03 : 0.034;
+  const eyeAt = cat ? [0.063, 0.636] : bunny ? [0.076, 0.528] : big ? [0.049, 0.716] : [0.06, 0.708];
+  const eyeR = cat ? 0.036 : bunny ? 0.03 : big ? 0.0245 : 0.034;
   const front = (x, y) => { const z = frontZ(prims, x, y) ?? 0.4; return warpZ(y, z); };
 
   const eyes = bone('eyes', head, 0, eyeAt[1] - headY, 0.08);
   const earL = bone('earL', head, ...EAR);
   const earR = bone('earR', head, -EAR[0], EAR[1], EAR[2]);
-  const mouthY = cat ? 0.58 : bunny ? 0.462 : 0.622;
+  const mouthY = cat ? 0.58 : bunny ? 0.462 : big ? 0.628 : 0.622;
   const mouthZ = front(0, mouthY);
   const tongue = bone('tongue', head, 0, mouthY - headY, mouthZ - headZ - 0.014);
   const tail = [];
   const bob = bunny || look.tail === 'bob';
-  const tailLen = (bob ? 0.09 : cat ? 0.46 : look.tail === 'curl' ? 0.28 : 0.33) / 5;
+  const tailLen = (bob ? 0.09 : cat ? 0.46 : look.tail === 'curl' ? 0.28 : big ? 0.42 : 0.33) / 5;
   let tp = bone('tail0', hips, 0, 0.07, -0.13);
   tail.push(tp);
   for (let i = 1; i < 5; i++) { tp = bone(`tail${i}`, tp, 0, 0, -tailLen); tail.push(tp); }
@@ -272,7 +280,7 @@ export function createPet(look) {
   const pat = look.pattern || 'solid';
   const S2 = look.fur2
     ? new THREE.Color(look.fur2)
-    : (pat === 'mask' || pat === 'tabby')
+    : (pat === 'mask' || pat === 'tabby' || pat === 'sable')
       ? F.clone().lerp(new THREE.Color('#21150e'), hsl.l < 0.22 ? -0.45 : 0.68)
       : (pat === 'spots' || pat === 'patches' || pat === 'eye') && hsl.l > 0.72
         ? new THREE.Color('#2e2520')
@@ -292,8 +300,8 @@ export function createPet(look) {
     // Lomo más oscuro, panza, pecho y hocico más claros.
     out.lerp(shade, sm(0.25, 0.95, ny) * (0.55 - hd * 0.25));
     out.lerp(light, sm(0.15, 0.85, -ny) * 0.75 * (1 - pw));
-    const snoutK = bunny ? 0 : hd * sm(0.4, 0.44, z) * (1 - sm(headY + 0.012, headY + 0.04, y + wob * 0.4));
-    if (pat !== 'mask') out.lerp(light, snoutK * 0.7);
+    const snoutK = bunny ? 0 : hd * sm(0.4 + FZ, 0.44 + FZ, z) * (1 - sm(headY + 0.012, headY + 0.04, y + wob * 0.4));
+    if (pat !== 'mask') out.lerp(light, snoutK * (pat === 'sable' ? 0.25 : 0.7));
     const bib = (1 - hd) * sm(0.1, 0.45, nz) * sm(0.1, 0.16, z) * (1 - sm(0.052, 0.085, ax + wob));
     const socks = Math.max(pw, lo * (1 - sm(0.1, 0.15, y + wob)));
     if (pat === 'solid' && look.fur2) {
@@ -303,6 +311,19 @@ export function createPet(look) {
       out.lerp(S2, Math.min(0.9, Math.max(back * 0.8, mane) * (0.75 + n2 * 0.5)));
       out.lerp(ink, hd * sm(0.435, 0.475, z + wob * 0.3) * (1 - sm(headY + 0.02, headY + 0.05, y)) * 0.55);
       out.lerp(S2, hd * sm(0.5, 1, ny) * 0.4);
+    } else if (pat === 'sable') {
+      // Ovejero: manto oscuro que se esfuma en el costado, melena y cuello oscuros, patas y panza doradas; en la cara, cejas
+      // claras, una sombra en la frente y los labios negros.
+      const back = sm(H - 0.02, H + 0.11, y + wob * 2.4) * (1 - lo) * (1 - pw) * (1 - hd);
+      const mane = (1 - hd) * sm(H - 0.05, H + 0.09, y + wob * 2) * sm(0.01, 0.07, ax + wob * 1.5) * sm(0.02, 0.16, z);
+      const throat = (1 - hd * 0.6) * sm(H + 0.05, H + 0.12, y + wob) * (1 - sm(0.36, 0.41, z)) * 0.85;
+      out.lerp(S2, Math.min(0.94, Math.max(back * 0.88, mane, (1 - hd) * throat) * (0.72 + n2 * 0.5)));
+      out.lerp(S2, hd * sm(0.06, 0.1, ax + wob * 0.5) * (1 - sm(0.36, 0.42, z)) * 0.95); // detrás de los cachetes
+      out.lerp(S2, hd * sm(headY + 0.05, headY + 0.1, y) * (1 - sm(0.012, 0.04, ax + wob * 0.4)) * 0.55); // frente
+      const lip = hd * sm(0.45, 0.5, z) * (1 - sm(headY - 0.052, headY - 0.036, y + wob * 0.12));
+      out.lerp(ink, lip * 0.6);
+      const br = Math.hypot(ax - eyeAt[0] + 0.008, (y - eyeAt[1] - eyeR * 1.75) * 1.7);
+      out.lerp(light, hd * (1 - sm(0.008, 0.024, br)) * sm(0.3, 0.38, z) * 0.75);
     } else if (pat === 'tuxedo') {
       out.lerp(S2, Math.max(bib, snoutK, socks * (y < 0.11 ? 1 : 0.6), (1 - hd) * sm(0.45, 0.8, -ny) * (1 - lo)));
     } else if (pat === 'socks') {
@@ -336,12 +357,13 @@ export function createPet(look) {
       out.lerp(S2, hd * (1 - sm(0.055, 0.068, Math.hypot(x - eyeAt[0], (y - eyeAt[1]) * 0.9, (z - 0.42) * 0.5) + wob * 0.3)));
       out.lerp(S2, pw * 0.8);
     }
+    if (look.grey) out.lerp(white, look.grey * hd * sm(0.42, 0.5, z) * (1 - sm(headY - 0.04, headY - 0.004, y + wob * 0.5)) * (0.55 + n2 * 0.6));
     // Delineado alrededor de los ojos y rubor en los cachetes.
     if (hd > 0.5 && nz > 0) {
       const de = Math.hypot(ax - eyeAt[0], y - eyeAt[1]);
       out.lerp(ink, (1 - sm(eyeR * 0.95, eyeR * 1.42, de)) * 0.72);
       const db = Math.hypot(ax - eyeAt[0] - 0.02, y - eyeAt[1] + 0.056);
-      out.lerp(pink, (1 - sm(0.006, 0.03, db)) * (hsl.l > 0.3 ? 0.3 : 0.14));
+      out.lerp(pink, (1 - sm(0.006, 0.03, db)) * (big ? 0.06 : hsl.l > 0.3 ? 0.3 : 0.14));
     }
     // Pintitas de color distinto, para que no sea un color plano.
     out.multiplyScalar(0.93 + n2 * 0.14);
@@ -360,6 +382,52 @@ export function createPet(look) {
     g.deleteAttribute('uv');
     parts.push(g);
   };
+  // Mechones: dónde van, qué largo tienen y para dónde se peinan (medidas de tamaño 1).
+  const tufts = createTufts();
+  const vP = new THREE.Vector3(); const vN = new THREE.Vector3(); const vD = new THREE.Vector3();
+  const comb = (n, x, y, z) => { vD.set(x, y, z).addScaledVector(n, -(n.x * x + n.y * y + n.z * z)); return vD.lengthSq() < 1e-5 ? vD.set(0, -1, 0) : vD.normalize(); };
+  const cr = new THREE.Color(); const ct = new THREE.Color();
+  const longK = (coat === 'fluffy' ? 1 : 0.5) * (cat ? 0.72 : bunny ? 0.6 : 1);
+  const hairAt = (i) => { // [largo, separación]
+    const { pos, nor, on } = body;
+    const y = pos[i * 3 + 1]; const z = pos[i * 3 + 2]; const ax = Math.abs(pos[i * 3]);
+    const ny = nor[i * 3 + 1]; const nz = nor[i * 3 + 2];
+    const hd = on.head[i];
+    if (on.paw[i] > 0.3) return 0;
+    if (hd > 0.5) {
+      const behind = 1 - sm(0.355 + FZ, 0.4 + FZ, z); // atrás de los ojos
+      const cheek = sm(0.045, 0.075, ax) * (1 - sm(headY + 0.01, headY + 0.05, y));
+      const L1 = behind * lerp(0.024, 0.052, cheek);
+      return L1 > 0.016 ? L1 : 0;
+    }
+    if (on.lo[i] > 0.4) return coat === 'fluffy' && nz < -0.35 && y > 0.1 ? 0.03 : 0; // flecos atrás de las patas
+    const neckK = Math.max(on.neck[i], on.chest[i] * sm(0.05, 0.7, nz) * sm(0.12, 0.2, z));
+    const pants = on.up[i] * sm(0.1, 0.8, -nz) * (z < 0 ? 1 : 0.7);
+    const belly = sm(0.2, 0.8, -ny);
+    if (coat === 'normal' && neckK < 0.3 && pants < 0.3) return 0;
+    return 0.042 + 0.034 * neckK + 0.02 * pants + 0.016 * belly;
+  };
+  const bodyTufts = (P, N, C) => {
+    const D = tuftDetail();
+    const key = `${coat === 'fluffy'}${D}`;
+    const list = (body.tufts ||= {})[key] ||= scatter(body.n, body.pos, (i) => { const h = hairAt(i); return h ? (0.0075 + h * 0.34) * (2 - D) : 0; });
+    for (const i of list) {
+      const o = i * 3;
+      const x = body.pos[o]; const y = body.pos[o + 1]; const z = body.pos[o + 2];
+      const rnd = h3(x * 40 + seed, y * 40, z * 40); const rn2 = h3(z * 50, x * 50 + seed, y * 50);
+      vN.set(N.getX(i), N.getY(i), N.getZ(i)).normalize();
+      vP.set(P[o], P[o + 1], P[o + 2]);
+      const hd = body.on.head[i] > 0.5; const lo = body.on.lo[i] > 0.4;
+      if (hd) comb(vN, Math.sign(x) * 0.3, -0.55 - 0.4 * sm(0.05, 0.08, Math.abs(x)), -0.75);
+      else if (lo) comb(vN, 0, -0.8, -0.6);
+      else comb(vN, (rnd - 0.5) * 0.3, -0.62 - 0.5 * body.on.up[i], -0.85);
+      const len = hairAt(i) * longK * (1.2 + 0.6 * rnd);
+      cr.setRGB(C[o], C[o + 1], C[o + 2]);
+      ct.copy(cr).multiplyScalar(1.1 + 0.42 * (rn2 - 0.4)).lerp(light, 0.1 * rn2 * sm(0.08, 0.3, cr.g));
+      tufts.add(vP, vN, vD, len * s, (0.011 + len * 0.13) * (2 - D) * s, cr, ct, [0, 1, 2, 3].map((q) => body.skin[i * 4 + q]), [0, 1, 2, 3].map((q) => body.weight[i * 4 + q]),
+        { lift: hd ? 0.26 : 0.2 + 0.16 * rn2, curl: (rn2 - 0.5) * 0.5, fuzz: 0.006 * s, fine: len > 0.075 });
+    }
+  };
   {
     const { n, pos, nor, ao, on } = body;
     const P = new Float32Array(n * 3);
@@ -370,7 +438,7 @@ export function createPet(look) {
       const x = pos[o]; const y = pos[o + 1]; const z = pos[o + 2];
       const nx = nor[o]; const ny = nor[o + 1]; const nz = nor[o + 2];
       const hd = on.head[i]; const lo = on.lo[i]; const pw = on.paw[i];
-      const face = hd * sm(0.33, 0.41, z);
+      const face = hd * sm(0.33 + FZ * 0.6, 0.41 + FZ * 0.4, z);
       const long = (1 - pw * 0.92) * (1 - lo * (coat === 'fluffy' ? 0.35 : 0.6)) * (1 - face * 0.97);
       // Los peludos tienen más en el pecho, el cuello, los cachetes y la panza.
       const ruff = coat === 'fluffy' ? 1 + 0.9 * Math.max(on.neck[i], on.chest[i] * sm(0, 0.6, nz)) + 0.5 * sm(0.3, 0.8, -ny) : 1;
@@ -392,6 +460,7 @@ export function createPet(look) {
     g.setIndex(new THREE.BufferAttribute(body.index, 1));
     if (coat === 'fluffy' || coat === 'curly' || L !== 1) g.computeVertexNormals();
     push(g, fx);
+    if (coat === 'fluffy' || coat === 'normal') bodyTufts(P, g.attributes.normal, C);
   }
 
   // Piezas sueltas (ojos, orejas, nariz, abrigo), en medidas de tamaño 1 y pegadas a un hueso.
@@ -423,7 +492,7 @@ export function createPet(look) {
   const ball = (r, seg = 10) => new THREE.SphereGeometry(r, seg, Math.max(5, Math.round(seg * 0.7)));
 
   // Ojos: grandes y húmedos, hundidos en la cara (se ve sólo el frente), con iris, pupila y dos brillos.
-  const EYE_HEX = { honey: '#8f5a28', dark: '#3a2418', amber: '#d9a13a', green: '#5aa860', blue: '#5aa9e0' };
+  const EYE_HEX = { honey: '#8f5a28', dark: '#6b3d20', amber: '#d9a13a', green: '#5aa860', blue: '#5aa9e0' };
   for (const sd of [-1, 1]) {
     const hex = bunny ? '#4a2c22' : look.eyes === 'odd' ? (sd > 0 ? EYE_HEX.blue : EYE_HEX.amber) : (EYE_HEX[look.eyes] || (cat ? EYE_HEX.amber : EYE_HEX.honey));
     const iris = new THREE.Color(hex);
@@ -447,18 +516,19 @@ export function createPet(look) {
     g.translate(ex * s, eyeAt[1] * s, ez * s);
     // Párpado de arriba: le da una mirada mansa.
     const lid = new THREE.SphereGeometry(eyeR * 1.09, 18, 6, 0, TAU, 0, Math.PI * 0.5);
-    lid.scale(1, cat ? 0.98 : 1.05, 0.9).rotateX(cat ? -0.7 : -0.86).rotateZ(-sd * (cat ? -0.2 : 0.08));
+    lid.scale(1, cat ? 0.98 : 1.05, 0.9).rotateX(cat ? -0.7 : big ? -0.62 : -0.86).rotateZ(-sd * (cat ? -0.2 : 0.08));
     lid.translate(ex, eyeAt[1], ez);
-    add(lid, BI.head, (c, x, y, z) => { paint(c, x, y, 0.42, 0, 0.2, 0.2, 1, 0, 0).multiplyScalar(0.8); }, 0, 0.002);
+    add(lid, BI.head, (c, x, y, z) => { paint(c, x, y, 0.42 + FZ, 0, 0.2, 0.2, 1, 0, 0).multiplyScalar(0.8); }, 0, 0.002);
     const shine = (dx, dy, r, k) => { const b = ball(r, 7); b.translate(ex + dx, eyeAt[1] + dy, ez + Math.sqrt(Math.max(0, (eyeR * 0.88) ** 2 - dx * dx - dy * dy)) * 0.94); add(b, BI.eyes, white, k); };
-    shine(sd * 0.002 - 0.009, 0.0125, 0.0062, 0.35);
-    shine(sd * 0.002 + 0.0085, -0.0095, 0.003, 0.1);
+    const es = eyeR / 0.034;
+    shine((sd * 0.002 - 0.009) * es, 0.0125 * es, 0.0062 * es * (big ? 0.85 : 1), 0.35);
+    shine((sd * 0.002 + 0.0085) * es, -0.0095 * es, 0.003 * es, 0.1);
   }
   // Nariz: triangulito redondeado, húmedo.
-  const noseY = cat ? 0.608 : bunny ? 0.488 : 0.678;
+  const noseY = cat ? 0.608 : bunny ? 0.488 : big ? 0.688 : 0.678;
   const noseZ = front(0, noseY);
   {
-    const [w, h, d] = cat ? [0.0135, 0.0095, 0.009] : bunny ? [0.012, 0.0085, 0.008] : [0.0275, 0.0205, 0.019];
+    const [w, h, d] = cat ? [0.0135, 0.0095, 0.009] : bunny ? [0.012, 0.0085, 0.008] : big ? [0.0275, 0.0215, 0.021] : [0.0275, 0.0205, 0.019];
     const g = ball(1, 14);
     const p = g.attributes.position;
     for (let i = 0; i < p.count; i++) p.setXYZ(i, p.getX(i) * w * (1 + 0.32 * p.getY(i)), p.getY(i) * h, p.getZ(i) * d);
@@ -500,14 +570,59 @@ export function createPet(look) {
   const headPrims = prims.filter((q) => q.bone === 'head');
   const sideX = (y, z) => { let x = 0.3; for (let q = 0; q < 30; q++) { const d = field(headPrims, x, Math.max(y, headY - 0.045), Math.min(z, headZ + 0.05)); if (d < 0.0006) break; x -= d * 0.9; if (x < 0.1) return 0.1; } return x; };
   const puffHead = Math.max(0, puff) * 1.25 + (coat === 'fluffy' ? 0.006 : 0);
+  // Orejas del perro grande: salen para el costado, se doblan y caen en punta, con flecos largos si es peludo.
+  const foldedEar = (sd, bi, outer) => {
+    const H0 = new THREE.Vector3(sd * EAR[0], headY + EAR[1], headZ + EAR[2]);
+    const line = new THREE.CatmullRomCurve3([[-0.012, -0.022, 0], [0.024, 0.02, 0.004], [0.06, 0.008, 0.012], [0.08, -0.05, 0.022], [0.082, -0.122, 0.034]].map(([a, b, c]) => new THREE.Vector3(sd * a, b, c).add(H0)));
+    const W = (t) => 0.064 * Math.sqrt(Math.min(1, t * 9)) * (1 - 0.86 * smooth(clamp01((t - 0.35) / 0.65)));
+    const wide = new THREE.Vector3(-sd * 0.5, 0, 0.87); // de atrás-afuera hacia adelante-adentro
+    const [RA, SEG] = [12, 14];
+    const frame = (t) => { const c = line.getPoint(t); const T = line.getTangent(t); const n = new THREE.Vector3().crossVectors(wide, T).multiplyScalar(sd).normalize(); if (n.x * sd < 0 && n.y < 0) n.negate(); return { c, T, n }; };
+    const g = new THREE.CylinderGeometry(1, 1, 1, RA, SEG, true);
+    const p = g.attributes.position;
+    const T0 = [];
+    for (let i = 0; i < p.count; i++) {
+      const t = 0.5 - p.getY(i);
+      const { c, n } = frame(Math.min(0.999, t));
+      const w = Math.max(0.0015, W(t));
+      const cx = p.getX(i); const cz = p.getZ(i);
+      c.addScaledVector(wide, cx * w).addScaledVector(n, cz * 0.009 * (1 - t * 0.5) - (1 - cx * cx) * -0.007);
+      T0.push(t);
+      p.setXYZ(i, c.x, c.y, c.z);
+    }
+    if (sd > 0) for (let i = 0, a = g.index.array; i < a.length; i += 3) [a[i + 1], a[i + 2]] = [a[i + 2], a[i + 1]];
+    g.computeVertexNormals();
+    const tip = F.clone().lerp(outer, 0.45);
+    let i = 0;
+    add(g, bi, (c, x, y) => { c.copy(outer).lerp(tip, sm(0.55, 1, T0[i++])).multiplyScalar(0.9 + 0.2 * noise3(x * 40, y * 40, 2)); }, 0, 0.012);
+    if (coat !== 'fluffy' && coat !== 'normal') return;
+    // Flecos: sobre la cara de afuera y más largos en los bordes y en la punta.
+    const D = tuftDetail();
+    const rows = Math.round(12 * D);
+    for (let r = 0; r <= rows; r++) for (const u of D > 0.7 ? [-1, -0.62, -0.25, 0.12, 0.5, 0.95] : [-1, -0.3, 0.3, 0.95]) {
+      const t = 0.1 + (r / rows) * 0.86;
+      const k = h3(r * 3.1 + sd, u * 7, seed);
+      const { c, T, n } = frame(Math.min(0.99, t + (k - 0.5) * 0.08));
+      const w = W(t);
+      c.addScaledVector(wide, u * w * 0.94).addScaledVector(n, 0.008);
+      vD.copy(T).addScaledVector(wide, u * 0.55).add(new THREE.Vector3(0, -0.5, -0.1)).normalize();
+      vN.copy(n).addScaledVector(wide, u * 0.5).normalize();
+      vN.addScaledVector(vD, -vN.dot(vD)).normalize();
+      const len = (0.032 + 0.02 * Math.abs(u) + 0.022 * t) * (coat === 'fluffy' ? 1 : 0.55) * (0.8 + 0.4 * k);
+      cr.copy(outer).multiplyScalar(0.72 + 0.2 * k);
+      ct.copy(outer).lerp(tip, 0.25 + 0.6 * sm(0.4, 0.95, t)).multiplyScalar(1.05);
+      tufts.add(c.multiplyScalar(s), vN, vD, len * s, 0.0165 * (1.6 - 0.6 * D) * s, cr, ct, [bi, 0, 0, 0], [1, 0, 0, 0], { lift: 0.16, curl: (k - 0.5) * 0.5, fuzz: 0.005 * s, fine: true });
+    }
+  };
   // Orejas: una hojita con volumen, hueca adelante; paradas, dobladas o caídas.
   for (const [eb, sd, bi] of [[earL, 1, BI.earL], [earR, -1, BI.earR]]) {
     const outer = (pat === 'mask' || (pat === 'eye' && sd > 0) || (pat === 'patches' && sd < 0)) ? S2
       : pat === 'calico' ? (sd > 0 ? calicoDark : calicoOrange)
-        : pat === 'solid' && look.fur2 ? F.clone().lerp(S2, 0.65) : earDown ? F.clone().multiplyScalar(0.8) : F.clone().lerp(shade, 0.5);
+        : pat === 'sable' ? S2.clone().multiplyScalar(0.62) : pat === 'solid' && look.fur2 ? F.clone().lerp(S2, 0.65) : earDown ? F.clone().multiplyScalar(0.8) : F.clone().lerp(shade, 0.5);
     const inner = pink.clone().lerp(outer, hsl.l < 0.3 ? 0.55 : 0.3);
-    const big = look.ears === 'big' ? 1.42 : 1;
-    const [h, w] = bunny ? [0.27, 0.036] : cat ? [0.112, 0.053] : earDown ? [0.172, 0.064] : [0.118 * big, 0.05 * (big > 1 ? 1.2 : 1)];
+    const xl = look.ears === 'big' ? 1.42 : 1;
+    const [h, w] = bunny ? [0.27, 0.036] : cat ? [0.112, 0.053] : earDown ? [0.172, 0.064] : [0.118 * xl, 0.05 * (xl > 1 ? 1.2 : 1)];
+    if (earDown && big) { foldedEar(sd, bi, outer); continue; }
     const g = new THREE.SphereGeometry(1, 16, 14);
     const p = g.attributes.position;
     const cup = new Float32Array(p.count);
@@ -551,21 +666,22 @@ export function createPet(look) {
   }
   // Lengua (se ve al jadear).
   {
-    const g = new THREE.CapsuleGeometry(0.021, 0.034, 5, 12).scale(1, 1, 0.36).rotateX(-0.38);
+    const g = new THREE.CapsuleGeometry(0.021, big ? 0.046 : 0.034, 5, 14).scale(1, 1, 0.36).rotateX(-0.38);
     const e = tongue.getWorldPosition(new THREE.Vector3()).divideScalar(s);
     g.translate(e.x, e.y - 0.02, e.z + 0.016);
-    add(g, BI.tongue, pink, 0.12);
+    add(g, BI.tongue, (c, x, y, z) => { c.copy(pink).lerp(new THREE.Color('#c14f63'), 0.35 + 0.45 * (1 - sm(0.001, 0.006, Math.abs(x - e.x)))); }, 0.05);
   }
   // Cola: un tubo continuo que se dobla entero, con la forma según cómo era.
   {
     const e = tail[0].getWorldPosition(new THREE.Vector3()).divideScalar(s);
     const plume = look.tail === 'fluffy' || coat === 'fluffy';
     const total = tailLen * 5;
+    const hairy = !bob && (coat === 'fluffy' || look.tail === 'fluffy');
     const R = (t) => {
       const tip = Math.sqrt(Math.max(0, 1 - t ** (bob ? 2 : 7)));
       if (bob) return (bunny ? 0.056 : 0.044) * Math.sqrt(Math.max(0, 1 - (t * 2 - 1) ** 2)) + 0.004;
-      if (cat) return (plume ? 0.03 + 0.03 * Math.sin(t * Math.PI * 0.8) : 0.026 - t * 0.006) * tip;
-      if (plume) return (0.03 + 0.043 * Math.sin(Math.min(1, t * 1.1) * Math.PI * 0.86)) * tip;
+      if (cat) return (plume ? 0.025 + 0.012 * Math.sin(t * Math.PI * 0.8) : 0.026 - t * 0.006) * tip;
+      if (plume) return (hairy ? 0.026 + 0.012 * Math.sin(t * Math.PI) : 0.03 + 0.043 * Math.sin(Math.min(1, t * 1.1) * Math.PI * 0.86)) * tip;
       return (look.tail === 'curl' ? 0.038 - t * 0.012 : 0.034 - t * 0.019) * tip * (coat === 'short' ? 0.85 : 1);
     };
     const rings = bob ? 9 : 20;
@@ -575,26 +691,50 @@ export function createPet(look) {
       const t = 0.5 - p.getY(i);
       const r = Math.max(0.0008, R(t));
       const wave = plume ? 1 + 0.05 * Math.sin(t * 26 + Math.atan2(p.getX(i), p.getZ(i)) * 3) : 1;
-      p.setXYZ(i, p.getX(i) * r * wave, p.getZ(i) * r * wave - (plume && !cat ? r * 0.35 : 0), -t * total + 0.012);
+      p.setXYZ(i, p.getX(i) * r * wave, p.getZ(i) * r * wave - (plume && !cat && !hairy ? r * 0.35 : 0), -t * total + 0.012);
     }
     g.computeVertexNormals();
     g.translate(e.x, e.y, e.z);
     const tipW = ['socks', 'tuxedo', 'bicolor', 'patches', 'eye'].includes(pat);
-    add(g, (z, si, sw, o) => {
+    const skinTail = (z, si, sw, o) => {
       const dd = clamp01((e.z - z) / total) * 5;
       let q = 0;
       for (let k = 0; k < 5; k++) { const w = Math.max(0, 1 - Math.abs(Math.max(0.5, Math.min(4.5, dd)) - (k + 0.5))); if (w > 0) { si[o + q] = BI.tail0 + k; sw[o + q] = w; q++; } }
-    }, (c, x, y, z, nx, ny) => {
+    };
+    const tailCol = (c, x, y, z, nx, ny) => {
       const t = clamp01((e.z - z) / total);
       c.copy(F).lerp(shade, 0.35 * clamp01(ny)).lerp(light, 0.4 * clamp01(-ny));
       if (pat === 'mask') c.lerp(S2, sm(0.05, 0.4, t));
+      else if (pat === 'sable') c.lerp(S2, Math.max(sm(0.5, 0.85, t) * 0.92, 0.55 * clamp01(ny)));
       else if (pat === 'solid' && look.fur2) c.lerp(S2, Math.max(sm(0.55, 0.9, t) * 0.85, 0.6 * clamp01(ny)));
       else if (pat === 'tabby') c.lerp(S2, sm(0, 0.5, Math.sin(t * 34)) * 0.75);
       else if (pat === 'calico') c.copy(calicoOrange).lerp(calicoDark, sm(0.45, 0.5, t));
       else if (bob && bunny) c.lerp(white, 0.6);
       if (tipW) c.lerp(S2, sm(0.72, 0.84, t));
       c.multiplyScalar(0.93 + 0.14 * noise3(x * 34, y * 34, z * 34));
-    }, 0, plume ? 0.03 : bob ? 0.022 : coat === 'short' ? 0.004 : 0.009);
+    };
+    if (hairy) {
+      // Penacho: mechones largos que caen hacia la punta, más largos en el medio y por abajo.
+      const D = tuftDetail();
+      const rows = Math.round((cat ? 17 : 17) * D);
+      for (let r = 0; r <= rows; r++) for (let q = 0; q < 8; q++) {
+        const t = 0.02 + (r / rows) * 0.95;
+        const k = h3(r * 1.7, q * 2.3, seed);
+        const a = ((q + (r % 2) * 0.5 + (k - 0.5) * 0.4) / 8) * TAU;
+        const low = 0.5 - 0.5 * Math.cos(a); // 1 abajo
+        vN.set(Math.sin(a), Math.cos(a), 0);
+        vD.set(0, -0.42 * low, -1).addScaledVector(vN, 0.24).normalize();
+        vP.set(vN.x * R(t) * 0.85, vN.y * R(t) * 0.85, 0.012 - t * total).add(e);
+        vN.addScaledVector(vD, -vN.dot(vD)).normalize();
+        const len = (0.045 + 0.05 * Math.sin(Math.min(1, t * 1.15) * Math.PI * 0.8)) * (0.75 + 0.4 * low) * (0.8 + 0.4 * k) * (cat ? 0.85 : 1);
+        tailCol(cr, vP.x, vP.y, vP.z, vN.x, vN.y);
+        tailCol(ct, vP.x, vP.y, vP.z - len * 0.5, vN.x, vN.y);
+        const bi = [0, 0, 0, 0]; const bw = [0, 0, 0, 0];
+        skinTail(vP.z, bi, bw, 0);
+        tufts.add(vP.multiplyScalar(s), vN, vD, len * s, 0.02 * (1.6 - 0.6 * D) * s, cr.multiplyScalar(0.8), ct.multiplyScalar(1.05), bi, bw, { lift: 0.22, curl: (k - 0.5) * 0.5, fuzz: 0.006 * s, fine: true });
+      }
+    }
+    add(g, skinTail, tailCol, 0, plume ? 0.03 : bob ? 0.022 : coat === 'short' ? 0.004 : 0.009);
   }
 
   // ---------- abrigo ----------
@@ -676,6 +816,16 @@ export function createPet(look) {
       g.computeVertexNormals();
       let i = 0;
       add(g, BI.chest, (c) => { c.copy(w1).lerp(w2, motif[i++]); }, 0.03);
+    } else if (wear === 'hueso') {
+      // Su collar de siempre, con la medallita en forma de hueso.
+      const collar = new THREE.TorusGeometry(nr + 0.012, 0.0115, 8, 34).rotateX(Math.PI / 2).scale(1, 1, 0.96);
+      add(seat(collar), BI.neck, new THREE.Color('#a3262c'));
+      const gold = new THREE.Color('#e2b355');
+      const c = drape(0, at.y - 0.088, 0.075);
+      const bit = (g) => { g.rotateX(-0.25).translate(...c); add(g, BI.neck, gold, 0.3); };
+      bit(new THREE.CapsuleGeometry(0.0085, 0.034, 3, 10));
+      for (const a of [-1, 1]) for (const b of [-1, 1]) bit(new THREE.SphereGeometry(0.0105, 9, 7).scale(1, 1, 0.8).translate(a * 0.0085, b * 0.023, 0));
+      add(new THREE.TorusGeometry(0.009, 0.0022, 5, 14).rotateY(Math.PI / 2).translate(c[0], c[1] + 0.036, c[2] - 0.006), BI.neck, gold, 0.2);
     } else {
       const collar = new THREE.TorusGeometry(nr - 0.002, 0.012, 8, 30).rotateX(Math.PI / 2).scale(1, 1, 0.94);
       add(seat(collar), BI.neck, w1);
@@ -684,6 +834,7 @@ export function createPet(look) {
     }
   }
 
+  if (tufts.count) parts.push(tufts.geometry());
   const geo = mergeGeometries(parts);
   const mat = spiritMaterial(look.rim);
   const mesh = new THREE.SkinnedMesh(geo, mat);
@@ -700,7 +851,7 @@ export function createPet(look) {
   const shells = [];
   let furOn = true;
   let vis = true;
-  for (let k = 1; k <= furLayers; k++) {
+  for (let k = 1; k <= (tufts.count ? 0 : furLayers); k++) {
     const sm0 = spiritMaterial(look.rim, true, mat.userData.u);
     const t = k / furLayers;
     sm0.userData.shell.value.set(t, 0.24 + t * 0.36);
@@ -736,7 +887,7 @@ export function createPet(look) {
     // Dónde se engancha la correa (el collar), en coordenadas del mundo.
     collarWorld(v = new THREE.Vector3()) { return neck.localToWorld(v.set(0, 0.0, 0.09 * s)); },
     anim: null,
-    mouthWorld(v = new THREE.Vector3()) { return head.localToWorld(v.set(0, -0.06 * s, (headR + (cat ? 0.05 : 0.1 * look.snout + 0.04)) * s)); },
+    mouthWorld(v = new THREE.Vector3()) { return head.localToWorld(v.set(0, -0.06 * s, (big ? mouthZ - headZ + 0.03 : headR + (cat ? 0.05 : 0.1 * look.snout + 0.04)) * s)); },
     headWorld(v = new THREE.Vector3()) { return head.getWorldPosition(v); },
     pawWorld(i, v = new THREE.Vector3()) { return legs[i].paw.getWorldPosition(v); },
     // Las capas de pelo (Ultra) sólo se dibujan cerca de la cámara: cada una repite toda la malla.
@@ -925,7 +1076,7 @@ function createAnimator(pet) {
       P.hipsRoll += Math.sin(t * P.tailFreq) * 0.03; // la cola mueve un poquito la cadera
     }
     P.earPerk = ex;
-    P.tongue = 0;
+    P.tongue = look.smile ? 0.85 + 0.15 * Math.sin(t * 5) : 0;
     // Mirar: a un objetivo, o vistazos sueltos cuando está quieto.
     glanceT -= dt;
     if (glanceT < 0) {
@@ -953,7 +1104,7 @@ function createAnimator(pet) {
     P.neckPitch += lp * 0.4;
     P.headPitch += lp * 0.6;
     fatigue = clamp01(fatigue + (speed > 2.4 * s ? dt * 0.12 : -dt * 0.035));
-    P.tongue = Math.max(smooth(clamp01((fatigue - 0.15) * 3)), ex > 0.85 ? 0.6 : 0);
+    P.tongue = Math.max(P.tongue, smooth(clamp01((fatigue - 0.15) * 3)), ex > 0.85 ? 0.6 : 0);
   }
 
   function actionPose(name) {

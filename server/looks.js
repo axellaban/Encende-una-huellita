@@ -23,6 +23,7 @@ export const PATTERNS = [
   { id: 'spots', name: 'Manchitas' },
   { id: 'patches', name: 'Vaquita / Parches' },
   { id: 'bicolor', name: 'Manto (dos colores)' },
+  { id: 'sable', name: 'Ovejero (lomo oscuro)' },
   { id: 'calico', name: 'Tricolor / Carey' },
   { id: 'tabby', name: 'Rayitas / Atigrado' },
   { id: 'mask', name: 'Antifaz / Siamés' },

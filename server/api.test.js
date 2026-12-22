@@ -169,6 +169,9 @@ for (const name of ['local', 'vercel']) {
     let r = await (await post(`/api/memorials/${c.memorial.id}/edit`, { look: { fur: 'negro', fur2: 'naranja', pattern: 'spots', coat: 'short', ears: 'up', vibe: 'timido' }, species: 'gato' }, own)).json();
     assert.deepEqual(r.look, { fur: 'negro', fur2: 'naranja', pattern: 'spots', coat: 'short', ears: 'up', vibe: 'timido' });
     assert.equal(r.species, 'gato');
+    // Ovejero: lomo oscuro sobre el color de base (así es Luca).
+    r = await (await post(`/api/memorials/${c.memorial.id}/edit`, { look: { fur: 'canela', fur2: 'chocolate', pattern: 'sable' } }, own)).json();
+    assert.deepEqual(r.look, { fur: 'canela', fur2: 'chocolate', pattern: 'sable' });
     r = await (await post(`/api/memorials/${c.memorial.id}/edit`, { look: 'cualquier cosa' }, own)).json();
     assert.equal(r.look, null);
     // Presencia con mascota paseando.

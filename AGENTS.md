@@ -118,6 +118,13 @@ Node 22. Sin dependencias de servidor (sólo `three` y `vite`).
     acción ("📖 Leer el libro") abre `#tome`: "La sexta etapa" página por página (portada, los pasos de
     `GUIDE_STEPS` con sus dibujos `ART` de `guide.js`, y un cierre que lleva a la guía interactiva), con
     vuelta de hoja y deslizar con el dedo (`openTome`/`turnTome` en `main.js`).
+  - **La luz del salón** (22/12, `salonlight.js`, todos los niveles): una cuenta en el shader, sin luces de three ni mapas: penumbra al pie
+    de las paredes y bajo la cornisa, resplandor de la ofrenda (respira), la mesita, los faroles, la guirnalda y los farolitos de cada
+    pasillo, y piso encerado con cada tabla de un tono. Material nuevo del salón: `salon(material)` al crearlo (`'floor'` si es piso);
+    `lightSalon(scene)` lo aplica al final del armado (después de `applySurfaces` en Ultra). Luz nueva: `salonLamp(x, y, z, fuerza)`
+    (hasta 10). En Ultra la penumbra del piso va al 30 % porque ya viene horneada. Paredes: `mural.js` (revoque a la cal con guarda de
+    cempasúchil y motivos; colores apagados para no competir con las fotos), `alcoveTexture` y `linenTexture` (mantel bordado). Las
+    lamparitas se achican al pasar pegadas a la cámara (`bulbMaterial`).
   - `heaven.js`: los pisos hacia el cielo (mar de nubes, nubes de algodón, sol, rayos; se arman al subir). `elevator.js`:
     la torre: planta baja con el hueco de la puerta y la cabina con interior (descansa en la planta baja
     de cada piso; `setFloor(n)` sólo cambia el indicador). La escena del viaje está en `main.js`
@@ -155,6 +162,16 @@ Node 22. Sin dependencias de servidor (sólo `three` y `vite`).
     (`solid` con `fur2` = sombras en lomo, melena y hocico: así es Luca, según su foto). El pelo de cerca en capas es `setPetFur(n)`:
     3 en Ultra, 2 en la compu en Alta, **0 en el celular**. **Abrigo** (`wear`): bufanda tejida, collar de cempasúchil,
     pañuelo de papel picado o collar con medallita; sale del nombre (`look.dress`), así los demás visitantes ven a tu mascota vestida igual. El halo se dibuja siempre detrás del cuerpo (`aura.onBeforeRender`).
+  - **Pelo por mechones** (22/12, todos los niveles): `petFur.js` (`createTufts().add(raíz, normal, peinado, largo, ancho, color de raíz,
+    color de punta, huesos…)`) suma hojitas con lomo **a la misma malla y los mismos huesos** de la mascota: ni un dibujo más. `petRig.js`
+    decide cuánto (`hairAt`), para dónde se peina (`comb`), orejas con flecos (`foldedEar`) y cola. `setTufts(k)` en `main.js` según la
+    calidad (1 / 0,75 / 0,55). Donde hay mechones no van las capas finas (`setPetFur`): juntas ensucian el borde. Una mascota peluda pesa
+    ~25.000 triángulos con todo; una de pelo corto, ~15.000.
+    **Perro grande** (`FRAME.grande`, `SHAPES.grande`): perros de talla l/xl con hocico normal. Pelaje `sable` («Ovejero», se elige en el
+    formulario). Sólo para destacadas (`server/seed.js`, no pasan por `cleanLook`): `wear: 'hueso'` (collar rojo con huesito), `smile`
+    (lengua afuera) y `grey` (canas del hocico). **Luca se hizo mirando sus fotos**: no cambiarle la cara ni los colores sin compararlo.
+    El pelo del personaje (`hairGeo`) son tres vueltas de mechones sobre una base oscura (`hairP(ángulo, v, alto)` da cualquier punto);
+    `curly()` hace los rulitos del corderito. Lo claro casi no lleva luz propia (`RIM`): de día se quemaba. `&dia` en `/lab/cerca.html`.
   - **Espíritus**: `petRig.js` arma un `SkinnedMesh` por mascota (una sola malla, colores por vértice,
     brillo fresnel) y un animador que mezcla marchas (paso/trote/galope/saltitos) con acciones
     (`want.sit/lie/bow/rear/sniff/carry/tilt` y `trigger('jump'|'roll'|'shake')`). `spirits.js` es el

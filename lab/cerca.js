@@ -21,7 +21,8 @@ dl.position.set(-3, 5, 4);
 const warm = new THREE.PointLight('#ffb36b', 5, 9, 1.6);
 warm.position.set(2.2, 1.6, 2.4);
 scene.add(dl, warm);
-scene.add(new THREE.Mesh(new THREE.PlaneGeometry(40, 40).rotateX(-Math.PI / 2), new THREE.MeshLambertMaterial({ color: q.has('navidad') ? '#8f97b5' : '#2f4a2b' })));
+if (q.has('dia')) { scene.background.set('#9cc4e0'); scene.children[0].color.set('#cfe2f2'); scene.children[0].groundColor.set('#7a7a52'); scene.children[0].intensity = 1.5; dl.color.set('#fff0d2'); dl.intensity = 2.1; warm.intensity = 0; }
+scene.add(new THREE.Mesh(new THREE.PlaneGeometry(40, 40).rotateX(-Math.PI / 2), new THREE.MeshLambertMaterial({ color: q.has('navidad') ? '#8f97b5' : q.has('dia') ? '#6f9a48' : '#2f4a2b' })));
 if (q.has('ultra')) { setUltraPets(true); setUltraCharacters(true, null); }
 setXmasHats(q.has('navidad'));
 setXmasPets(q.has('navidad'));
@@ -96,3 +97,4 @@ if (q.has('t')) {
   renderer.setAnimationLoop(() => { step(Math.min(0.05, clock.getDelta())); composer.render(); });
 }
 window.__lab = { scene, camera, THREE, composer, renderer };
+scene.traverse((o) => { if (o.isSkinnedMesh) console.log('malla', o.geometry.attributes.position.count, 'vértices', (o.geometry.index?.count || 0) / 3, 'tri'); });

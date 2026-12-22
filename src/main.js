@@ -27,6 +27,8 @@ import { createCozy, JAR_POS } from './scene/cozy.js';
 import { createAvatars } from './scene/avatars.js';
 import { createElevator } from './scene/elevator.js';
 import { createSpirits, MEADOW } from './scene/spirits.js';
+import { setTufts } from './scene/petFur.js';
+import { lightSalon, setSalonFloorShade } from './scene/salonlight.js';
 import { loadPetKit, setPetFur, setUltraPets, setXmasPets } from './scene/petRig.js';
 import { createHeaven, FLOORS, NIGHT } from './scene/heaven.js';
 import { MOODS } from './scene/daylight.js';
@@ -621,6 +623,7 @@ async function buildScene() {
   setXmasPets(NAVIDAD);
   // Capas de pelo de cerca: sólo en la compu (cada una repite la malla).
   setPetFur(ultra ? 3 : tierName === 'high' && !coarse ? 2 : 0);
+  setTufts(ultra || (tierName === 'high' && !coarse) ? 1 : tierName === 'low' ? 0.55 : 0.75); // pelaje modelado: sin dibujos extra, anda en el celular
   const petKit = loadPetKit();
   setXmasLanterns(NAVIDAD);
   setIceLake(NAVIDAD); // la laguna congelada: el claro queda libre de árboles y flores
@@ -675,6 +678,8 @@ async function buildScene() {
     ultra.mod.applySurfaces(scene, ultra, renderer);
     ultra.mod.applyEnvironment(scene, renderer, ultra);
   }
+  if (ultra?.hallLight) setSalonFloorShade(0.3);
+  lightSalon(scene);
   if (NAVIDAD) {
     // Nieve sobre todo lo que mira hacia arriba (después de applySurfaces, que cambia materiales) y las piezas de Blender.
     snowCover(snowRoots);
@@ -5368,7 +5373,7 @@ function drawPetPreview(canvasEl, l = {}, species = 'perro') {
   const furHex = FURS.find((f) => f.id === l.fur)?.hex || (cat ? '#8f8c8a' : '#c98a4b');
   const pat = l.pattern || 'solid';
   const fur2Hex = FURS.find((f) => f.id === l.fur2)?.hex
-    || (pat === 'mask' || pat === 'tabby' ? '#2e2520' : (pat === 'spots' || pat === 'patches' || pat === 'eye') && l.fur === 'blanco' ? '#2e2925' : '#fbf6ee');
+    || (pat === 'mask' || pat === 'tabby' || pat === 'sable' ? '#2e2520' : (pat === 'spots' || pat === 'patches' || pat === 'eye') && l.fur === 'blanco' ? '#2e2925' : '#fbf6ee');
   const coat = l.coat || 'normal';
   const ears = l.ears || (cat ? 'up' : 'down');
   const tail = l.tail || (cat ? 'thin' : coat === 'fluffy' ? 'fluffy' : 'thin');
@@ -5429,6 +5434,11 @@ function drawPetPreview(canvasEl, l = {}, species = 'perro') {
     g.beginPath(); g.arc(-16, 0, 12, 0, Math.PI * 2); g.fill();
     g.fillStyle = '#2b221e';
     g.beginPath(); g.arc(-2, 4, 10, 0, Math.PI * 2); g.fill();
+  } else if (pat === 'sable') {
+    const m = g.createLinearGradient(0, -14, 0, 10);
+    m.addColorStop(0, fur2Hex); m.addColorStop(0.5, `${fur2Hex}cc`); m.addColorStop(1, `${fur2Hex}00`);
+    g.fillStyle = m;
+    g.fillRect(-46, -30, 92, 44);
   } else if (pat === 'tabby') {
     g.strokeStyle = fur2Hex;
     g.lineWidth = 3.5;

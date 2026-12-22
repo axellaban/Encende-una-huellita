@@ -8,6 +8,8 @@
 // Medidas del esqueleto (petRig.js arma los huesos con esto).
 export const FRAME = {
   perro: { H: 0.425, legU: 0.2, legL: 0.18, bodyL: 0.34, headUp: 0.15, legX: 0.078 },
+  // Perro adulto, grande: lomo más largo, pecho hondo, cabeza más chica y hocico de verdad.
+  grande: { H: 0.425, legU: 0.2, legL: 0.18, bodyL: 0.4, headUp: 0.17, legX: 0.078 },
   gato: { H: 0.36, legU: 0.17, legL: 0.15, bodyL: 0.32, headUp: 0.15, legX: 0.06 },
   otro: { H: 0.3, legU: 0.12, legL: 0.12, bodyL: 0.2, headUp: 0.1, legX: 0.075 },
 };
@@ -46,6 +48,23 @@ const DOG = [
   E('hips', [0, 0.495, -0.3], [0.04, 0.038, 0.04], 0.05), // raíz de la cola
 ];
 
+const BIGDOG = [
+  E('hips', [0, 0.418, -0.2], [0.113, 0.133, 0.16]),
+  E('mid', [0, 0.405, -0.02], [0.11, 0.12, 0.24]),
+  E('chest', [0, 0.405, 0.15], [0.13, 0.172, 0.18], 0.05),
+  E('chest', [0, 0.39, 0.255], [0.082, 0.118, 0.085], 0.05), // pecho
+  C('neck', [0, 0.485, 0.22], 0.108, [0, 0.635, 0.325], 0.086, 0.06),
+  E('head', [0, 0.706, 0.345], [0.108, 0.094, 0.115], 0.04),
+  ...both((s) => [E('head', [s * 0.05, 0.668, 0.38], [0.054, 0.05, 0.066], 0.035)]), // cachetes
+  ...both((s) => [E('head', [s * 0.036, 0.742, 0.405], [0.032, 0.02, 0.032], 0.03)]), // cejas
+  C('head', [0, 0.676, 0.42], 0.054, [0, 0.668, 0.545], 0.036, 0.035), // hocico
+  ...both((s) => [E('head', [s * 0.021, 0.65, 0.538], [0.027, 0.029, 0.05], 0.014)]), // belfos
+  C('head', [0, 0.632, 0.42], 0.036, [0, 0.618, 0.522], 0.021, 0.014), // mentón
+  ...both((s) => leg(1, s, { x: 0.08, top: 0.34, knee: 0.185, foot: 0.005, z: 0.24, thigh: { y: 0.36, z: -0.03, r: [0.054, 0.115, 0.082] }, r: [0.053, 0.043, 0.039], paw: [0.049, 0.036, 0.062] })),
+  ...both((s) => leg(0, s, { x: 0.08, top: 0.31, knee: 0.195, foot: 0.005, z: -0.22, thigh: { y: 0.345, z: 0.01, r: [0.062, 0.118, 0.1] }, r: [0.058, 0.042, 0.036], paw: [0.047, 0.035, 0.06] })),
+  E('hips', [0, 0.49, -0.335], [0.04, 0.038, 0.04], 0.05), // raíz de la cola
+];
+
 const CAT = [
   E('hips', [0, 0.355, -0.16], [0.1, 0.112, 0.145]),
   E('mid', [0, 0.35, -0.01], [0.097, 0.108, 0.19]),
@@ -74,7 +93,7 @@ const BUNNY = [
   ...both((s) => leg(0, s, { x: 0.085, top: 0.22, knee: 0.125, foot: 0.005, z: -0.12, thigh: { y: 0.215, z: 0.02, r: [0.07, 0.115, 0.12] }, r: [0.05, 0.042, 0.038], paw: [0.045, 0.032, 0.085] })),
 ];
 
-export const SHAPES = { perro: DOG, gato: CAT, otro: BUNNY };
+export const SHAPES = { perro: DOG, grande: BIGDOG, gato: CAT, otro: BUNNY };
 
 const len = (x, y, z) => Math.sqrt(x * x + y * y + z * z);
 function dist(p, x, y, z) {
@@ -143,6 +162,7 @@ export function influences(prims, x, y, z, soft = 0.017) {
 const axis = (from, to, step) => { const a = [from]; while (a[a.length - 1] < to) a.push(a[a.length - 1] + step(a[a.length - 1])); return a; };
 const GRID = {
   perro: (c) => ({ x: axis(-0.18, 0.18, () => 0.0155 * c), y: axis(-0.02, 0.86, (y) => (y < 0.085 ? 0.0125 : y < 0.52 ? 0.0225 : 0.0142) * c), z: axis(-0.37, 0.57, (z) => (z > 0.3 ? 0.0138 : 0.0225) * c) }),
+  grande: (c) => ({ x: axis(-0.18, 0.18, () => 0.0155 * c), y: axis(-0.02, 0.86, (y) => (y < 0.085 ? 0.0125 : y < 0.52 ? 0.0225 : 0.0138) * c), z: axis(-0.41, 0.63, (z) => (z > 0.33 ? 0.0134 : 0.0225) * c) }),
   gato: (c) => ({ x: axis(-0.17, 0.17, () => 0.0142 * c), y: axis(-0.02, 0.78, (y) => (y < 0.075 ? 0.0112 : y < 0.48 ? 0.02 : 0.013) * c), z: axis(-0.34, 0.5, (z) => (z > 0.28 ? 0.0126 : 0.02) * c) }),
   otro: (c) => ({ x: axis(-0.205, 0.205, () => 0.0158 * c), y: axis(-0.02, 0.66, (y) => (y < 0.075 ? 0.0125 : y < 0.36 ? 0.021 : 0.014) * c), z: axis(-0.3, 0.45, (z) => (z > 0.2 ? 0.014 : 0.0205) * c) }),
 };

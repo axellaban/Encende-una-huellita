@@ -1,5 +1,6 @@
 // El jardín: cielo con luna y estrellas, colinas, pasto con viento, flores, árboles, cerco de ligustros,
 // camino con balizas, faroles, bancos y luciérnagas. Todo procedural (sin modelos ni imágenes externas).
+import { salon } from './salonlight.js';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { grassTexture, stoneTexture, woodTexture, floorTexture, glowTexture, blobShadowTexture, moonTexture } from './textures.js';
@@ -897,7 +898,8 @@ export function buildWorld(scene, tier, kit = null) {
   }
   // Piso de madera del salón (redondo) y de cada pasillo (tablas a lo largo).
   const floorTex = floorTexture();
-  const deckMat = new THREE.MeshLambertMaterial({ map: floorTex });
+  floorTex.repeat.set(10, 10); // tablas de unos 40 cm
+  const deckMat = salon(new THREE.MeshLambertMaterial({ map: floorTex }), 'floor');
   const deck = new THREE.Mesh(new THREE.CylinderGeometry(ROOM_R + 0.7, ROOM_R + 0.85, 0.16, 72), deckMat);
   deck.position.copy(HALL_CENTER).setY(0.08);
   deck.name = 'ground';
@@ -910,9 +912,9 @@ export function buildWorld(scene, tier, kit = null) {
     const tex = floorTex.clone();
     tex.center.set(0.5, 0.5);
     tex.rotation = Math.PI / 2;
-    tex.repeat.set(L / 3.2, 1.2);
+    tex.repeat.set(L / 3.2, 1.75);
     tex.needsUpdate = true;
-    const mat = new THREE.MeshLambertMaterial({ map: tex });
+    const mat = salon(new THREE.MeshLambertMaterial({ map: tex }), 'floor');
     deck.userData.mats = [deckMat, mat];
     for (let c = 0; c < CORRIDOR_DEG.length; c++) {
       const { u, o } = corridorFrame(c);

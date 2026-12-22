@@ -29,7 +29,8 @@ const SEG = (n) => Math.max(3, Math.round(n * (ultraChars ? 1.6 : 1) * detail));
 
 // Luz de borde cálida y una luz propia suave: de noche la lana no se apaga.
 const RIM = `float eC = 1.0 - clamp(abs(dot(normalize(normal), normalize(vViewPosition))), 0.0, 1.0);
-       totalEmissiveRadiance += diffuseColor.rgb * 0.2 + (diffuseColor.rgb * 0.5 + vec3(0.2, 0.12, 0.05)) * eC * eC * eC;`;
+       float eL = 1.0 - 0.78 * smoothstep(0.25, 0.8, dot(diffuseColor.rgb, vec3(0.3, 0.5, 0.2)));
+       totalEmissiveRadiance += diffuseColor.rgb * 0.2 * eL + (diffuseColor.rgb * 0.5 + vec3(0.2, 0.12, 0.05)) * eC * eC * eC * eL;`; // lo claro (corderito) casi no lleva luz propia: de día se quemaba
 
 // aFx: x = luz propia, y = lana (0 lisa, 1 tejida, 2 corderito o pelo), z/w = puntos del tejido (columna, vuelta).
 let woolMat = null;
@@ -60,12 +61,12 @@ function wool() {
        ${RIM}
        totalEmissiveRadiance += diffuseColor.rgb * vFx.x;`);
   };
-  woolMat.customProgramCacheKey = () => `char-wool-1${ultraChars ? 'u' : ''}`;
+  woolMat.customProgramCacheKey = () => `char-wool-2${ultraChars ? 'u' : ''}`;
   return woolMat;
 }
 function rimmed(mat, key) {
   mat.onBeforeCompile = (sh) => { sh.fragmentShader = sh.fragmentShader.replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>\n       ${RIM}`); };
-  mat.customProgramCacheKey = () => `char-rim-1${key}${ultraChars ? 'u' : ''}`;
+  mat.customProgramCacheKey = () => `char-rim-2${key}${ultraChars ? 'u' : ''}`;
   return mat;
 }
 
@@ -93,6 +94,22 @@ function grid(W, H, f, wrap = false) {
   }
   return g;
 }
+// Corderito: infla la pieza en rulitos (los huecos, más oscuros, van en `userData.curl` para `tint`).
+function curly(g, amp = 0.006, size = 0.021) {
+  const p = g.attributes.position;
+  const n = g.attributes.normal;
+  const q = Math.PI / size;
+  const k = new Float32Array(p.count);
+  for (let i = 0; i < p.count; i++) {
+    const x = p.getX(i); const y = p.getY(i); const z = p.getZ(i);
+    const v = Math.abs(Math.sin(x * q + Math.sin(y * q * 0.7) * 0.8) * Math.sin(z * q + Math.sin(x * q * 0.6) * 0.8) * 0.6 + Math.sin(y * q + z * q * 0.5 + x * q * 0.4) * 0.5);
+    k[i] = v;
+    p.setXYZ(i, x + n.getX(i) * amp * (v - 0.3), y + n.getY(i) * amp * (v - 0.3), z + n.getZ(i) * amp * (v - 0.3));
+  }
+  g.computeVertexNormals();
+  g.userData.curl = k;
+  return g;
+}
 // Le pone color y "lana" a una pieza (queda lista para unir con las demás).
 function tint(g, color, { glow = 0, fuzz = 0, knit = null } = {}) {
   const p = g.attributes.position;
@@ -102,6 +119,7 @@ function tint(g, color, { glow = 0, fuzz = 0, knit = null } = {}) {
   const c = new THREE.Color();
   for (let i = 0; i < p.count; i++) {
     if (typeof color === 'function') color(c, p.getX(i), p.getY(i), p.getZ(i), uv.getX(i), uv.getY(i)); else c.copy(color);
+    if (g.userData.curl) c.multiplyScalar(0.62 + 0.42 * Math.min(1, g.userData.curl[i] * 1.5));
     c.toArray(C, i * 3);
     F[i * 4] = glow;
     F[i * 4 + 1] = knit ? 1 : fuzz;
@@ -270,9 +288,9 @@ function hairGeo(style, tone, covered) {
   const lit = base.clone().lerp(col('#e0a060'), 0.3);
   const strand = (c, x, y, z) => { const n = Math.sin(Math.atan2(x, z) * 23 + y * 14) * 0.5 + Math.sin(Math.atan2(x, z) * 41 - y * 9) * 0.5; c.copy(base).lerp(lit, clamp01(0.3 + n * 0.3 + y * 0.9)); };
   const parts = [];
-  // Las filas van de la coronilla a la línea del pelo: el borde queda limpio y cae en mechones.
-  const cap = grid(SEG(72), SEG(22), (u, v) => {
-    const a = (u - 0.5) * TAU;
+  // Un punto del pelo: `a` = ángulo (0 = frente), `v` = de la coronilla (0) a la línea del pelo (1), `lift` = más afuera.
+  const hairP = (a0, v, lift = 0, n = V(0, 0, 0)) => {
+    const a = ((a0 + Math.PI) % TAU + TAU) % TAU - Math.PI;
     const A = Math.abs(a);
     // Hasta dónde baja: flequillo peinado hacia un costado, patillas, detrás de la oreja y nuca.
     const fringe = 0.43 + a * 0.09 - 0.12 * Math.abs(Math.sin(a * 2.6 + 0.6)) ** 0.7 - 0.045 * Math.abs(Math.sin(a * 6.3 + 1));
@@ -280,14 +298,66 @@ function hairGeo(style, tone, covered) {
     const line = lerp(temple, (style === 0 ? -0.6 : -0.76) - 0.05 * Math.abs(Math.sin(a * 5)), sm(1.32, 1.75, A));
     const th = v * Math.acos(line);
     const s = Math.sin(th);
-    const y = Math.cos(th);
-    const n = V(Math.sin(a) * s, y, Math.cos(a) * s);
-    const edge = 1 - v ** 7;
-    const full = (covered ? 0.024 : 0.04) + 0.016 * sm(0.5, 1, v) + 0.012 * sm(1.3, 2.2, A) * sm(0, 0.6, v);
-    const p = headP(n.x, n.y, n.z).addScaledVector(n, lerp(-0.012, full, Math.sqrt(edge)) + 0.006 * Math.sin(a * 15 + y * 6) * s * edge);
-    return [p.x, p.y, p.z];
-  }, true);
-  parts.push(tint(cap, strand, { fuzz: 2 }));
+    n.set(Math.sin(a) * s, Math.cos(th), Math.cos(a) * s);
+    const w = Math.min(1, v);
+    const edge = 1 - w ** 7;
+    const full = (covered ? 0.02 : 0.034) + 0.016 * sm(0.5, 1, w) + 0.012 * sm(1.3, 2.2, A) * sm(0, 0.6, w);
+    return headP(n.x, n.y, n.z).addScaledVector(n, lerp(-0.012, full, Math.sqrt(edge)) + lift);
+  };
+  // La base: una capa lisa y oscura, para que entre mechón y mechón se vea profundidad.
+  parts.push(tint(grid(SEG(56), SEG(16), (u, v) => { const p = hairP((u - 0.5) * TAU, v); return [p.x, p.y, p.z]; }, true), (c, x, y, z) => { strand(c, x, y, z); c.multiplyScalar(0.62); }, { fuzz: 2 }));
+  // Los mechones: hojas largas con lomo que nacen del remolino, se peinan para un costado y terminan en punta. Tres vueltas,
+  // la de abajo primero; las de arriba tapan los nacimientos.
+  {
+    const rnd = (i) => { const v = Math.sin(i * 127.1 + style * 31.7 + 11.3) * 43758.5453; return v - Math.floor(v); };
+    const P = []; const N = []; const C = []; const I = [];
+    const nn = V(0, 0, 0); const T = V(0, 0, 0); const B = V(0, 0, 0); const c = col('#000');
+    const ROW = 7;
+    const layers = covered ? [[30, 0.42, 1.06, 0.004], [24, 0.36, 0.86, 0.012]] : [[30, 0.42, 1.06, 0.004], [23, 0.2, 0.84, 0.013], [14, 0.02, 0.58, 0.02]];
+    layers.forEach(([count, v0, v1, up], L) => {
+      const m = Math.round(count * (detail < 1 ? 0.75 : 1));
+      for (let k = 0; k < m; k++) {
+        const r1 = rnd(k + L * 97); const r2 = rnd(k * 3 + L * 53 + 7);
+        const a0 = ((k + (r1 - 0.5) * 0.5 + L * 0.37) / m) * TAU - Math.PI;
+        const end = v1 * (0.94 + 0.1 * r2);
+        const drift = 0.2 + 0.2 * r1;
+        const half = (TAU / m) * 0.82;
+        const tone = 0.78 + 0.46 * r2;
+        const o = P.length / 3;
+        for (let q = 0; q <= ROW; q++) {
+          const t = q / ROW;
+          const v = lerp(v0, end, t);
+          const a = a0 + drift * (t * t - 0.3);
+          const wide = half * (0.55 + 0.75 * Math.sin(Math.min(1, t * 1.25) * Math.PI * 0.62)) * (1 - t ** 3.2) + 0.004;
+          const lift = up + 0.012 * Math.sin(t * Math.PI) + (v > 0.85 ? (v - 0.85) * 0.16 : 0);
+          const mid = hairP(a, v, lift + 0.017 * (1 - t ** 4), nn).clone();
+          const n0 = nn.clone();
+          const l = hairP(a - wide, v, lift - 0.004).clone();
+          const r = hairP(a + wide, v, lift - 0.004).clone();
+          B.copy(r).sub(l).normalize();
+          for (const [p, sd] of [[l, -1.05], [mid, 0], [r, 1.05]]) {
+            P.push(p.x, p.y, p.z);
+            T.copy(n0).addScaledVector(B, sd).normalize();
+            N.push(T.x, T.y, T.z);
+            // Más claro en el lomo y en una franja a media altura, como un brillo de pelo limpio.
+            strand(c, p.x, p.y, p.z);
+            const band = Math.exp(-(((v - 0.5) / 0.17) ** 2));
+            c.lerp(lit, (sd ? 0.08 : 0.3) + band * 0.35).multiplyScalar(tone * (sd < 0 ? 0.5 : sd ? 0.66 : 1.18) * (0.78 + 0.26 * Math.sin(Math.min(1, t * 1.4) * Math.PI * 0.6)));
+            C.push(c.r, c.g, c.b);
+          }
+        }
+        for (let q = 0; q < ROW; q++) for (let h = 0; h < 2; h++) { const b = o + q * 3 + h; I.push(b, b + 3, b + 1, b + 1, b + 3, b + 4); }
+      }
+    });
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3));
+    g.setAttribute('normal', new THREE.Float32BufferAttribute(N, 3));
+    g.setAttribute('color', new THREE.Float32BufferAttribute(C, 3));
+    g.setAttribute('aFx', new THREE.Float32BufferAttribute(new Float32Array((P.length / 3) * 4).map((_, i) => (i % 4 === 1 ? 2 : 0)), 4));
+    g.setIndex(I);
+    parts.push(g);
+  }
+  const hang = parts[0].attributes.position.count + parts[1].attributes.position.count;
   if (style === 1) {
     // Trenzas que caen adelante de los hombros, con moño de lana.
     for (const s of [-1, 1]) {
@@ -308,15 +378,16 @@ function hairGeo(style, tone, covered) {
     parts.push(tint(ball(0.085, 0.08, 0.075, 0, -0.13, -0.285, 14), strand, { fuzz: 2 })); // con sombrero, el rodete va en la nuca
   } else if (style === 3) {
     const c = new THREE.CatmullRomCurve3([V(0, 0.06, -0.27), V(0, 0.04, -0.36), V(0.03, -0.1, -0.41), V(0.02, -0.27, -0.37), V(0.05, -0.38, -0.36)]);
-    const g = new THREE.TubeGeometry(c, SEG(18), 1, SEG(10), false);
+    const g = new THREE.TubeGeometry(c, SEG(20), 1, SEG(20), false);
     const p = g.attributes.position;
     const uv = g.attributes.uv;
-    for (let i = 0; i < p.count; i++) { const q = c.getPointAt(uv.getX(i)); const t = uv.getX(i); const r = 0.03 + 0.04 * Math.sin(Math.min(1, t * 1.15) * Math.PI * 0.95) - (t > 0.97 ? 0.03 : 0); p.setXYZ(i, q.x + (p.getX(i) - q.x) * r, q.y + (p.getY(i) - q.y) * r, q.z + (p.getZ(i) - q.z) * r); }
+    for (let i = 0; i < p.count; i++) { const q = c.getPointAt(uv.getX(i)); const t = uv.getX(i); const r = (0.03 + 0.045 * Math.sin(Math.min(1, t * 1.15) * Math.PI * 0.95) - (t > 0.97 ? 0.03 : 0)) * (0.72 + 0.42 * Math.abs(Math.sin(uv.getY(i) * Math.PI * 5 + t * 5))); p.setXYZ(i, q.x + (p.getX(i) - q.x) * r, q.y + (p.getY(i) - q.y) * r, q.z + (p.getZ(i) - q.z) * r); }
     g.computeVertexNormals();
-    parts.push(tint(g, strand, { fuzz: 2 }), flower(0.046, 0, 0.07, -0.31, '#f2820f', V(0, 0.7, -0.7)));
+    const groove = (cc, x, y, z, u, v) => { const k = Math.abs(Math.sin(v * Math.PI * 5 + u * 5)); cc.copy(base).lerp(lit, 0.15 + 0.6 * k * Math.exp(-(((u - 0.45) / 0.3) ** 2))).multiplyScalar(0.5 + 0.7 * k); };
+    parts.push(tint(g, groove, { fuzz: 2 }), flower(0.046, 0, 0.07, -0.31, '#f2820f', V(0, 0.7, -0.7)));
   }
   const g = mergeGeometries(parts);
-  g.userData.tail = parts[0].attributes.position.count; // de acá en adelante, lo que cuelga (createCharacter le pone resortes)
+  g.userData.tail = hang; // de acá en adelante, lo que cuelga (createCharacter le pone resortes)
   hairs.set(key, g);
   return g;
 }
@@ -468,7 +539,7 @@ export function createCharacter({ hue = 30, hat: wearHat = null, light = false, 
     put(mergeGeometries([
       tint(turned([[0.074, -0.3], [0.079, -0.24], [0.083, -0.12], [0.092, 0.02], [0.06, 0.07]], SEG(14), 14), pants, { knit: [22, 26] }),
       tint(turned([[0.076, -0.42], [0.08, -0.36], [0.081, -0.3], [0.084, -0.255]], SEG(16), 5), boot),
-      tint(new THREE.TorusGeometry(0.079, 0.026, 8, SEG(18)).rotateX(Math.PI / 2).translate(0, -0.255, 0), cream, { fuzz: 2 }),
+      tint(curly(new THREE.TorusGeometry(0.081, 0.03, SEG(11), SEG(34)).rotateX(Math.PI / 2).translate(0, -0.255, 0), 0.013), cream, { fuzz: 2 }),
       tint(ball(0.082, 0.062, 0.128, 0, -0.392, 0.045, 16), (c, x, y, z) => c.copy(boot).multiplyScalar(z > 0.115 ? 1.22 : 1)),
       tint(turned([[0.0005, -0.46], [0.06, -0.4605], [0.082, -0.457], [0.088, -0.44], [0.084, -0.42]], SEG(18), 5).scale(1, 1, 1.5).translate(0, 0, 0.043), sole),
     ]), leg, (x, y) => (y > -0.3 ? [leg, shin, sm(-0.13, -0.25, y)] : [shin, foot, sm(-0.33, -0.385, y)]));
@@ -495,7 +566,7 @@ export function createCharacter({ hue = 30, hat: wearHat = null, light = false, 
     const knitM = xmasHats ? { knit: [16, 12] } : {};
     put(mergeGeometries([
       tint(turned([[0.058, -0.285], [0.068, -0.262], [0.072, -0.2], [0.073, -0.1], [0.076, -0.01], [0.058, 0.05], [0.01, 0.07]], SEG(16), 34), (c, x, y) => { c.copy(y < -0.2 && y > -0.235 ? (outfit === 3 ? base : cream) : y < -0.165 && y > -0.19 ? col('#f3a02c') : sleeve); }, { knit: [20, 30] }),
-      tint(new THREE.TorusGeometry(0.052, 0.019, 8, SEG(18)).rotateX(Math.PI / 2).scale(1, 1.25, 1).translate(0, -0.288, 0), xmasHats ? w2 : (outfit === 3 ? base : cream), xmasHats ? { fuzz: 2 } : { knit: [40, 2] }),
+      tint((xmasHats ? curly : (q) => q)(new THREE.TorusGeometry(0.052, 0.02, SEG(9), SEG(xmasHats ? 28 : 18)).rotateX(Math.PI / 2).scale(1, 1.25, 1).translate(0, -0.288, 0), 0.01, 0.018), xmasHats ? w2 : (outfit === 3 ? base : cream), xmasHats ? { fuzz: 2 } : { knit: [40, 2] }),
       tint(ball(0.05, 0.066, 0.045, 0, -0.352, 0.004, 14), mitt, knitM),
       tint(ball(0.02, 0.036, 0.02, 0, 0, 0, 10).rotateZ(sd * -0.75).translate(-sd * 0.046, -0.334, 0.018), mitt, knitM),
       ...(xmasHats ? [tint(ball(0.018, 0.018, 0.006, 0, -0.35, -0.043, 8), w2)] : []),
@@ -589,7 +660,7 @@ export function createCharacter({ hue = 30, hat: wearHat = null, light = false, 
       const p = c.addScaledVector(side, Math.sin(a) * r).addScaledVector(fr, Math.cos(a) * r);
       return [p.x, p.y, p.z];
     }, true), (c, x, y, z, u, v) => { const k = v * 13; c.copy(k > 2.1 && k < 2.8 ? w2 : k > 3.4 && k < 3.9 ? col('#f3a02c') : w1); }, { knit: [58, 40] }));
-    top.push(tint(ring(0.268, 0.048, 0.132, -0.026, 1.02, 1, -0.16), cream, { fuzz: 2 }));
+    top.push(tint(curly(new THREE.TorusGeometry(0.268, 0.049, SEG(13), SEG(72)).rotateX(Math.PI / 2 - 0.16).scale(1.02, 1, 1).translate(0, 0.132, -0.026), 0.016, 0.026), cream, { fuzz: 2 }));
     // Guarda bordada en la vuelta: flor, rombo, flor.
     for (let i = -5; i <= 5; i++) { if (i === 3) continue; const a = i * 0.27; const p = V(Math.sin(a) * 0.328, 0.132 + 0.043 * Math.cos(a), Math.cos(a) * 0.314 - 0.026); top.push(tint(ball(0.0125, 0.0125, 0.006, 0, 0, 0, 8).rotateY(a).translate(p.x, p.y, p.z), i % 2 ? w1 : col('#f29a2e'))); }
     const e = bend(1);
