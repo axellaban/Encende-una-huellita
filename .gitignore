@@ -7,3 +7,6 @@ data/
 .env*
 !.env.example
 __pycache__/
+
+# Se genera con scripts/esculpir-mascotas.mjs (lo que usa la app está en src/modelos/)
+blender/salida/mascotas.bin
