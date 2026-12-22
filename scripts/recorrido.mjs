@@ -268,10 +268,12 @@ async function full(b, tag, dev) {
   check(tag, 'acariciar: ojitos cerrados, y la cámara va y vuelve', eyes && back, `cara ${eyes}, vuelve ${back}`);
   // Las cositas: olfatea, escarba, te la trae y queda guardada en la canasta.
   await p.waitForFunction(() => window.__huellita.spirits.companion?.state === 'follow', null, { timeout: 30000 * SLOW }).catch(() => {});
-  await p.evaluate(() => window.__huellita.findNow());
+  // Sin GPU cada cuadro tarda y la escena va en cámara lenta: mientras se espera, no se dibuja (el jardín sigue andando).
+  await p.evaluate(() => { const r = window.__huellita.renderer; window.__draw = r.render; r.render = () => {}; window.__huellita.findNow(); });
   // Antes de salir a buscar puede ponerse a jugar o revolcarse, y sin GPU eso va en cámara lenta.
   const gave = await p.waitForFunction(() => Object.keys(JSON.parse(localStorage.getItem('huellita.cositas') || '{}')).length > 0, null, { timeout: 180000 * SLOW }).then(() => true, () => false);
   check(tag, 'tu mascota te trae una cosita', gave, await p.evaluate(() => { const c = window.__huellita.spirits.companion; return `${c?.state} ${c?.d.phase ?? ''}`; }));
+  await p.evaluate(() => { window.__huellita.renderer.render = window.__draw; });
   await tap(p, tag, '#walk-stop', 'terminar el paseo');
   await wait(p, 1200);
 
