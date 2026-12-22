@@ -406,6 +406,25 @@ Node 22. Sin dependencias de servidor (sólo `three` y `vite`).
   - **Que nada tape al personaje** (`src/scene/peek.js`): `peek(material)` cala con un tramado lo que queda entre la cámara y vos
     (`updatePeek` cada cuadro). Si sumás algo grande y con ramas o colgante, pasalo por ahí. Un choque con `cam` (más ancho que `r`)
     acorta la cámara antes: así funciona el árbol de Navidad.
+    **Agua del mundo infinito** (22/12): `streams.js` (ríos que bajan por los valles, con la misma forma para dibujar, chocar y sonar;
+    `clearOfRivers` corre las montañas) y `openwater.js` (el shader del agua: corriente, orillas, hielo en Navidad).
+    **El trineo no salta ni atraviesa** (`sleighride.js`): `glideFloor`/`glideCeil` miran el terreno más adelante y suben suave antes de
+    llegar; `wonderHit`, `houseHit` y `terrainAt` son los sólidos (pinos, gigantes, arcos, casas, montañas). Una cumbre que apenas
+    asoma por la ladera de otra no se dibuja (`buried` en `mountains.js`). `ride.comeTo(x, z)` = "🛷 Llamar al trineo" (`#call-sleigh`).
+    **Estrellarse** (`src/scene/crash.js`, `sleighCrash` en `main.js`): sólo con el **turbo sostenido** (~2 s) y a más de 95 m del jardín se
+    apaga la ayuda (`f.brave`) y te podés dar contra algo: tumbos, astillas, fuego (llamas que tapan y un charco de luz que
+    multiplica la nieve: sumar luz sobre nieve da blanco), los renos se sueltan **sin lastimarse**. "Te apagaste un ratito…" y **tu mascota te
+    encuentra y te trae de vuelta**: ella no puede lastimarse, es un espíritu (pedido del dueño). Se apaga en Opciones (`huellita.choques`).
+    La escena espera al reloj del 3D (`ride.crashT`). Para probar: `__huellita.xmas.ride.crashNow('nieve')` en pleno vuelo.
+    **Entrar a las casitas** (`src/indoors.js` + `src/scene/chalet.js`, que se baja recién al entrar): el interior es una maqueta en la
+    capa `INSIDE` (2) de la cámara y las luces; `camera.layers.set(2)` esconde el jardín sin tocarlo (nada se recompila). Un solo
+    `ShaderMaterial` con luces calculadas en el shader; las paredes que quedan entre la cámara y vos se esconden. Cuatro estilos, uno por
+    casa (la panadería tiene mostrador). `colliders.inside` reemplaza a todos los choques mientras estás adentro y
+    `setRoomFloor` fija el piso. Todo lo que tenga que verse adentro necesita `layers.enable(2)` (`setLayers`).
+    **Ventisca** (`navidad.js`: `storm`, `startStorm()`): cada unos minutos la nieve corre de costado, la niebla se cierra, se oye y zarandea al trineo.
+    **Pasto que se abre** al caminar: `uFeet` (`flora.js`), vos y tu mascota.
+    **La entrada** (`#splash`): el dibujo de la espera es un SVG en `index.html` (`.splash-scene`; `html.sin-nieve` lo saca de la Navidad, lo pone
+    `boot.js`) y cuando el jardín está listo (`.ready`) se va y queda el 3D de verdad con la cámara que respira (`waitingShot`).
   - **Emoción** (22/12): (1) `ornaments.js`: medallones con la foto de cada huellita en el árbol de la plazoleta (Luca y las tuyas
     primero, el resto rota por día; `dressTree()` en `main.js`); tocarlos abre su obituario. (2) **Reencuentro**: la primera vez
     que sacás a pasear a tu mascota en cada visita aparece lejos, te reconoce y viene corriendo (estado `reunion` en `spirits.js`,

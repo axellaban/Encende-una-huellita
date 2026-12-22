@@ -4,6 +4,16 @@ Lista para quien siga el proyecto (persona o IA). Leé primero [`AGENTS.md`](AGE
 Prioridad: **P0** = verificar/arreglar antes de mostrarlo a más gente, **P1** = lo que más suma,
 **P2** = completa el relevamiento del sitio de referencia, **P3** = deuda técnica y mejoras.
 
+## 🏔️ 22/12/2026: que se sienta más real
+
+- [x] Ríos nuevos en el mundo infinito, trineo que no salta cerca de las montañas ni atraviesa árboles o casas, bajarse y caminar en
+      cualquier lado, llamar al trineo desde lejos.
+- [x] Entrar a las cuatro casitas del pueblito (fuego, gata, reloj cucú, árbol, tazas; la panadería vende chocolate).
+- [x] Estrellarse volando con el turbo a fondo: el trineo se prende fuego, te apagás un ratito y tu mascota te trae de vuelta.
+- [x] Ventiscas, pasto que se abre al caminar, pantalla de entrada nueva.
+- [ ] Ideas: tirarse bolas de nieve, que dé frío en la ventisca y se pase junto al fuego, día y noche según la hora, que tu mascota
+      encuentre y te traiga cosas del mundo infinito.
+
 ## 🐾 22/12/2026: el personaje, los perros y los gatos
 
 - [x] Personaje nuevo: cara de calaverita con ojos que parpadean, pelo con volumen, lana tejida, bordados de cempasúchil, calaveritas y

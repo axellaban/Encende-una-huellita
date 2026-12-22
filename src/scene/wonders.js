@@ -10,6 +10,7 @@ import { uTime, inWater, rand } from './world.js';
 import { terrainHeight } from './mountains.js';
 import { giantTree, leafMaterial, barkMaterial } from './flora.js';
 import { createPet, lookFor } from './petRig.js';
+import { clearOfRivers } from './streams.js';
 import { regionAt, regionsNear, lakeEdge, lakeNear, rhash, vnoise, TYPES } from './regions.js';
 
 const HAZE = /* glsl */ `
@@ -361,11 +362,16 @@ function createLanternValley(root, U, tier) {
 }
 
 // ---------------------------------------------------------------- árboles gigantes
+const CROWN_R = 5.6; // la copa de un gigante: radio y altura del medio (por su escala)
+const CROWN_MID = 5.2;
 const GIANTS = [[0, 0, 1.12], [66, 34, 0.86], [-52, 58, 0.78], [-30, -72, 0.92]];
-const giantsOf = (r) => GIANTS.map(([dx, dz, s], i) => {
+const giantsOf = (r) => r.giants || (r.giants = GIANTS.map(([dx, dz, s], i) => {
   const a = r.seed * 6.28;
-  return { x: r.x + dx * Math.cos(a) - dz * Math.sin(a), z: r.z + dx * Math.sin(a) + dz * Math.cos(a), s: 7.4 * s, ry: r.seed * 20 + i * 1.9 };
-});
+  const x = r.x + dx * Math.cos(a) - dz * Math.sin(a);
+  const z = r.z + dx * Math.sin(a) + dz * Math.cos(a);
+  const at = clearOfRivers(x, z, 13 * s) || [x, z]; // nunca con el tronco en el río
+  return { x: at[0], z: at[1], s: 7.4 * s, ry: r.seed * 20 + i * 1.9 };
+}));
 function createGiants(root, U, tier) {
   const g = giantTree(tier);
   const n = GIANTS.length * 2;
@@ -1137,14 +1143,90 @@ export function createWonders(root, { tier, fog, moon, colliders, houses, cellHo
     }
     return false;
   };
-  colliders.wonderTop = (x, z) => {
+  // `y`: a qué altura venís (los gigantes se pasan por arriba de la copa si venís alto y por abajo si venís bajo).
+  colliders.wonderTop = (x, z, y = Infinity) => {
     if (Math.hypot(x, z) < 120) return -Infinity;
     let m = -Infinity;
-    pinesAround(x, z, 3, (p) => { if (Math.hypot(p.x - x, p.z - z) < 3.4) m = Math.max(m, p.y + p.h + 1.2); });
+    pinesAround(x, z, 3, (p) => { if (Math.hypot(p.x - x, p.z - z) < 3.4) m = Math.max(m, p.y + p.h + 2.6); });
     const r = regionAt(x, z);
-    // Los gigantes: se pasa por arriba de la copa o por abajo, entre los troncos (la copa empieza a unos 25 m).
-    if (r.type === 'gigantes') for (const g of giantsOf(r)) if (Math.hypot(g.x - x, g.z - z) < g.s * 1.7) m = Math.max(m, g.s * 9.6);
+    if (r.type === 'gigantes') {
+      for (const g of giantsOf(r)) {
+        const q = Math.hypot(g.x - x, g.z - z) / (g.s * CROWN_R);
+        if (q < 1 && y > g.s * CROWN_MID) m = Math.max(m, g.s * (6.4 + 3.6 * Math.sqrt(1 - q * q)));
+      }
+    }
     return m;
+  };
+  // Volando a fondo (sin que los renos esquiven): ¿contra qué te la diste?
+  colliders.wonderHit = (x, z, y) => {
+    if (Math.hypot(x, z) < 120) return null;
+    let hit = null;
+    pinesAround(x, z, 2, (p) => { const q = (y - p.y) / p.h; if (!hit && q < 0.9 && Math.hypot(p.x - x, p.z - z) < 0.7 + (1 - Math.max(0, q)) * 0.9) hit = 'pino'; });
+    if (hit) return hit;
+    const r = regionAt(x, z);
+    if (r.type === 'gigantes') for (const g of giantsOf(r)) if (y < g.s * 6 && Math.hypot(g.x - x, g.z - z) < g.s * 1.1 + 0.8) return 'gigante';
+    if (r.type === 'aurora') {
+      for (const a of archesOf(r)) {
+        const nx = Math.sin(a.yaw);
+        const nz = Math.cos(a.yaw);
+        const tube = a.R * 0.15 + 0.9;
+        if (Math.abs((x - a.x) * nx + (z - a.z) * nz) < tube && Math.abs(Math.hypot((x - a.x) * nz - (z - a.z) * nx, y / 1.12) - a.R) < tube) return 'hielo';
+      }
+    }
+    return null;
+  };
+  // Techo: la panza de la copa de un gigante, si vas por abajo.
+  colliders.wonderCeil = (x, z, y) => {
+    const r = Math.hypot(x, z) < 120 ? null : regionAt(x, z);
+    let m = Infinity;
+    if (r?.type === 'gigantes') for (const g of giantsOf(r)) if (y <= g.s * CROWN_MID && Math.hypot(g.x - x, g.z - z) < g.s * CROWN_R) m = Math.min(m, g.s * 3.2);
+    return m;
+  };
+  // Volando: corre de costado, de a poco y con tiempo, para no llevarse puesto un tronco gigante ni la pared de un arco
+  // de hielo (te acomoda para pasar por adentro). `d`: hacia dónde vas (unitario, en el plano).
+  colliders.wonderPush = (p, d, speed, dt) => {
+    let up = 0;
+    if (Math.hypot(p.x, p.z) < 120) return up;
+    const reach = 26 + speed * 1.6;
+    const shift = (sx, sz, need, ahead) => {
+      const v = Math.min(22, (need / Math.max(0.25, ahead / Math.max(speed, 6))) * 1.25) * dt;
+      p.x += sx * v;
+      p.z += sz * v;
+    };
+    for (const r of regionsNear(p.x, p.z, reach + 190)) {
+      if (r.type === 'gigantes') {
+        for (const g of giantsOf(r)) {
+          const ax = g.x - p.x;
+          const az = g.z - p.z;
+          const ahead = ax * d.x + az * d.z;
+          if (ahead < -g.s || ahead > reach || p.y > g.s * 8) continue;
+          const side = ax * d.z - az * d.x; // a qué lado de tu línea queda el tronco
+          const need = g.s * 1.35 + 3 - Math.abs(side);
+          if (need > 0) shift((side > 0 ? -1 : 1) * d.z, (side > 0 ? 1 : -1) * d.x, need, Math.max(0, ahead - g.s));
+        }
+      } else if (r.type === 'aurora') {
+        for (const a of archesOf(r)) {
+          const nx = Math.sin(a.yaw);
+          const nz = Math.cos(a.yaw);
+          const vn = d.x * nx + d.z * nz;
+          const dist = (a.x - p.x) * nx + (a.z - p.z) * nz;
+          const tube = a.R * 0.17 + 2.6;
+          const ahead = Math.abs(vn) > 0.15 ? dist / vn : Math.abs(dist) < tube ? 0 : -1;
+          if (ahead < -tube || ahead > reach) continue;
+          const hx = p.x + d.x * Math.max(0, ahead) - a.x;
+          const hz = p.z + d.z * Math.max(0, ahead) - a.z;
+          const s = hx * nz - hz * nx; // posición a lo ancho del arco
+          const y = p.y / 1.12;
+          const rr = Math.hypot(s, y);
+          const leg = tube + a.R * 0.16 * Math.max(0, 1 - y / a.R); // abajo es más ancho
+          if (Math.abs(rr - a.R) > leg) continue;
+          if (rr < a.R + leg * 0.35 && y < a.R * 0.8) shift(-Math.sign(s) * nz, Math.sign(s) * nx, rr - a.R + leg, Math.max(0, ahead));
+          else if (rr >= a.R && y < a.R * 0.8) shift(Math.sign(s) * nz, -Math.sign(s) * nx, a.R + leg - rr, Math.max(0, ahead));
+          else up += (rr < a.R ? -1 : 1) * Math.min(18, ((leg - Math.abs(rr - a.R)) / Math.max(0.3, Math.max(0, ahead) / Math.max(speed, 6))) * 1.4);
+        }
+      }
+    }
+    return up;
   };
 
   const built = new THREE.Vector3(1e9, 0, 1e9);

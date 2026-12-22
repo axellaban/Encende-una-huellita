@@ -547,14 +547,16 @@ export function tuftGeometry(tier) {
   return g;
 }
 let tuftMat = null;
+// Quiénes caminan por el pasto (vos, tu mascota y dos más): las matas se abren a su paso. x, z y cuánto (0 = nadie).
+export const uFeet = { value: [new THREE.Vector3(0, 0, 0), new THREE.Vector3(0, 0, 0), new THREE.Vector3(0, 0, 0), new THREE.Vector3(0, 0, 0)] };
 export function tuftMaterial(ground = '#ffffff') {
   if (tuftMat) return tuftMat;
   tuftMat = new THREE.MeshLambertMaterial({ map: bladeTexture(), alphaTest: 0.4, side: THREE.DoubleSide });
   tuftMat.userData.noSnow = true; // el invierno lo resuelve su propio color (nace de la nieve)
   const uBase = { value: new THREE.Color(ground) };
   tuftMat.onBeforeCompile = (sh) => {
-    Object.assign(sh.uniforms, { uTime, uFrost, uBase });
-    sh.vertexShader = `uniform float uTime; uniform float uFrost; varying float vTh; varying float vTr;\n${WIND_GLSL}${sh.vertexShader}`
+    Object.assign(sh.uniforms, { uTime, uFrost, uBase, uFeet });
+    sh.vertexShader = `uniform float uTime; uniform float uFrost; uniform vec3 uFeet[4]; varying float vTh; varying float vTr;\n${WIND_GLSL}${sh.vertexShader}`
       .replace('#include <begin_vertex>', `#include <begin_vertex>
         vec3 ip = vec3(0.0);
         #ifdef USE_INSTANCING
@@ -569,6 +571,14 @@ export function tuftMaterial(ground = '#ffffff') {
         transformed.z += bend * 0.17;
         transformed.y -= bend * 0.07;
         transformed.y -= 0.3 * uFrost; // en invierno la nieve tapa el pie de la mata: sólo asoman las puntas
+        // Se aplastan y se abren bajo los pies.
+        for (int i = 0; i < 4; i++) {
+          vec2 away = ip.xz - uFeet[i].xy;
+          float fd = length(away);
+          float press = uFeet[i].z * (1.0 - smoothstep(0.12, 0.78, fd));
+          transformed.xz += away / max(fd, 0.05) * press * position.y * 0.62;
+          transformed.y -= press * position.y * 0.5;
+        }
         // Cerca de la cámara se achican (no tapan la vista); de lejos se funden con el suelo.
         float camD = distance((modelMatrix * vec4(ip, 1.0)).xz, cameraPosition.xz);
         transformed *= mix(0.25, 1.0, smoothstep(1.1, 4.0, camD)) * (1.0 - smoothstep(46.0, 62.0, camD));`);
@@ -595,6 +605,6 @@ export function tuftMaterial(ground = '#ffffff') {
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
         totalEmissiveRadiance += diffuseColor.rgb * vTh * vTh * 0.14;`);
   };
-  tuftMat.customProgramCacheKey = () => 'mata-1';
+  tuftMat.customProgramCacheKey = () => 'mata-2';
   return tuftMat;
 }

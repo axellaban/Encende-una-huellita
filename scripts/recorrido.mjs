@@ -356,6 +356,14 @@ async function full(b, tag, dev) {
     const houses = await p.waitForFunction(() => window.__huellita.xmas.village.count > 0, null, { timeout: 15000 * SLOW }).then(() => p.evaluate(() => window.__huellita.xmas.village.count), () => 0);
     check(tag, 'Navidad: el pueblito alrededor del jardín', houses > 0, `${houses} casas`);
   }
+  if (await p.evaluate(() => !!window.__huellita.xmas?.village)) {
+    // Entrar a una casita, mirar adentro y salir caminando.
+    const inside = await p.evaluate(() => { const H = window.__huellita; const h = H.xmas.village.houses.slice().sort((a, b) => Math.hypot(a.x, a.z) - Math.hypot(b.x, b.z))[0]; if (!h) return false; H.indoors.enter(h); return true; })
+      && await p.waitForFunction(() => window.__huellita.indoors.on && !window.__huellita.indoors.busy, null, { timeout: 40000 * SLOW }).then(() => true, () => false);
+    if (inside) await p.evaluate(() => document.querySelector('#home-exit').click());
+    const outside = inside && await p.waitForFunction(() => !window.__huellita.indoors.on && !window.__huellita.indoors.busy, null, { timeout: 30000 * SLOW }).then(() => true, () => false);
+    check(tag, 'Navidad: entrar a una casita y salir', inside && outside, `adentro ${inside}, afuera ${outside}`);
+  }
   if (await p.evaluate(() => !!window.__huellita.xmas?.lake)) {
     await p.evaluate(() => { const H = window.__huellita; const l = H.xmas.lake.center; H.controls.placePlayer(new H.THREE.Vector3(l.x, 0, l.z + 4), new H.THREE.Vector3(l.x, 0, l.z - 4)); H.controls.snapFollow(); });
     await p.keyboard.down('w');
@@ -440,6 +448,19 @@ async function full(b, tag, dev) {
       check(tag, 'Viaje: volver a subir lejos del jardín', again);
     }
     if (board) {
+      // Estrellarse: el trineo se rompe, te apagás un ratito, tu mascota te trae de vuelta y se puede volar de nuevo.
+      const crashed = flying && await p.evaluate(() => { const r = window.__huellita.xmas.ride; if (r.mode !== 'fly') return false; r.rig.position.set(-150, 10, 150); r.crashNow('nieve'); return r.mode === 'crash'; });
+      const saved = crashed && await p.waitForFunction(() => !window.__huellita.sleighing && window.__huellita.xmas.ride.mode === 'parked' && !document.body.classList.contains('crashed'), null, { timeout: 90000 * SLOW }).then(() => true, () => false);
+      check(tag, 'Choque: tu mascota te trae de vuelta', saved, await p.evaluate(() => window.__huellita.xmas.ride.mode));
+      if (saved) {
+        await p.evaluate(() => { const H = window.__huellita; H.controls.placePlayer(new H.THREE.Vector3(150, 0, 150), new H.THREE.Vector3(100, 0, 200)); H.controls.snapFollow(); });
+        const offer = await p.waitForFunction(() => !document.querySelector('#call-sleigh').hidden, null, { timeout: 15000 * SLOW }).then(() => true, () => false);
+        if (offer) await p.evaluate(() => document.querySelector('#call-sleigh').click());
+        const near = offer && await p.waitForFunction(() => { const H = window.__huellita; return H.xmas.ride.mode === 'parked' && H.xmas.ride.boardDistance(H.controls.player.pos) < 30; }, null, { timeout: 90000 * SLOW }).then(() => true, () => false);
+        check(tag, 'Viaje: llamar al trineo desde lejos', near, await p.evaluate(() => { const H = window.__huellita; return `${H.xmas.ride.mode}, a ${H.xmas.ride.boardDistance(H.controls.player.pos).toFixed(1)} m`; }));
+        await p.evaluate(() => window.__huellita.boardSleigh());
+        await p.waitForFunction(() => window.__huellita.xmas.ride.mode === 'fly', null, { timeout: 60000 * SLOW }).catch(() => {});
+      }
       await p.evaluate(() => document.querySelector('#sh-home')?.click());
       const landed = await p.waitForFunction(() => !window.__huellita.sleighing, null, { timeout: 150000 * SLOW }).then(() => true, () => false);
       check(tag, 'Navidad: volver con el trineo y bajarse', landed, await p.evaluate(() => window.__huellita.xmas.ride.mode));

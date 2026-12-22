@@ -18,7 +18,8 @@ inject();
 import { connect, myTokens } from './api.js';
 import { downloadDemoBackup } from './migrate.js';
 import { regionsNear, TYPES as PLACE_TYPES } from './scene/regions.js';
-import { buildWorld, SPAWN, HALL_CENTER, ROOM_R, uTime, creekZ, CREEK_HALF, onPath, insideHall, inCorridor, onBridge, inWater, groundY, setIceLake, onIce } from './scene/world.js';
+import { crossedTogether, crossedLabel } from './bridge.js';
+import { buildWorld, SPAWN, HALL_CENTER, ROOM_R, uTime, creekZ, CREEK_HALF, onPath, insideHall, inCorridor, onBridge, inWet, groundY, setIceLake, onIce } from './scene/world.js';
 import { buildHall, SLOTS_PER_FLOOR, EASEL_POS } from './scene/hall.js';
 import { createControls } from './scene/controls.js';
 import { createLanterns, setXmasLanterns } from './scene/lanterns.js';
@@ -29,7 +30,7 @@ import { createSpirits, MEADOW } from './scene/spirits.js';
 import { loadPetKit, setPetFur, setUltraPets, setXmasPets } from './scene/petRig.js';
 import { createHeaven, FLOORS, NIGHT } from './scene/heaven.js';
 import { updatePeek } from './scene/peek.js';
-import { setFrost } from './scene/flora.js';
+import { setFrost, uFeet } from './scene/flora.js';
 import { navidadOn, setNavidadChoice, loadNavidadKit, applyWinter, snowCover, createNavidad, SNOW_GOAL } from './scene/navidad.js';
 import { createCharacter, setUltraCharacters, setXmasHats } from './scene/character.js';
 import { createOfferFx } from './scene/gifts3d.js';
@@ -55,37 +56,45 @@ import { GUIDE_STEPS, ART, renderGuide } from './guide.js';
   const colors = ['#2b3f86', '#e88aa8', '#b9c47a', '#4f9aa0', '#e8743b', '#b9a3d6', '#d9474f'];
   const fw = 64;
   const c = document.createElement('canvas');
-  c.width = colors.length * (fw + 12);
-  c.height = 84;
+  c.width = colors.length * (fw + 12) * 2;
+  c.height = 168;
   const g = c.getContext('2d');
+  g.scale(2, 2);
   g.strokeStyle = 'rgba(40,20,20,.55)';
   g.lineWidth = 2;
   g.beginPath();
   g.moveTo(0, 3);
-  g.lineTo(c.width, 3);
+  g.lineTo(c.width / 2, 3);
   g.stroke();
+  // Papel picado de verdad: banderitas con recortes calados (se ve lo de atrás), cada una con su motivo.
+  const cut = (fn) => { g.globalCompositeOperation = 'destination-out'; g.fillStyle = '#000'; fn(); g.globalCompositeOperation = 'source-over'; };
+  const dot = (x, y, r, ry = r, a = 0) => { g.beginPath(); g.ellipse(x, y, r, ry, a, 0, Math.PI * 2); g.fill(); };
+  const petal = (x, y, n, r, l, w) => { for (let k = 0; k < n; k++) { const a = (k / n) * Math.PI * 2 - Math.PI / 2; dot(x + Math.cos(a) * r, y + Math.sin(a) * r, l, w, a); } };
+  const motifs = [
+    (x, y) => { dot(x, y + 6, 8, 6.5); dot(x - 11, y - 1, 3, 4.4, -0.4); dot(x - 4, y - 7.5, 3.2, 4.8); dot(x + 4, y - 7.5, 3.2, 4.8); dot(x + 11, y - 1, 3, 4.4, 0.4); }, // huellita
+    (x, y) => { petal(x, y, 8, 9.5, 5, 2.5); dot(x, y, 3.4); }, // cempasúchil
+    (x, y) => { dot(x - 6, y - 3, 4.6, 5.2); dot(x + 6, y - 3, 4.6, 5.2); g.beginPath(); g.moveTo(x, y + 2); g.lineTo(x - 2.6, y + 7); g.lineTo(x + 2.6, y + 7); g.fill(); for (let k = -2; k <= 2; k++) g.fillRect(x + k * 4 - 1, y + 10.5, 2, 5); }, // calaverita
+    (x, y) => { g.beginPath(); g.moveTo(x, y + 12); g.bezierCurveTo(x - 20, y - 2, x - 9, y - 14, x, y - 4); g.bezierCurveTo(x + 9, y - 14, x + 20, y - 2, x, y + 12); g.fill(); }, // corazón
+    (x, y) => { for (let k = 0; k < 6; k++) { g.save(); g.translate(x, y); g.rotate((k * Math.PI) / 3); g.fillRect(-1.3, 2, 2.6, 12); g.fillRect(-4.5, 7.5, 9, 2.1); g.restore(); } }, // copo de nieve
+  ];
   colors.forEach((col, i) => {
     const x = i * (fw + 12) + 6;
+    const cx = x + fw / 2;
     g.fillStyle = col;
     g.beginPath();
     g.moveTo(x, 4);
     g.lineTo(x + fw, 4);
-    g.lineTo(x + fw, 52);
-    g.arc(x + fw / 2, 52, fw / 2, 0, Math.PI);
+    g.lineTo(x + fw, 66);
+    const n = 5;
+    for (let k = 0; k < n; k++) g.quadraticCurveTo(x + fw - ((k + 0.5) * fw) / n, 82, x + fw - ((k + 1) * fw) / n, 66);
     g.closePath();
     g.fill();
-    // Carita de calavera.
-    const cx = x + fw / 2;
-    g.fillStyle = 'rgba(30,14,20,.85)';
-    g.beginPath(); g.arc(cx - 11, 44, 7, 0, Math.PI * 2); g.fill();
-    g.beginPath(); g.arc(cx + 11, 44, 7, 0, Math.PI * 2); g.fill();
-    g.beginPath(); g.moveTo(cx, 52); g.lineTo(cx - 4, 59); g.lineTo(cx + 4, 59); g.fill();
-    g.fillStyle = 'rgba(255,255,255,.85)';
-    g.beginPath(); g.arc(cx - 12, 42, 2.2, 0, Math.PI * 2); g.fill();
-    g.beginPath(); g.arc(cx + 10, 42, 2.2, 0, Math.PI * 2); g.fill();
-    g.strokeStyle = 'rgba(30,14,20,.7)';
-    g.lineWidth = 2;
-    for (let k = -2; k <= 2; k++) { g.beginPath(); g.moveTo(cx + k * 5, 64); g.lineTo(cx + k * 5, 70); g.stroke(); }
+    cut(() => {
+      motifs[i % motifs.length](cx, 37);
+      for (const s of [-1, 1]) for (let k = 0; k < 4; k++) dot(cx + s * (fw / 2 - 5.5), 16 + k * 14, 1.7, 3.2);
+      for (let k = 0; k < 5; k++) { dot(x + ((k + 0.5) * fw) / 5, 67, 2.3); dot(x + ((k + 0.5) * fw) / 5, 11, 2.6, 1.5); }
+      for (let k = 1; k < 5; k++) { const px = x + (k * fw) / 5; g.beginPath(); g.moveTo(px, 55); g.lineTo(px + 3, 59.5); g.lineTo(px, 64); g.lineTo(px - 3, 59.5); g.fill(); }
+    });
   });
   document.documentElement.style.setProperty('--picado-url', `url(${c.toDataURL()})`);
   // Grano sutil para los paneles.
@@ -104,7 +113,8 @@ import { GUIDE_STEPS, ART, renderGuide } from './guide.js';
   void PICADO_COLORS;
 }
 import { portraitCanvas } from './scene/textures.js';
-import { setMusic, setSounds, isMusicOn, isSoundsOn, sparkle, tick, pauseAll, ding, setRiver, setMood, step, boop, clink, liftDoors, liftHum, petVoice, jingle, setWinter, setFire, skate, penguinChirp, bells, starChime } from './audio.js';
+import { setMusic, setSounds, isMusicOn, isSoundsOn, sparkle, tick, pauseAll, ding, setRiver, setMood, step, boop, clink, liftDoors, liftHum, petVoice, jingle, setWinter, setFire, setFlightWind, skate, penguinChirp, pageTurn, bells, starChime, crash, heart } from './audio.js';
+import { createIndoors } from './indoors.js';
 import { TIERS, isMobile, pickTier, savedQuality, saveQuality, stepDownForSession, bootOk, bootAlive, createQualityMonitor, createAdaptiveResolution, reducedMotion } from './quality.js';
 import { FEATURED } from '../server/seed.js';
 
@@ -194,8 +204,17 @@ try {
 
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(60, innerWidth / innerHeight, 0.05, 1700); // lejos: las montañas de las afueras llegan a 1200 m
-const INTRO_FROM = new THREE.Vector3(24, 26, 80);
-const INTRO_LOOK = new THREE.Vector3(HALL_CENTER.x, 1, HALL_CENTER.z);
+// Mientras esperás en la entrada: la plazoleta con el árbol prendido, el salón y las montañas, con la cámara que respira.
+const INTRO_FROM = new THREE.Vector3(5, 5.4, 52);
+const INTRO_LOOK = new THREE.Vector3(0, 7.2, 8);
+let entered = false;
+function waitingShot(t) {
+  const a = reduced ? 0.12 : Math.sin(t * 0.09) * 0.26;
+  const tall = camera.aspect < 0.8;
+  const R = tall ? 36 : 28;
+  camera.position.set(Math.sin(a) * R, (tall ? 6.4 : 5.2) + Math.sin(t * 0.13) * 0.5, 20 + Math.cos(a) * R);
+  camera.lookAt(0, tall ? 10.5 : 9.5, 8);
+}
 const ENTRY_LOOK = new THREE.Vector3(EASEL_POS.x, 2.6, EASEL_POS.z);
 // El personaje empieza en el camino de pétalos, frente a la ofrenda.
 const ENTRY_POS = new THREE.Vector3(EASEL_POS.x, 0, EASEL_POS.z + 4.8);
@@ -278,6 +297,7 @@ function showEntryReady() {
   $('#garden-loading').hidden = true;
   $('#enter').disabled = false;
   $('#enter').hidden = false;
+  setTimeout(() => $('#splash')?.classList.add('ready'), 350); // el dibujo se va y queda el jardín de verdad
 }
 
 function setupRenderer() {
@@ -683,10 +703,13 @@ async function buildScene() {
   controls.teleportCamera(INTRO_FROM, INTRO_LOOK);
   controls.onLeaveFocus(() => { if (!sheetEl.hidden) closeSheet(); });
 
+  // En el obituario, deslizar de costado pasa a la huellita de al lado.
+  controls.onSwipe((dir) => { if (obit) obitStep(dir); });
   controls.onTap((e) => {
     if (document.body.classList.contains('intro')) return skipIntro();
     if (sleighing) return;
     if (!sheetEl.hidden) { closeSheet(); return; }
+    if (indoors?.on) { if (indoors.tap((list) => cast(e, list)) === 'spirit') tapSpirit(spirits.companion); hideHint(); return; }
     const hit = cast(e, [...hall.pickables(), ...hall.blockers, ...(world.colliders.up ? (currentFloor() === FLOORS - 1 && xmas?.rideUp ? xmas.upPickables : []) : [...cozy.pickables, ...(xmas?.pickables ?? [])]), ...spirits.pickables, ...elevator.hits, ...(tome3d?.visible ? [tome3d.hit] : []), ...world.walkable]);
     if (!hit) return;
     // Un reno: sacude la cabeza y suena su cascabel.
@@ -739,13 +762,23 @@ async function buildScene() {
     hideHint();
   });
   controls.onHover((e) => {
+    if (indoors?.on) return;
     const hit = cast(e, [...hall.pickables(), ...hall.blockers, ...(world.colliders.up ? (currentFloor() === FLOORS - 1 && xmas?.rideUp ? xmas.upPickables : []) : [...cozy.pickables, ...(xmas?.pickables ?? [])]), ...spirits.pickables, ...elevator.hits, ...(tome3d?.visible ? [tome3d.hit] : [])]);
     const key = hit && hit.distance < 16 ? slotKeyFromHit(hit.object) : null;
     hall.setHover(key);
     canvas.style.cursor = hit && hit.distance < 16 && (key !== null || (hit.object.userData.kind && hit.object.userData.kind !== 'wall')) ? 'pointer' : '';
   });
   controls.onMove(hideHint);
-  if (new URLSearchParams(location.search).has('debug')) window.__huellita = { controls, camera, scene, renderer, get aoPass() { return aoPass; }, THREE, get xmas() { return xmas; }, boardSleigh: () => boardSleigh(), regions: (x, z, R) => regionsNear(x, z, R), eve: () => { eveTest = true; eveAt = -1e9; }, lanterns, get sleighing() { return sleighing; }, spirits, elevator, get me() { return me; }, get world() { return world; }, hall, qualityMonitor, adaptive, get quality() { return activeTierName; }, startWalk: (id) => startWalk(memorials.find((m) => m.id === id)),
+  indoors = createIndoors({
+    scene, camera, renderer, world, controls, spirits, getMe: () => me, getXmas: () => xmas, toast, haptic, sit: sitOnSofa, wait: later, reduced,
+    // La foto del hogar: con quien paseás; si no, la tuya; si no, Luca.
+    photoFor: () => {
+      const m = (walking && memorials.find((x) => x.id === walking.id)) || memorials.find((x) => isMine(x)) || memorials.find((x) => x.featured) || memorials[0];
+      return m ? { name: m.name, texture: hall.petTexture(m) } : null;
+    },
+  });
+  $('#home-exit').onclick = () => indoors.leave();
+  if (new URLSearchParams(location.search).has('debug')) window.__huellita = { controls, camera, scene, renderer, get aoPass() { return aoPass; }, THREE, get xmas() { return xmas; }, boardSleigh: () => boardSleigh(), regions: (x, z, R) => regionsNear(x, z, R), eve: () => { eveTest = true; eveAt = -1e9; }, lanterns, get sleighing() { return sleighing; }, spirits, elevator, get indoors() { return indoors; }, get me() { return me; }, get world() { return world; }, hall, qualityMonitor, adaptive, get quality() { return activeTierName; }, startWalk: (id) => startWalk(memorials.find((m) => m.id === id)),
     goFloor: (f) => goFloor(f, true, true),
     ogCard: async (id) => { const m = memorials.find((x) => x.id === id); return (await drawOgCard(m, photoSrc(m))).toDataURL('image/jpeg', 0.88); } };
 
@@ -780,6 +813,7 @@ async function buildScene() {
     uTime.value = t;
     tome3d?.update(t);
     controls.update(dt);
+    if (!entered && !introDone) waitingShot(t);
     // Lo que queda entre la cámara y tu personaje se cala para no taparlo (scene/peek.js).
     updatePeek(renderer, camera, peekAt.copy(controls.player.pos).setY(controls.player.pos.y + 0.75), controls.mode === 'follow' && !controls.flying);
     const P = controls.player;
@@ -789,7 +823,8 @@ async function buildScene() {
       if (sleighing) { sleighKeys(inp); if (sleighTurbo) inp.boost = true; }
       ride.update(dt, t, inp);
       if (sleighing) {
-        ride.seatWorld(P.pos);
+        if (ride.mode === 'crash') P.pos.copy(ride.thrown.pos);
+        else ride.seatWorld(P.pos);
         P.heading = ride.yaw;
         P.speed = 0;
         P.moving = false;
@@ -799,12 +834,22 @@ async function buildScene() {
       }
     }
     if (!world.colliders.up) world.updateOpen?.(P.pos.x, P.pos.z);
+    // El pasto se abre bajo tus pies y los de tu mascota.
+    uFeet.value[0].set(P.pos.x, P.pos.z, sleighing || controls.gliding ? 0 : 1);
+    { const c = spirits.companion; if (c) uFeet.value[1].set(c.pos.x, c.pos.z, c.fade * 0.85); else uFeet.value[1].z = 0; }
+    // La ventisca: se oye, zarandea al trineo y te da ganas de meterte en una casita.
+    if (xmas) {
+      const st = indoors?.on || world.colliders.up ? 0 : xmas.storm;
+      if (xmas.ride) xmas.ride.gust = st;
+      if (!sleighing && Math.abs(st - stormHeard) > 0.04) { stormHeard = st; setFlightWind(st * 0.8); }
+      if (st > 0.4 && !stormSaid && introDone && !sleighing && !insideHall(P.pos.x, P.pos.z)) { stormSaid = true; toast('🌬️ Se levantó una ventisca. En las casitas del pueblito está el fuego prendido: acercate a una puerta y entrá.', null, true); }
+    }
     me.group.position.copy(P.pos);
     me.group.rotation.y = P.heading;
-    if (sleighing && sleighRide) me.group.quaternion.copy(sleighRide.seatQuat);
+    if (sleighing && sleighRide) me.group.quaternion.copy(sleighRide.mode === 'crash' ? sleighRide.thrown.quat : sleighRide.seatQuat);
     me.leashing = !!(walking && spirits.companion && spirits.companion.state === 'follow');
     const skating = controls.skating;
-    if (me.mug && !me.sitting) me.holdMug(null);
+    if (me.mug && !me.sitting && !me.cup) me.holdMug(null);
     me.update(dt, { speed: skating ? P.speed * 0.42 : P.speed, turn: P.turn, gliding: controls.gliding || (skating && (P.speed > 2.4 || controls.spinning)) });
     if (skating && xmas?.lake) skateTick(dt, P);
     else skateMarkD = 0;
@@ -831,6 +876,9 @@ async function buildScene() {
         const distHall = Math.round(Math.hypot(P.pos.x - HALL_CENTER.x, P.pos.z - HALL_CENTER.z));
         const farOut = !world.colliders.up && Math.hypot(P.pos.x, P.pos.z) > 62;
         retBtn.hidden = !farOut;
+        // Lejos y sin el trineo: lo llamás y baja del cielo al lado tuyo.
+        const R0 = activeRide();
+        $('#call-sleigh').hidden = !(farOut && R0?.comeTo && !R0.upper && !sleighing && R0.mode === 'parked' && R0.boardDistance(P.pos) > 24 && !indoors?.on);
         if (farOut && $('#return-dist')) $('#return-dist').textContent = `· ${distHall} m`;
       }
     }
@@ -839,6 +887,7 @@ async function buildScene() {
     if ((calmT > 0) !== hudAway) { hudAway = calmT > 0; document.body.classList.toggle('moving', hudAway); }
     heaven.follow(camera.position);
     heaven.update(dt, t);
+    indoors?.update(dt, t);
     mist?.update(world.fog);
     if (sunShadows) {
       // De día (arriba) hay sombras; de noche, en el jardín, no.
@@ -860,9 +909,9 @@ async function buildScene() {
         stepT = 1;
         const x = P.pos.x;
         const z = P.pos.z;
-        const wet = !world.colliders.up && inWater(x, z);
+        const wet = !world.colliders.up && !indoors?.on && inWet(x, z);
         if (wet) spirits?.splash(x, z, Math.min(1.25, Math.max(0.6, P.speed / 2.2)));
-        const surf = world.colliders.up ? 'cloud' : controls.skating ? 'ice' : onBridge(x, z, 0.1) ? 'wood' : wet ? 'water' : insideHall(x, z) ? 'wood' : onPath(x, z, 0.1) ? 'stone' : NAVIDAD ? 'snow' : 'grass';
+        const surf = indoors?.on ? 'wood' : world.colliders.up ? 'cloud' : controls.skating ? 'ice' : onBridge(x, z, 0.1) ? 'wood' : wet ? 'water' : insideHall(x, z) ? 'wood' : onPath(x, z, 0.1) ? 'stone' : NAVIDAD ? 'snow' : 'grass';
         if (surf !== 'ice') step(surf);
         if (surf === 'snow') xmas?.footprint(x, z, P.heading);
       }
@@ -877,7 +926,7 @@ async function buildScene() {
     moodT -= dt;
     if (moodT < 0) {
       moodT = 1;
-      setMood(heaven.k > 0.4 ? 'sky' : insideHall(P.pos.x, P.pos.z) ? 'hall' : 'garden');
+      setMood(heaven.k > 0.4 ? 'sky' : indoors?.on || insideHall(P.pos.x, P.pos.z) ? 'hall' : 'garden');
     }
     // Al caminar se levantan pétalos de cempasúchil de los pies (en el jardín y el salón).
     if (P.moving && !world.colliders.up && !reduced) {
@@ -904,7 +953,7 @@ async function buildScene() {
       const d = Math.abs(P.pos.z - creekZ(P.pos.x)) - CREEK_HALF;
       setRiver(world.colliders.up ? 0 : Math.max(0, 1 - d / 16) ** 1.6);
       // El fuego de la fogata crepita al acercarte.
-      if (xmas?.fire) setFire(world.colliders.up ? 0 : Math.max(0, 1 - P.pos.distanceTo(xmas.fire.center) / 12) ** 1.5);
+      if (xmas?.fire && !indoors?.on) setFire(world.colliders.up ? 0 : Math.max(0, 1 - P.pos.distanceTo(xmas.fire.center) / 12) ** 1.5);
     }
     // Tus pasos sobre el puente (o cerca del agua) y tu mascota encienden el plancton del río.
     if (!world.colliders.up) {
@@ -1767,6 +1816,7 @@ function fillSheet(m) {
   $('#s-candle').classList.toggle('lit', lit);
   $('#s-pass').hidden = true; // (la invitación va en el botón de la vela)
   $('#s-pass-label').textContent = `Pasá la luz: invitá a alguien a encenderle una vela a ${m.name}`;
+  fillBridge(m);
   maybeOgCard(m);
   if (obit && current?.id === m.id) fillObit(m);
   $('#s-candle-label').innerHTML = lit ? 'Tu vela brilla · <b>Pasá la luz a alguien</b>' : 'Encender una vela';
@@ -1949,6 +1999,61 @@ function updateMemorial(m) {
     current = { ...current, ...m };
     fillSheet(current);
   }
+}
+
+// Cruzaron el puente por la misma época: quienes partieron cerca de su fecha, con una vela para cada una.
+function fillBridge(m) {
+  const box = $('#s-bridge');
+  const near = crossedTogether(m, memorials);
+  const key = near.map(({ m: o }) => `${o.id}:${didToday('c', o.id) ? 1 : 0}`).join();
+  if (box.dataset.for === `${m.id}|${key}`) return;
+  box.dataset.for = `${m.id}|${key}`;
+  box.hidden = !near.length;
+  box.textContent = '';
+  if (!near.length) return;
+  const el = (tag, cls, text = '') => Object.assign(document.createElement(tag), { className: cls, textContent: text });
+  box.append(el('h3', '', '🌈 Cruzaron el puente por la misma época'), el('p', 'tiny', `Capaz que ${m.name} no cruzó sin compañía.`));
+  const row = el('div', 'bridge-pets');
+  for (const { m: o, days } of near) {
+    const b = el('button', 'bridge-pet');
+    b.classList.toggle('lit', didToday('c', o.id));
+    const img = el('img', '');
+    img.src = photoSrc(o);
+    img.alt = '';
+    img.loading = 'lazy';
+    b.append(img, el('b', '', o.name), el('span', '', crossedLabel(days)));
+    b.setAttribute('aria-label', `Visitar a ${o.name}, partió ${crossedLabel(days)}`);
+    b.onclick = () => { haptic(8); visit(o); };
+    row.append(b);
+  }
+  box.append(row);
+  const dark = near.filter(({ m: o }) => !didToday('c', o.id));
+  if (!dark.length) { box.append(el('p', 'tiny bridge-lit', '🕯️ Hoy todas tienen tu luz.')); return; }
+  const all = el('button', 'btn soft wide', dark.length === 1 ? `🕯️ Encenderle una vela a ${dark[0].m.name}` : `🕯️ Encenderle una vela a cada una (${dark.length})`);
+  all.onclick = async () => {
+    all.disabled = true;
+    let n = 0;
+    let last = null;
+    try {
+      for (const { m: o } of dark) {
+        const r = await api.candle(o.id, who());
+        markToday('c', o.id);
+        if (!r.already) { n++; last = r; }
+        const i = memorials.findIndex((x) => x.id === o.id);
+        if (i >= 0) memorials[i] = { ...memorials[i], ...r.memorial };
+        releaseLantern(r.memorial, { burst: true });
+      }
+    } catch (err) { toast(err.message); }
+    hall?.render(memorials);
+    if (n) {
+      sparkle();
+      haptic([10, 40, 16]);
+      toast(n === 1 ? `🕯️ Tu luz ya acompaña a ${last.memorial.name}` : `🕯️ Encendiste ${n} velas. Nadie se queda a oscuras.`);
+      afterGesture('candle', last);
+    }
+    if (current?.id === m.id) fillBridge(m);
+  };
+  box.append(all);
 }
 
 function releaseLantern(m, { burst = false } = {}) {
@@ -2373,6 +2478,8 @@ function openMenu() {
   $('#opt-watercolor').checked = watercolorOn();
   $('#opt-watercolor').disabled = !watercolor;
   $('#opt-navidad').checked = NAVIDAD;
+  $('#row-choques').hidden = !NAVIDAD;
+  $('#opt-choques').checked = store.get('huellita.choques') !== '0';
   const q = savedQuality();
   syncQualityStatus();
   $('#q-ultra').hidden = isMobile(); // Ultra es sólo para escritorio
@@ -2395,6 +2502,7 @@ $('#opt-watercolor').onchange = (e) => {
   store.set('huellita.watercolor', e.target.checked ? '1' : '0');
   if (watercolor) watercolor.amount = e.target.checked ? 1 : 0;
 };
+$('#opt-choques').onchange = (e) => { store.set('huellita.choques', e.target.checked ? '1' : '0'); };
 $('#opt-navidad').onchange = (e) => {
   setNavidadChoice(e.target.checked);
   toast(e.target.checked ? '🎄 Preparando la Navidad…' : '🌼 Volviendo al jardín de siempre…');
@@ -3258,12 +3366,18 @@ function sitOnSofa(sofa) {
   if (mug) me.holdMug(mug);
   toast(mug ? '☕ Un chocolate calentito junto al fuego…' : sofa.fire ? '🔥 Calentándote las manos junto al fuego…' : '🛋️ Descansando un ratito en el salón…', null, true);
 }
+let stormHeard = 0;
+let stormSaid = false;
+let indoors = null; // las casitas del pueblito por dentro (indoors.js)
 function computeAction() {
   if (!controls || !hall || !introDone) return null;
   const P = controls.player;
   if (sleighing) return null;
   if (controls.skating) return { kind: 'skate', ic: '⛸️', lbl: 'Hacer una pirueta', key: 'skate', run: skateSpin };
   if (me?.sitting) return { kind: 'sofa', ic: '🛋️', lbl: 'Levantarse', key: 'stand', run: () => { me.sitting = false; haptic(6); } };
+  if (indoors?.on) return indoors.action(P) || { kind: 'gestures', ic: '🤍', lbl: 'Gestos', key: 'g', run: null };
+  const hs = currentFloor() === 0 && indoors?.door(P.pos);
+  if (hs) return { kind: 'door', ic: '🚪', lbl: indoors.label(hs), key: `door:${hs.h}`, run: () => indoors.enter(hs) };
   const nearSofa = hall.nearestSofa?.(P.pos);
   if (nearSofa) return { kind: 'sofa', ic: '🛋️', lbl: 'Sentarse', key: 'sit', run: () => sitOnSofa(nearSofa) };
   const fireSeat = currentFloor() === 0 && xmas?.fire?.nearestSeat(P.pos);
@@ -3912,6 +4026,7 @@ function renderTomePage(i) {
   folio.textContent = `— ${i + 1} —`;
   el.append(folio);
   $('#tome-count').textContent = `${i + 1} de ${pages.length}`;
+  store.set('huellita.tome', i); // el señalador: dónde quedaste
   $('#tome-prev').disabled = i === 0;
   $('#tome-next').disabled = i === pages.length - 1;
 }
@@ -3922,7 +4037,7 @@ function turnTome(dir) {
   tomeBusy = true;
   const el = $('#tome-page');
   haptic(6);
-  tick?.();
+  pageTurn();
   if (reduced) { tomeIdx = next; renderTomePage(tomeIdx); tomeBusy = false; return; }
   el.classList.add(dir > 0 ? 'out-next' : 'out-prev');
   setTimeout(() => {
@@ -3935,9 +4050,20 @@ function turnTome(dir) {
 function openTome() {
   closeModals();
   closeSheet();
-  tomeIdx = 0;
-  renderTomePage(0);
+  // Con el señalador, el libro se abre donde lo dejaste (si lo terminaste, vuelve a empezar).
+  const n = tomePages().length;
+  const mark = Number(store.get('huellita.tome')) || 0;
+  tomeIdx = mark > 0 && mark < n - 1 ? mark : 0;
+  renderTomePage(tomeIdx);
   $('#tome').showModal();
+  pageTurn();
+  if (tomeIdx) {
+    const back = document.createElement('button');
+    back.className = 't-mark';
+    back.textContent = '🔖 Seguís donde lo dejaste · Empezar de nuevo';
+    back.onclick = () => { if (tomeBusy) return; tomeIdx = 0; pageTurn(); renderTomePage(0); };
+    $('#tome-page').prepend(back);
+  }
 }
 $('#tome-prev').onclick = () => turnTome(-1);
 $('#tome-next').onclick = () => turnTome(1);
@@ -4352,6 +4478,7 @@ function boardSleigh() {
   me.smile(6);
   haptic(12);
   hideHint();
+  ride.risk = store.get('huellita.choques') !== '0';
   const pet = walking && spirits?.seat(ride.seat) ? walking.name : null;
   sleighPet = pet;
   sleighFogBase = scene.fog ? scene.fog.density : null;
@@ -4374,6 +4501,7 @@ function boardSleigh() {
       } else if (n === 1) toast('⭐ ¡Una estrella! Seguí la flechita dorada hasta la próxima.');
     },
     onDone: leaveSleigh,
+    onCrash: sleighCrash,
   });
   const desk = matchMedia('(pointer: fine)').matches;
   if (ride.upper) {
@@ -4406,7 +4534,8 @@ function sleighHud(dt) {
   const can = ride.canTrick;
   $('#sh-loop').disabled = !can;
   $('#sh-roll').disabled = !can;
-  $('#sh-land').hidden = !(can && ride.landing());
+  $('#sh-land').hidden = ride.upper || !can;
+  if ($('#sh-danger').hidden === ride.danger) { $('#sh-danger').hidden = !ride.danger; if (ride.danger) haptic([30, 40, 30]); }
   $('#sleigh-hud').style.setProperty('--turbo', ride.turbo.toFixed(2));
   const alt = Math.max(0, ride.altitude);
   const altEl = $('#sh-alt');
@@ -4428,7 +4557,71 @@ function sleighHud(dt) {
   arrow.style.setProperty('--a', `${Math.atan2(ax, ay)}rad`);
   $('#sh-dist').textContent = dist > 950 ? `${(dist / 1000).toFixed(1).replace('.', ',')} km` : `${dist} m`;
 }
-function leaveSleigh() {
+// Te estrellaste. El trineo arde en la nieve, vos te apagás un ratito… y tu mascota, que es un espíritu y no le hace nada el
+// fuego, te encuentra y te trae de vuelta. Después arrancás de nuevo, con el trineo entero.
+let crashes = 0;
+async function sleighCrash(kind) {
+  const ride = sleighRide;
+  const me0 = me;
+  crashes++;
+  sleighTurbo = false;
+  $('#sh-turbo').classList.remove('on');
+  $('#sh-danger').hidden = true;
+  $('#toast').hidden = true;
+  document.body.classList.add('crashed');
+  me0.sitting = false;
+  crash();
+  setFire(1);
+  haptic([90, 40, 60, 30, 140]);
+  const veil = $('#crash-veil');
+  const p = $('#crash-text');
+  const say = async (txt) => { p.classList.remove('in'); await later(p.textContent ? 480 : 30); p.textContent = txt; p.classList.add('in'); };
+  veil.classList.remove('on', 'gold');
+  p.textContent = '';
+  // Quién viene a buscarte: con quien paseabas; si ibas solo, la tuya; si no, Luca.
+  const hero = (walking && memorials.find((x) => x.id === walking.id)) || memorials.find((x) => isMine(x)) || memorials.find((x) => x.featured) || memorials[0];
+  if (walking) spirits.unseat(ride.thrown.pos.clone().add(new THREE.Vector3(7, 0, 5)));
+  // La escena va con el tiempo del 3D (si el teléfono va lento, los carteles esperan al golpe).
+  const at = async (sec) => { const t0 = performance.now(); while (ride.crashT < sec && performance.now() - t0 < 9000) await later(60); };
+  await at(3.3); // primero se ve el golpe y el fuego
+  veil.hidden = false;
+  void veil.offsetWidth;
+  veil.classList.add('on');
+  heart(1);
+  later(1100).then(() => heart(0.7));
+  later(2500).then(() => heart(0.4));
+  await say(crashes > 1 ? 'Otra vez te apagaste un ratito…' : 'Te apagaste un ratito…');
+  await at(5.3);
+  if (hero && !walking) startWalk(hero, { quiet: true });
+  spirits?.call();
+  await at(6.1);
+  await say(hero ? `…pero ${hero.name} vio tu luz en la nieve.` : '…pero alguien vio tu luz en la nieve.');
+  starChime(2);
+  await at(8.4);
+  await say('Y vino a buscarte.');
+  veil.classList.add('gold');
+  starChime(4, true);
+  await later(1500);
+  setFire(0);
+  ride.recover();
+  leaveSleigh({ quiet: true });
+  spirits?.bring?.(controls.player.pos.x + Math.sin(controls.player.heading) * 1.3, controls.player.pos.z + Math.cos(controls.player.heading) * 1.3);
+  document.body.classList.remove('crashed');
+  p.classList.remove('in');
+  veil.classList.remove('on');
+  me?.smile(8);
+  me?.hug?.();
+  await later(700);
+  spirits?.treat();
+  haptic([10, 60, 10, 60, 24]);
+  const why = { nieve: 'Bajaste muy en picada', montaña: 'La montaña no se corrió', árbol: 'Ese árbol estaba ahí desde antes', pino: 'Ese pino estaba ahí desde antes', gigante: 'Un árbol gigante, y vos a fondo', hielo: 'El arco de hielo no perdona', casa: 'Casi entrás a una casita por el techo' }[kind] || 'Qué golpe';
+  toast(`🤍 ${hero ? `${hero.name} te trajo de vuelta. ` : ''}${why}. Los renos están bien y ya arreglaron el trineo.`, { label: 'Volar de nuevo', fn: () => { if (activeRide()) boardSleigh(); } });
+  await later(600);
+  veil.hidden = true;
+  veil.classList.remove('gold');
+  p.textContent = '';
+}
+function leaveSleigh({ quiet = false } = {}) {
   const ride = sleighRide;
   const away = ride.away;
   ride.resetCamera(camera);
@@ -4454,6 +4647,7 @@ function leaveSleigh() {
   const { got, total } = ride.stars;
   haptic(10);
   $('#sh-land').hidden = true;
+  if (quiet) return;
   if (away) {
     toast(sleighSaid.land ? '🛷 El trineo te espera acá' : '🛷 Bajaste. Caminá, mirá, quedate un rato: el trineo y los renos te esperan acá.');
     sleighSaid.land = true;
@@ -4511,7 +4705,8 @@ function openFog(dt) {
   const P = controls.player.pos;
   const far = THREE.MathUtils.smoothstep(Math.hypot(P.x, P.z), 120, 380);
   const high = sleighing ? THREE.MathUtils.smoothstep(P.y, 14, 150) : 0;
-  const want = gardenFog * (1 - 0.34 * far) * (1 - 0.7 * high);
+  let want = gardenFog * (1 - 0.34 * far) * (1 - 0.7 * high);
+  want *= 1 + (xmas?.storm || 0) * (sleighing ? 0.5 : 1.25);
   scene.fog.density += (want - scene.fog.density) * Math.min(1, dt * 1.5);
 }
 
@@ -4522,7 +4717,7 @@ const placeCount = () => Object.keys(places).length;
 let placeT = 0;
 let targetT = 0;
 let journeyTarget = null; // la maravilla sin descubrir más cercana (para la flecha)
-let starPetT = 32; // volando lejos, a los ~30 s aparece tu mascota hecha de estrellas
+let starPetT = 16; // volando afuera del jardín, a los ~15 s aparece tu mascota hecha de estrellas
 let starPetSeen = false;
 function onPlace(r, T) {
   if (r.type === 'jardin') return;
@@ -4585,14 +4780,14 @@ function updateJourney(dt, t) {
   }
   // Tu mascota hecha de estrellas (la que paseás; si no, la tuya; si no, Luca).
   if (!W.starPet.on) {
-    if (Math.hypot(P.x, P.z) > 170 && P.y > 18) starPetT -= dt;
+    if (Math.hypot(P.x, P.z) > 120 && P.y > 14) starPetT -= dt;
     if (starPetT < 6) {
       const own = memorials.filter((m) => isMine(m));
       const m = walking ? memorials.find((x) => x.id === walking.id) || walking : own[0] || memorials.find((x) => x.featured) || memorials[0];
       if (m) prepareStarPet(m);
     }
     if (starPetT < 0 && W.starPet.start(ride)) {
-      starPetT = 95 + Math.random() * 40;
+      starPetT = 70 + Math.random() * 30;
       starChime(9, true);
       const nm = starPetName;
       setTimeout(() => toast(starPetSeen ? `✨ ${nm} volvió a correr con vos` : `✨ Mirá el cielo… es ${nm}. Ahora corre entre las estrellas, y hoy corre con vos`), 3200);
@@ -4681,7 +4876,8 @@ function openPlaces() {
 }
 // Aterrizar donde quieras: bajarse, caminar, patinar en un lago… y volver a subir.
 function landSleigh() {
-  if (!sleighRide || !sleighing || !sleighRide.land()) return;
+  if (!sleighRide || !sleighing) return;
+  if (!sleighRide.land()) { toast('🏔️ Acá abajo no hay dónde apoyar los patines. Avanzá un poquito y probá de nuevo.'); return; }
   haptic(14);
   $('#sh-land').hidden = true;
   $('#sh-home').disabled = true;
@@ -4797,6 +4993,13 @@ $('#return-hall').onclick = () => {
   $('#return-hall').hidden = true;
   toast('🏛️ Volviste a la entrada del salón');
 };
+$('#call-sleigh').onclick = () => {
+  const P = controls.player.pos;
+  haptic([8, 40, 8]);
+  $('#call-sleigh').hidden = true;
+  if (xmas?.ride?.comeTo(P.x, P.z)) toast('🛷 ¡Ahí vienen! Los renos te escucharon.');
+  else toast('🛷 Acá no hay lugar para que bajen. Buscá un claro y llamalos de nuevo.');
+};
 $('#walk-stop').onclick = stopWalk;
 $('#walk-who').onclick = () => { if (walking) visit(memorials.find((m) => m.id === walking.id) || walking); };
 $('#s-walk-act').onclick = () => $('#s-walk').click();
@@ -4849,6 +5052,11 @@ function wireSpirits() {
   spirits.on('event', (type, a) => {
     if (type === 'bounce') return tick();
     if (type === 'splash') return step('water');
+    if (type === 'slip') {
+      skate(0.9);
+      if (a.role === 'companion') { petVoice(a.kind); once('slip', () => toast(`⛸️ ${a.name} patina de panza. ¡Qué risa!`, null, true)); }
+      return;
+    }
     if (!a) return;
     if (type === 'reunion') {
       // Te das vuelta hacia tu mascota, la abrazás y sale el corazón.
@@ -5236,6 +5444,7 @@ function skipIntro() {
 $('#enter').onclick = () => {
   if (graphicsRetry) return location.reload();
   if (graphicsLost) return;
+  entered = true;
   $('#splash').classList.add('out');
   setTimeout(() => $('#splash').remove(), 1500);
   if (store.get('huellita.music') !== '0') setMusic(true);

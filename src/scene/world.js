@@ -6,6 +6,8 @@ import { grassTexture, stoneTexture, woodTexture, floorTexture, glowTexture, blo
 import { marigoldGeometry, marigoldMaterial, buildPueblo, PALETTE } from './muertos.js';
 import { paperLantern, flickerLantern } from './lanterns.js';
 import { createTreePool, ahuehuete, crownGeometry, leafMaterial, tuftGeometry, tuftMaterial, uFrost } from './flora.js';
+import { creek, openStreamX, openStreamZ, openPondAt, riverEdge, EDGE } from './streams.js';
+import { createOpenWater } from './openwater.js';
 
 // Plano del jardín (en metros). Todo lo demás se ubica a partir de estos números.
 export const HALL_CENTER = new THREE.Vector3(0, 0, -16);
@@ -79,58 +81,55 @@ export function inLift(x, z, pad = 0) {
   return false;
 }
 // El río serpentea (dos ondas, para que no se vea dibujado con regla).
-export const creekZ = (x) => CREEK_Z + Math.sin(x * 0.07) * 3.2 + Math.sin(x * 0.19 + 1) * 0.9;
+export const creekZ = creek; // (streams.js)
 // El Puente del Arcoíris: la única forma de cruzar el río (entrar y salir del jardín).
 export const BRIDGE = { x: 0, z: CREEK_Z + Math.sin(1) * 0.9, halfW: 1.05, halfL: 4.3, arch: 1.0 };
 export const onBridge = (x, z, pad = 0) => Math.abs(x - BRIDGE.x) < BRIDGE.halfW + pad && Math.abs(z - BRIDGE.z) < BRIDGE.halfL + pad;
 // ¿Está del lado de afuera (antes de cruzar el río principal)?
 export const outside = (x, z) => z > creekZ(x) + CREEK_HALF * 0.5 && Math.hypot(x, z) < GARDEN_RADIUS + 8;
-// Arroyos serpenteantes y lagunitas del mundo abierto infinito (fuera del jardín central).
-export const openStreamX = (z) => 76 + Math.sin(z * 0.042) * 18 + Math.cos(z * 0.11) * 6;
-export const openStreamZ = (x) => -74 + Math.sin(x * 0.045 + 1.2) * 18 + Math.cos(x * 0.11) * 6;
-export function openPondAt(cx, cz) {
-  const h = Math.imul((cx * 73856093) ^ (cz * 19349663), 1664525) >>> 0;
-  if ((h & 3) !== 1) return null;
-  const px = (cx + 0.28 + ((h >>> 4) & 255) / 580) * 32;
-  const pz = (cz + 0.28 + ((h >>> 12) & 255) / 580) * 32;
-  if (Math.hypot(px, pz) < GARDEN_RADIUS + 12) return null;
-  const r = 3.2 + ((h >>> 20) & 15) * 0.14;
-  return { x: px, z: pz, r, h };
-}
-// Puentes de madera cada 64 m sobre los arroyos del mundo abierto.
+// Puentes de madera cada 64 m sobre los arroyos del mundo abierto (cerca del jardín, donde son angostos; lejos se cruza
+// caminando: por el hielo o chapoteando).
+const BRIDGE_S = 172;
 export function openBridgeInfo(x, z) {
   if (Math.hypot(x, z) < GARDEN_RADIUS + 4) return null;
   const kz = Math.round((z - 16) / 64) * 64 + 16;
-  if (Math.abs(z - kz) < 1.15) {
+  if (Math.abs(z - kz) < 1.15 && Math.abs(kz) < BRIDGE_S) {
     const sx = openStreamX(kz);
     if (Math.abs(x - sx) < 3.1) return { k: (x - (sx - 3.1)) / 6.2 };
   }
   const kx = Math.round((x - 16) / 64) * 64 + 16;
-  if (Math.abs(x - kx) < 1.15) {
+  if (Math.abs(x - kx) < 1.15 && Math.abs(kx) < BRIDGE_S) {
     const sz = openStreamZ(kx);
     if (Math.abs(z - sz) < 3.1) return { k: (z - (sz - 3.1)) / 6.2 };
   }
   return null;
 }
-export function inOpenWater(x, z) {
-  const d0 = Math.hypot(x, z);
-  if (d0 < GARDEN_RADIUS - 2) return false;
+// `wet`: sólo donde el agua está suelta (en Navidad, el canal del medio: las orillas y las lagunitas son hielo).
+export function inOpenWater(x, z, wet = false) {
+  if (Math.hypot(x, z) < GARDEN_RADIUS + 2) return false;
   if (openBridgeInfo(x, z) || (iceOver && iceOver(x, z))) return false;
-  if (Math.abs(x) > 54 && Math.abs(z - creekZ(x)) < CREEK_HALF) return true;
-  if (d0 > GARDEN_RADIUS + 6) {
-    if (Math.abs(x - openStreamX(z)) < 2.2) return true;
-    if (Math.abs(z - openStreamZ(x)) < 2.2) return true;
-  }
+  const e = riverEdge(x, z);
+  const frozen = wet && uFrost.value > 0.5;
+  if (e < (frozen ? -EDGE.w * 0.5 : 0) && !(terrainY && terrainY(x, z) > 0.2)) return true;
+  if (frozen) return false;
   const pond = openPondAt(Math.floor(x / 32), Math.floor(z / 32));
-  if (pond && Math.hypot(x - pond.x, z - pond.z) < pond.r - 0.15) return true;
-  return false;
+  return !!pond && Math.hypot(x - pond.x, z - pond.z) < pond.r - 0.15;
 }
 // En el agua (arroyo, estanque o ríos y lagunitas del mundo abierto): al caminar por ahí el agua chapotea y brilla.
-export const inWater = (x, z) => (Math.abs(z - creekZ(x)) < CREEK_HALF + 0.08 && !onBridge(x, z, -0.05) && Math.abs(x) <= 72)
-  || Math.hypot(x - -14.2, z - 28) < 2.55
-  || inOpenWater(x, z);
+const inGardenWater = (x, z) => (Math.abs(x) <= 70 && Math.abs(z - creekZ(x)) < CREEK_HALF + 0.08 && !onBridge(x, z, -0.05))
+  || Math.hypot(x - -14.2, z - 28) < 2.55;
+export const inWater = (x, z) => inGardenWater(x, z) || inOpenWater(x, z);
+// Donde de verdad se chapotea al pisar.
+export const inWet = (x, z) => inGardenWater(x, z) || inOpenWater(x, z, true);
+// Alto de las lomas y montañas (mountains.js; sólo en Navidad): se camina por sus laderas.
+let terrainY = null;
+export function setTerrainY(fn) { terrainY = fn; }
 // Altura del piso donde se camina: el arco del puente, el piso de madera del salón y el cauce bajo del agua.
+// Adentro de una casita del pueblito (indoors.js) el piso es uno solo, esté donde esté la casa.
+let roomFloor = null;
+export const setRoomFloor = (y) => { roomFloor = y; };
 export function groundY(x, z, up = false) {
+  if (roomFloor !== null) return roomFloor;
   if (!up && onBridge(x, z, 0.15)) {
     const k = (z - (BRIDGE.z - BRIDGE.halfL)) / (BRIDGE.halfL * 2);
     return Math.sin(Math.min(1, Math.max(0, k)) * Math.PI) * BRIDGE.arch + 0.13;
@@ -140,8 +139,10 @@ export function groundY(x, z, up = false) {
     if (ob) return Math.sin(Math.min(1, Math.max(0, ob.k)) * Math.PI) * 0.42 + 0.08;
   }
   if (insideHall(x, z)) return 0.16;
-  if (!up && inWater(x, z)) return -0.06;
-  return 0;
+  if (up) return 0;
+  const h = terrainY ? terrainY(x, z) : 0;
+  if (h > 0) return h;
+  return inWet(x, z) ? -0.06 : 0;
 }
 export const nearCreek = (x, z, pad = 0) => Math.abs(z - creekZ(x)) < CREEK_HALF + 0.6 + pad;
 
@@ -400,7 +401,12 @@ export function setOpenReserve(fn) {
 const reserved = (x, z) => !!openReserve && openReserve(x, z);
 let iceLakeOn = false;
 export function setIceLake(on) { iceLakeOn = !!on; }
-export const onIce = (x, z, pad = 0) => iceLakeOn && (Math.hypot(x - ICE_LAKE.x, z - ICE_LAKE.z) < ICE_LAKE.r + pad || !!(iceOver && iceOver(x, z)));
+export const onIce = (x, z, pad = 0) => iceLakeOn && (Math.hypot(x - ICE_LAKE.x, z - ICE_LAKE.z) < ICE_LAKE.r + pad || !!(iceOver && iceOver(x, z)) || onPondIce(x, z));
+// Las lagunitas congeladas también se patinan.
+function onPondIce(x, z) {
+  const p = openPondAt(Math.floor(x / 32), Math.floor(z / 32));
+  return !!p && Math.hypot(x - p.x, z - p.z) < p.r - 0.4;
+}
 export const inFeature = (x, z, pad = 0) => Math.hypot(x - POND.x, z - POND.z) < POND.r + 0.5 + pad
   || (iceLakeOn && Math.hypot(x - ICE_LAKE.x, z - ICE_LAKE.z) < ICE_LAKE.r + 1.2 + pad)
   || Math.hypot(x - PLAZA.x, z - PLAZA.z) < PLAZA.r + 0.35 + pad
@@ -1355,7 +1361,6 @@ export function buildWorld(scene, tier, kit = null) {
     const MAX_TREES = 130;
     const MAX_GRASS = tier.ultra ? 6000 : tier.bloom ? 4200 : 1800;
     const MAX_FLOWERS = 650;
-    const MAX_WATER = 260;
     const MAX_STONES = 220;
     const MAX_LAMPS = 32;
 
@@ -1367,49 +1372,7 @@ export function buildWorld(scene, tier, kit = null) {
     const openFlowers = new THREE.InstancedMesh(marigoldGeometry(0.08, '#ffffff', rand(77)), marigoldMaterial(), MAX_FLOWERS);
     openFlowers.frustumCulled = false;
 
-    // Discos de agua bioluminiscente para los arroyos serpenteantes y lagunitas del camino.
-    const waterDiscGeo = new THREE.CircleGeometry(1, 24).rotateX(-Math.PI / 2);
-    // (opaca: los discos se pisan entre sí y, con transparencia, se veían las uniones como una fila de rayitas)
-    const waterDiscMat = new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, depthWrite: false });
-    waterDiscMat.onBeforeCompile = (sh) => {
-      sh.uniforms.uTime = uTime;
-      sh.uniforms.uFrost = uFrost;
-      sh.vertexShader = `varying vec3 vWPos;\n${sh.vertexShader}`.replace('#include <project_vertex>', 'vec4 wp = modelMatrix * vec4(transformed, 1.0);\n#ifdef USE_INSTANCING\n  wp = modelMatrix * instanceMatrix * vec4(transformed, 1.0);\n#endif\n  vWPos = wp.xyz;\n#include <project_vertex>');
-      sh.fragmentShader = `uniform float uTime; uniform float uFrost;
-        varying vec3 vWPos;
-        float owH(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
-        float owN(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
-          return mix(mix(owH(i), owH(i + vec2(1, 0)), f.x), mix(owH(i + vec2(0, 1)), owH(i + vec2(1, 1)), f.x), f.y); }
-        ${sh.fragmentShader}`.replace('#include <color_fragment>', `#include <color_fragment>
-        {
-          vec2 q = vWPos.xz;
-          // Dos capas de olitas que corren para lados distintos.
-          float a = owN(q * 0.9 + vec2(uTime * 0.32, -uTime * 0.21));
-          float b = owN(q * 2.6 - vec2(uTime * 0.44, uTime * 0.37) + 5.0);
-          float lines = pow(1.0 - abs(a - b), 9.0); // hilos de luz donde se cruzan
-          vec3 V = normalize(cameraPosition - vWPos);
-          float fr = pow(1.0 - clamp(V.y, 0.0, 1.0), 3.0);
-          vec3 sky = mix(vec3(0.16, 0.07, 0.2), vec3(0.09, 0.14, 0.27), uFrost);
-          vec3 c = mix(mix(vec3(0.012, 0.045, 0.085), vec3(0.018, 0.075, 0.12), a), sky, fr * 0.75);
-          c += vec3(0.05, 0.42, 0.62) * lines * mix(0.75, 0.3, uFrost);
-          float gh = owH(floor(q * 5.0));
-          c += vec3(0.2, 0.9, 1.3) * step(0.975, gh) * max(0.0, sin(uTime * 2.4 + gh * 90.0)) * (1.0 - smoothstep(0.1, 0.4, length(fract(q * 5.0) - 0.5))) * mix(0.8, 0.35, uFrost);
-          // Navidad: casi todo congelado, con canales de agua oscura, grietas y nieve soplada.
-          if (uFrost > 0.5) {
-            float k = owN(q * 0.28 + 3.0) * 0.65 + owN(q * 1.1) * 0.35;
-            float ice = smoothstep(0.4, 0.43, k);
-            float crack = 1.0 - smoothstep(0.0, 0.05, abs(owN(q * 1.7 + 9.0) - 0.5));
-            vec3 ic = mix(vec3(0.1, 0.18, 0.29), vec3(0.18, 0.28, 0.42), owN(q * 0.8)) + vec3(0.14, 0.18, 0.22) * crack * 0.7 + sky * fr * 0.5;
-            ic = mix(ic, vec3(0.4, 0.46, 0.62), smoothstep(0.52, 0.8, owN(q * 0.7 + 14.0)));
-            c = mix(c, ic, ice);
-          }
-          diffuseColor.rgb = c;
-        }`);
-    };
-    waterDiscMat.customProgramCacheKey = () => 'agua-abierta-2';
-    const openWater = new THREE.InstancedMesh(waterDiscGeo, waterDiscMat, MAX_WATER);
-    openWater.frustumCulled = false;
-    openWater.renderOrder = 1;
+    const water = createOpenWater(groundRoot, { tier, fog: scene.fog, moon: new THREE.Vector3(-150, 150, -300), uTime, uFrost, dry: (x, z) => !!iceOver && iceOver(x, z) });
 
     const stoneUnitGeo = new THREE.DodecahedronGeometry(0.24, 0);
     stoneUnitGeo.scale(1.3, 0.55, 1.1);
@@ -1527,7 +1490,7 @@ export function buildWorld(scene, tier, kit = null) {
     openCamps.frustumCulled = false;
     openFires.frustumCulled = false;
 
-    groundRoot.add(openGrass, openFlowers, openWater, openStones, openLamps, openLampHeads, openBridges, openCamps, openFires);
+    groundRoot.add(openGrass, openFlowers, openStones, openLamps, openLampHeads, openBridges, openCamps, openFires);
 
     const dummy = new THREE.Object3D();
     const colTmp = new THREE.Color();
@@ -1582,7 +1545,6 @@ export function buildWorld(scene, tier, kit = null) {
       openTrees.begin();
       let nG = 0;
       let nF = 0;
-      let nW = 0;
       let nS = 0;
       let nL = 0;
       let nB = 0;
@@ -1595,6 +1557,7 @@ export function buildWorld(scene, tier, kit = null) {
       const minZ = (cz0 - RAD) * CHUNK;
       const maxZ = (cz0 + RAD + 1) * CHUNK;
       for (let kz = Math.floor(minZ / 64) * 64 + 16; kz <= maxZ && nB < MAX_BRIDGES; kz += 64) {
+        if (Math.abs(kz) > BRIDGE_S) continue;
         const sx = openStreamX(kz);
         if (sx >= minX - 4 && sx <= maxX + 4 && Math.hypot(sx, kz) > GARDEN_RADIUS + 4) {
           dummy.position.set(sx, 0, kz);
@@ -1605,6 +1568,7 @@ export function buildWorld(scene, tier, kit = null) {
         }
       }
       for (let kx = Math.floor(minX / 64) * 64 + 16; kx <= maxX && nB < MAX_BRIDGES; kx += 64) {
+        if (Math.abs(kx) > BRIDGE_S) continue;
         const sz = openStreamZ(kx);
         if (sz >= minZ - 4 && sz <= maxZ + 4 && Math.hypot(kx, sz) > GARDEN_RADIUS + 4) {
           dummy.position.set(kx, 0, sz);
@@ -1614,37 +1578,6 @@ export function buildWorld(scene, tier, kit = null) {
           openBridges.setMatrixAt(nB++, dummy.matrix);
         }
       }
-      for (let z = minZ; z <= maxZ && nW < MAX_WATER - 30; z += 1.85) {
-        const sx = openStreamX(z);
-        if (sx >= minX - 4 && sx <= maxX + 4 && Math.hypot(sx, z) > GARDEN_RADIUS + 4 && !(iceOver && iceOver(sx, z))) {
-          dummy.position.set(sx, 0.038, z);
-          dummy.rotation.set(0, 0, 0);
-          dummy.scale.set(2.45, 1, 2.45);
-          dummy.updateMatrix();
-          openWater.setMatrixAt(nW++, dummy.matrix);
-        }
-      }
-      for (let x = minX; x <= maxX && nW < MAX_WATER - 14; x += 1.85) {
-        const sz = openStreamZ(x);
-        if (sz >= minZ - 4 && sz <= maxZ + 4 && Math.hypot(x, sz) > GARDEN_RADIUS + 4 && !(iceOver && iceOver(x, sz))) {
-          dummy.position.set(x, 0.038, sz);
-          dummy.rotation.set(0, 0, 0);
-          dummy.scale.set(2.45, 1, 2.45);
-          dummy.updateMatrix();
-          openWater.setMatrixAt(nW++, dummy.matrix);
-        }
-        // Continuación infinita del río principal más allá de |x| > 68.
-        if (Math.abs(x) > 68 && nW < MAX_WATER - 8) {
-          const czMain = creekZ(x);
-          if (czMain >= minZ - 4 && czMain <= maxZ + 4) {
-            dummy.position.set(x, 0.04, czMain);
-            dummy.scale.set(CREEK_HALF * 1.08, 1, CREEK_HALF * 1.08);
-            dummy.updateMatrix();
-            openWater.setMatrixAt(nW++, dummy.matrix);
-          }
-        }
-      }
-
       for (let dx = -RAD; dx <= RAD; dx++) {
         for (let dz = -RAD; dz <= RAD; dz++) {
           const cx = cx0 + dx;
@@ -1657,12 +1590,7 @@ export function buildWorld(scene, tier, kit = null) {
           // Lagunita oasis de la celda (si tiene).
           let pond = openPondAt(cx, cz);
           if (pond && iceOver && iceOver(pond.x, pond.z)) pond = null; // quedó abajo de un lago helado
-          if (pond && nW < MAX_WATER) {
-            dummy.position.set(pond.x, 0.042, pond.z);
-            dummy.rotation.set(0, 0, 0);
-            dummy.scale.set(pond.r, 1, pond.r);
-            dummy.updateMatrix();
-            openWater.setMatrixAt(nW++, dummy.matrix);
+          if (pond) {
             for (let s = 0; s < 10 && nS < MAX_STONES; s++) {
               const a = (s / 10) * Math.PI * 2 + cr() * 0.3;
               dummy.position.set(pond.x + Math.cos(a) * (pond.r + 0.15), 0.08, pond.z + Math.sin(a) * (pond.r + 0.15));
@@ -1725,7 +1653,7 @@ export function buildWorld(scene, tier, kit = null) {
             const blossomKind = cr() < 0.38 ? (cr() < 0.5 ? 3 : 5) : 0;
             openTrees.add(tx, tz, yaw, sc, blossomKind === 3 ? 1 : blossomKind ? 0 : cr() < 0.4 ? 2 : 0, crownCols[blossomKind ? blossomKind + (t % 2) : t % 3]);
             nT++;
-            colliders.openCircles.push({ x: tx, z: tz, r: 0.48 * sc });
+            colliders.openCircles.push({ x: tx, z: tz, r: 0.48 * sc, top: 7.2 * sc, w: 2.9 * sc });
           }
 
           // Pasto y cempasúchil silvestre: siempre salen igual, así que se calculan una vez por celda y se guardan
@@ -1755,7 +1683,6 @@ export function buildWorld(scene, tier, kit = null) {
       openTrees.end();
       openGrass.count = nG;
       openFlowers.count = nF;
-      openWater.count = nW;
       openStones.count = nS;
       openLamps.count = nL;
       openLampHeads.count = nL;
@@ -1766,7 +1693,6 @@ export function buildWorld(scene, tier, kit = null) {
       if (openGrass.instanceColor) openGrass.instanceColor.needsUpdate = true;
       openFlowers.instanceMatrix.needsUpdate = true;
       if (openFlowers.instanceColor) openFlowers.instanceColor.needsUpdate = true;
-      openWater.instanceMatrix.needsUpdate = true;
       openStones.instanceMatrix.needsUpdate = true;
       openLamps.instanceMatrix.needsUpdate = true;
       openLampHeads.instanceMatrix.needsUpdate = true;
@@ -1784,11 +1710,12 @@ export function buildWorld(scene, tier, kit = null) {
       if (sky.userData.stars) sky.userData.stars.position.set(px, 0, pz);
       if (sky.userData.moon) sky.userData.moon.position.set(px - 630, 630, pz - 1260);
       blossomPetals.position.set(px, 0, pz);
+      water.update(px, pz, scene.fog);
       if (sky.userData.flies) sky.userData.flies.position.set(px, 0, pz);
       const cx = Math.floor(px / CHUNK);
       const cz = Math.floor(pz / CHUNK);
       if (cx !== curCx || cz !== curCz || openDirty) {
-        if (openDirty) gfCache.clear();
+        if (openDirty) { gfCache.clear(); water.reset(); }
         openDirty = false;
         // Si venís caminando o volando desde la celda de al lado, lo nuevo (lejos) se va plantando de a poco.
         const next = curCx !== null && Math.abs(cx - curCx) <= 1 && Math.abs(cz - curCz) <= 1 && gfCache.size > 0;

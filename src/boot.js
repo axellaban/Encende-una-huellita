@@ -22,5 +22,6 @@
   const s = ls['huellita.navidad'];
   const on = q === '0' || q === '1' ? q === '1' : s === 'on' || s === 'off' ? s === 'on' : d.getMonth() === 11 || (d.getMonth() === 0 && d.getDate() <= 6);
   get('pets', '__PETS__', { priority: 'low' }); // los cuerpos de perros, gatos y conejos
+  if (!on) document.documentElement.classList.add('sin-nieve'); // el dibujo de la entrada, sin Navidad
   if (on) get('kit', '__KIT__', { priority: 'low' });
 })();

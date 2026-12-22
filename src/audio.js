@@ -527,6 +527,85 @@ export function bells(n = 6, vol = 1) {
   }
 }
 
+// El trineo se estrella: golpe sordo, madera que se astilla y cascabeles que ruedan.
+let crashBuf = null;
+export function crash() {
+  if (!ctx || !soundsOn) return;
+  const t0 = ctx.currentTime;
+  if (!crashBuf) {
+    crashBuf = ctx.createBuffer(1, Math.floor(ctx.sampleRate * 1.6), ctx.sampleRate);
+    const d = crashBuf.getChannelData(0);
+    let crack = 0;
+    for (let i = 0; i < d.length; i++) {
+      const t = i / ctx.sampleRate;
+      if (Math.random() < 0.0011 * Math.exp(-t * 2.2)) crack = 1;
+      crack *= 0.996;
+      d[i] = (Math.random() * 2 - 1) * (Math.exp(-t * 7) * 0.8 + crack * 0.6 * Math.exp(-t * 1.5));
+    }
+  }
+  const src = ctx.createBufferSource();
+  src.buffer = crashBuf;
+  const lp = ctx.createBiquadFilter();
+  lp.type = 'lowpass';
+  lp.frequency.setValueAtTime(5200, t0);
+  lp.frequency.exponentialRampToValueAtTime(900, t0 + 1.4);
+  const g = ctx.createGain();
+  g.gain.value = 0.5;
+  src.connect(lp).connect(g).connect(sfx);
+  src.start(t0);
+  const o = ctx.createOscillator();
+  o.frequency.setValueAtTime(110, t0);
+  o.frequency.exponentialRampToValueAtTime(34, t0 + 0.4);
+  const og = ctx.createGain();
+  og.gain.setValueAtTime(0.5, t0);
+  og.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.55);
+  o.connect(og).connect(sfx);
+  o.start(t0);
+  o.stop(t0 + 0.6);
+  for (const s of [0.25, 0.7, 1.2]) setTimeout(() => jingle(3, 0.4 - s * 0.2), s * 1000);
+}
+// Un latido (dos golpecitos graves).
+export function heart(vol = 1) {
+  if (!ctx || !soundsOn) return;
+  for (const [d, a] of [[0, 1], [0.26, 0.7]]) {
+    const t = ctx.currentTime + d;
+    const o = ctx.createOscillator();
+    o.frequency.setValueAtTime(72, t);
+    o.frequency.exponentialRampToValueAtTime(42, t + 0.14);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.linearRampToValueAtTime(0.34 * a * vol, t + 0.02);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.22);
+    o.connect(g).connect(sfx);
+    o.start(t);
+    o.stop(t + 0.25);
+  }
+}
+
+// El reloj cucú: dos notas de flautita de madera (con el soplido del fuelle), `n` veces.
+export function cuckoo(n = 2) {
+  if (!ctx || !soundsOn) return;
+  const t0 = ctx.currentTime + 0.18;
+  for (let i = 0; i < n * 2; i++) {
+    const t = t0 + Math.floor(i / 2) * 1.05 + (i % 2) * 0.36;
+    const f = i % 2 ? 523.25 : 659.25;
+    for (const [k, amp] of [[1, 0.085], [2, 0.012], [3, 0.007]]) {
+      const o = ctx.createOscillator();
+      o.type = k === 1 ? 'triangle' : 'sine';
+      o.frequency.setValueAtTime(f * k * 0.985, t);
+      o.frequency.linearRampToValueAtTime(f * k, t + 0.05);
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.linearRampToValueAtTime(amp, t + 0.03);
+      g.gain.setValueAtTime(amp, t + 0.17);
+      g.gain.linearRampToValueAtTime(0.0001, t + 0.3);
+      o.connect(g).connect(sfx);
+      o.start(t);
+      o.stop(t + 0.32);
+    }
+  }
+}
+
 // Grillos: ráfagas cortas de un tono agudo.
 function cricket() {
   const t0 = ctx.currentTime;
@@ -816,6 +895,38 @@ export function liftHum(dur = 3.5) {
 }
 
 // Toque suave para botones.
+// Una hoja de papel que se da vuelta: un soplido que sube y un golpecito al apoyarse.
+let pageBuf = null;
+export function pageTurn() {
+  if (!ctx || !soundsOn) return;
+  if (!pageBuf) {
+    pageBuf = ctx.createBuffer(1, Math.floor(ctx.sampleRate * 0.5), ctx.sampleRate);
+    const d = pageBuf.getChannelData(0);
+    // Papel: ruido con crujiditos sueltos.
+    let k = 0;
+    for (let i = 0; i < d.length; i++) { if (Math.random() < 0.004) k = 1; k *= 0.992; d[i] = (Math.random() * 2 - 1) * (0.45 + k * 0.55); }
+  }
+  const t = ctx.currentTime;
+  const s = ctx.createBufferSource();
+  s.buffer = pageBuf;
+  s.playbackRate.value = 0.92 + Math.random() * 0.16;
+  const f = ctx.createBiquadFilter();
+  f.type = 'bandpass';
+  f.Q.value = 0.7;
+  f.frequency.setValueAtTime(1300, t);
+  f.frequency.exponentialRampToValueAtTime(4200, t + 0.22);
+  f.frequency.exponentialRampToValueAtTime(1500, t + 0.42);
+  const g = ctx.createGain();
+  g.gain.setValueAtTime(0.0001, t);
+  g.gain.exponentialRampToValueAtTime(0.075, t + 0.12);
+  g.gain.exponentialRampToValueAtTime(0.02, t + 0.3);
+  g.gain.exponentialRampToValueAtTime(0.05, t + 0.335);
+  g.gain.exponentialRampToValueAtTime(0.0001, t + 0.46);
+  s.connect(f).connect(g).connect(sfx);
+  s.start(t);
+  s.stop(t + 0.48);
+}
+
 export function tick() {
   if (!ctx || !soundsOn) return;
   const t = ctx.currentTime;

@@ -5,7 +5,7 @@
 import * as THREE from 'three';
 import { createPet, lookFor } from './petRig.js';
 import { glowTexture, bubbleTexture } from './textures.js';
-import { HALL_CENTER, HALL_RADIUS, ROOM_R, GARDEN_RADIUS, MEADOW, MEADOW_R, BRIDGE, PLAZA, PATH_HALF, creekZ, onBridge, inWater, groundY } from './world.js';
+import { HALL_CENTER, HALL_RADIUS, ROOM_R, GARDEN_RADIUS, MEADOW, MEADOW_R, BRIDGE, PLAZA, PATH_HALF, creekZ, onBridge, inWater, inWet, groundY, onIce } from './world.js';
 import { SLOTS_PER_FLOOR } from './hall.js';
 
 export { MEADOW, MEADOW_R };
@@ -523,6 +523,9 @@ export function createSpirits(scene, { blocked, tier }) {
     if (Math.abs(dh) > 1.3) dSpeed *= 0.4;
     const acc = dSpeed > a.speed ? 5.5 * a.s : 10 * a.s;
     a.speed += clamp(dSpeed - a.speed, -acc * dt, acc * dt);
+    // Sobre el hielo no hay de dónde agarrarse: siguen de largo, colean y a veces terminan de panza.
+    if (!up && onIce(a.pos.x, a.pos.z)) { slide(a, dt); return; }
+    if (a.d.ice) { a.d.ice = null; a.d.belly = 0; if (!a.pet.anim.busy) a.pet.anim.trigger('shake'); }
     const st = a.speed * dt;
     if (st > 0) {
       const nx = a.pos.x + Math.sin(a.heading) * st;
@@ -535,7 +538,7 @@ export function createSpirits(scene, { blocked, tier }) {
     }
     a.pos.y = groundY(a.pos.x, a.pos.z, up);
     // Si estuvo chapoteando en el agua y acaba de salir a la orilla, se sacude solito salpicando gotitas.
-    const wetNow = !up && inWater(a.pos.x, a.pos.z);
+    const wetNow = !up && inWet(a.pos.x, a.pos.z);
     if (wetNow) {
       a.d.wetT = (a.d.wetT || 0) + dt;
     } else if ((a.d.wetT || 0) > 0.45) {
@@ -550,15 +553,50 @@ export function createSpirits(scene, { blocked, tier }) {
     }
   }
 
+  // Patinar en cuatro patas. `d.ice` es el envión (x, z), `d.belly` los segundos que le quedan de panza y `d.slip` cuánto colea.
+  function slide(a, dt) {
+    const v = a.d.ice || (a.d.ice = { x: Math.sin(a.heading) * a.speed, z: Math.cos(a.heading) * a.speed, t: 1.2 + R() * 2 });
+    a.d.slip = (a.d.slip || 0) + dt * (5 + a.speed * 1.5);
+    const grip = a.d.belly > 0 ? 0 : 1.5;
+    const k = 1 - Math.exp(-grip * dt);
+    v.x += (Math.sin(a.heading) * a.speed - v.x) * k;
+    v.z += (Math.cos(a.heading) * a.speed - v.z) * k;
+    if (a.d.belly > 0) {
+      // De panza: gira despacito y se va frenando.
+      a.d.belly -= dt;
+      const f = Math.exp(-0.55 * dt);
+      v.x *= f;
+      v.z *= f;
+      a.heading = wrap(a.heading + (a.d.bellyTurn || 0) * dt);
+    } else {
+      const sp = Math.hypot(v.x, v.z);
+      v.t -= dt * (sp > 1.4 * a.s ? 1 : 0.15);
+      if (v.t < 0 && a.kind !== 'gato' && a.state !== 'ride' && !a.pet.anim.busy && sp > 0.8 * a.s) {
+        v.t = 4 + R() * 5;
+        a.d.belly = 1.3 + R() * 0.7;
+        a.d.bellyTurn = (R() < 0.5 ? -1 : 1) * (1.2 + R() * 1.6);
+        if (a.pos.distanceTo(camPos) < 14) say('slip', a);
+      } else if (v.t < 0) v.t = 1 + R() * 2;
+    }
+    const nx = a.pos.x + v.x * dt;
+    const nz = a.pos.z + v.z * dt;
+    const body = 0.18 * a.s;
+    if (!blocked(nx, nz, body)) { a.pos.x = nx; a.pos.z = nz; }
+    else { v.x *= -0.4; v.z *= -0.4; }
+    a.pos.y = groundY(a.pos.x, a.pos.z, up);
+  }
+
   function animate(a, dt) {
-    a.pet.group.rotation.y = a.heading;
+    const icy = !!a.d.ice;
+    // En el hielo la cola se va para un lado y las patas corren más rápido que el cuerpo.
+    a.pet.group.rotation.y = a.heading + (icy && !(a.d.belly > 0) ? Math.sin(a.d.slip) * Math.min(0.34, 0.08 + a.speed * 0.07) : 0);
     const animSpeed = Math.max(a.speed, Math.min(0.45 * a.s, Math.abs(a.turn) * 0.2 * a.s));
     const wag = a.role === 'companion' || a.vibe === 'jugueton' || a.vibe === 'mimoso' || a.vibe === 'saltarin' ? 1 : a.vibe === 'timido' ? 0.15 : 0.45;
     if (a.vibe === 'saltarin' && a.speed > 0.95 * a.s && !a.pet.anim.busy && R() < dt * 0.52) {
       a.pet.anim.trigger('jump', { h: 0.26, d: 0.44 });
     }
     a.pet.anim.update(dt, {
-      speed: animSpeed, turn: a.turn, look: a.look, excite: a.excite, want: a.want, wag,
+      speed: a.d.belly > 0 ? 0 : icy ? animSpeed * 1.5 : animSpeed, turn: a.turn, look: a.look, excite: a.excite, want: a.d.belly > 0 ? { lie: true } : a.want, wag,
       bank: clamp(-a.turn * a.speed * 0.05, -0.32, 0.32),
     });
     // Chispitas al correr y huellitas al pisar.
@@ -576,11 +614,12 @@ export function createSpirits(scene, { blocked, tier }) {
       if (a.speed < 0.35 * a.s || a.pet.anim.jumping || a.fade < 0.5) return;
       const p = a.pet.pawWorld(i, tmp2);
       if (p.y - a.pos.y > 0.12 * a.s) return;
-      if (!up && inWater(p.x, p.z)) {
+      if (!up && inWet(p.x, p.z)) {
         fx.splash(p.x, p.z, clamp((a.speed / 2.1) * a.s, 0.45, 1.2));
         if (i === 0 && a.pos.distanceTo(camPos) < 14) say('splash', a);
         return;
       }
+      if (a.d.ice) return; // en el hielo no quedan huellitas
       fx.print(p.x, p.z, a.heading, a.rim, a.s * (i < 2 ? 0.95 : 0.85), a.pos.y);
     });
   }
@@ -1072,9 +1111,9 @@ export function createSpirits(scene, { blocked, tier }) {
           if (d > 1.6 || still < 0.6) a.goal = { x: o.pos.x + (a.pos.x - o.pos.x) / Math.max(d, 0.01) * nearDist, z: o.pos.z + (a.pos.z - o.pos.z) / Math.max(d, 0.01) * nearDist, speed: 2.2 * a.s, stop: 0.15, face: o.pos };
           else a.goal = { x: a.pos.x, z: a.pos.z, stop: 1, face: o.pos };
           // Si frenás en la orilla del agua, tu mascota baja la cabecita a tomar agüita haciendo ondas.
-          const aheadW = !up && !inWater(a.pos.x, a.pos.z) && (
-            inWater(a.pos.x + Math.sin(a.heading) * 0.9, a.pos.z + Math.cos(a.heading) * 0.9)
-            || inWater(a.pos.x - Math.sin(a.heading) * 0.9, a.pos.z - Math.cos(a.heading) * 0.9)
+          const aheadW = !up && !inWet(a.pos.x, a.pos.z) && (
+            inWet(a.pos.x + Math.sin(a.heading) * 0.9, a.pos.z + Math.cos(a.heading) * 0.9)
+            || inWet(a.pos.x - Math.sin(a.heading) * 0.9, a.pos.z - Math.cos(a.heading) * 0.9)
           );
           if (aheadW && still > 1.6 && still < 9) {
             a.want = { sniff: true };
@@ -1582,6 +1621,13 @@ export function createSpirits(scene, { blocked, tier }) {
       companion.pos.set(pos.x, groundY(pos.x, pos.z, up), pos.z);
       companion.d.seat = null;
       companion.pet.anim.trigger('jump', { h: 0.3, d: 0.5 });
+      go(companion, 'follow');
+    },
+    // Traerla al lado tuyo de una (al entrar y salir de una casita).
+    bring(x, z) {
+      if (!companion) return;
+      if (ball.held === companion) dropBall(companion, 0);
+      companion.pos.set(x, groundY(x, z, up), z);
       go(companion, 'follow');
     },
     call() {

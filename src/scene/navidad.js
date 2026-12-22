@@ -11,7 +11,7 @@
 import * as THREE from 'three';
 import {
   uTime, HALL_CENTER, HALL_RADIUS, ROOM_R, ROOM_WALL_H, ROOM_ARCS, CORRIDOR, corridorFrame, CORRIDOR_DEG, PLAZA, LAMP_SPOTS,
-  PATH_HALF, PATH_START, BRIDGE, WIND_DIR, ELEVATOR_POSITIONS, LIFT_DEGS, LIFT_WIDTH, groundY, onPath, inFeature, inWater, insideHall, nearCreek, MEADOW, MEADOW_R, ICE_LAKE, setIceOver } from './world.js';
+  setTerrainY, PATH_HALF, PATH_START, BRIDGE, WIND_DIR, ELEVATOR_POSITIONS, LIFT_DEGS, LIFT_WIDTH, groundY, onPath, inFeature, inWater, insideHall, nearCreek, MEADOW, MEADOW_R, ICE_LAKE, setIceOver } from './world.js';
 import { glowTexture } from './textures.js';
 import { setFrost } from './flora.js';
 import { peek } from './peek.js';
@@ -288,12 +288,13 @@ function createSnowfall(scene, tier, pixelRatio) {
   geo.setAttribute('aSeed', new THREE.BufferAttribute(seed, 1));
   const uCam = { value: new THREE.Vector3() };
   const uAmt = { value: 1 };
+  const uDrift = { value: new THREE.Vector2() }; // lo que ya empujó la ventisca
   const mat = new THREE.ShaderMaterial({
-    uniforms: { uTime, uCam, uBox: { value: BOX }, uPx: { value: pixelRatio }, uAmt, uWind: { value: WIND_DIR } },
+    uniforms: { uTime, uCam, uBox: { value: BOX }, uPx: { value: pixelRatio }, uAmt, uWind: { value: WIND_DIR }, uDrift },
     transparent: true,
     depthWrite: false,
     defines: tier.ultra ? { FLAKE: 1 } : {},
-    vertexShader: `uniform float uTime; uniform vec3 uCam; uniform vec3 uBox; uniform float uPx; uniform float uAmt; uniform vec2 uWind;
+    vertexShader: `uniform float uTime; uniform vec3 uCam; uniform vec3 uBox; uniform float uPx; uniform float uAmt; uniform vec2 uWind; uniform vec2 uDrift;
       attribute float aSeed; varying float vA; varying float vSeed; varying float vNear;
       void main(){
         vec3 p = position;
@@ -302,6 +303,7 @@ function createSnowfall(scene, tier, pixelRatio) {
         // Se mecen al caer y el viento las lleva de costado.
         p.x += sin(uTime * (0.6 + aSeed) + aSeed * 40.0) * 0.45 + uWind.x * uTime * 0.35;
         p.z += cos(uTime * (0.5 + aSeed * 0.8) + aSeed * 31.0) * 0.45 + uWind.y * uTime * 0.35;
+        p.xz += uDrift * (0.6 + aSeed * 0.8);
         p = uCam + mod(p - uCam + uBox * 0.5, uBox) - uBox * 0.5;
         vec4 mv = viewMatrix * vec4(p, 1.0);
         gl_Position = projectionMatrix * mv;
@@ -334,7 +336,7 @@ function createSnowfall(scene, tier, pixelRatio) {
   pts.renderOrder = 6;
   pts.userData.noSnow = true;
   scene.add(pts);
-  return { pts, uCam, uAmt };
+  return { pts, uCam, uAmt, uDrift };
 }
 
 // ---------- luces que titilan ----------
@@ -968,7 +970,7 @@ function fireLit(mat) {
   mat.customProgramCacheKey = () => `${key ? key() : ''}|fogata`;
   return mat;
 }
-function flameMaterial() {
+export function flameMaterial() {
   return new THREE.ShaderMaterial({
     uniforms: { uTime, uSeed: { value: 0 } },
     transparent: true,
@@ -1662,6 +1664,7 @@ export function createNavidad(scene, { kit, tier, colliders, ground, pixelRatio 
   // Las montañas y lomas de verdad (antes que el pueblito: sus casas les dejan lugar).
   setTerrainOn(true);
   colliders.terrainAt = terrainHeight;
+  setTerrainY(terrainHeight); // y se camina por las laderas
   ground.add(root); // con el suelo del jardín: en los pisos del cielo se esconde
   const inHall = new THREE.Group(); // lo que va pegado al salón (sigue visible arriba)
   inHall.userData.noSnow = true;
@@ -1946,7 +1949,7 @@ export function createNavidad(scene, { kit, tier, colliders, ground, pixelRatio 
       // El trineo que se maneja: enganchado y listo para salir (ver sleighride.js). Un reno echado al costado.
       const h = Math.atan2(-sx, PLAZA.z - sz) + 0.9;
       ride = createSleighRide({
-        root, scene, kit, tier, glowTex, colliders, reduced, pivot, x: sx, z: sz, heading: h, dryAt: (px, pz) => !inWater(px, pz),
+        root, scene, kit, tier, glowTex, colliders, reduced, pivot, flame: flameMaterial, x: sx, z: sz, heading: h, dryAt: (px, pz) => !inWater(px, pz),
         hips: kit.reindeer_trunk.userData.extra?.hips || { f: [0.15, 0.96, 0.38], b: [0.135, 1.0, -0.44] },
         mats: {
           body: bodyMat, head: headMat, sleigh: kitMaterial(tier, { roughness: 0.55 }),
@@ -2417,6 +2420,9 @@ export function createNavidad(scene, { kit, tier, colliders, ground, pixelRatio 
   });
 
   let indoorK = 1;
+  let storm = 0;
+  let stormOn = false;
+  let stormT = 150 + Math.random() * 60;
   return {
     wonders,
     root,
@@ -2485,12 +2491,20 @@ export function createNavidad(scene, { kit, tier, colliders, ground, pixelRatio 
       if (snow) {
         snow.uCam.value.copy(camPos);
         // En los pasillos y el ascensor (bajo techo) la nieve se apaga despacio; arriba, en el cielo, cae menos.
-        const target = indoor ? 0 : up ? 0.7 : 1;
+        // La ventisca: cada unos minutos se levanta viento, la nieve corre de costado y el aire se cierra un ratito.
+        stormT -= dt;
+        if (stormT < 0) { stormT = stormOn ? 210 + Math.random() * 150 : 30; stormOn = !stormOn; }
+        const wantStorm = stormOn && !up ? 0.75 + 0.25 * Math.sin(t * 0.7) : 0;
+        storm += (wantStorm - storm) * (1 - Math.exp(-dt * 0.45));
+        snow.uDrift.value.addScaledVector(WIND_DIR, storm * dt * 8.5);
+        const target = indoor ? 0 : up ? 0.7 : 0.72 + 0.28 * Math.min(1, storm * 1.4);
         indoorK += (target - indoorK) * (1 - Math.exp(-dt * 2));
         snow.uAmt.value = indoorK;
         snow.pts.visible = indoorK > 0.02;
       }
     },
+    get storm() { return storm; },
+    startStorm() { stormOn = true; stormT = 30; },
     set snowVisible(v) { if (snow) snow.pts.visible = v; },
   };
 }

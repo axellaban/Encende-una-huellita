@@ -15,6 +15,7 @@
 import * as THREE from 'three';
 import { HALL_CENTER, uTime } from './world.js';
 import { regionsNear, inClearing } from './regions.js';
+import { clearOfRivers } from './streams.js';
 import { mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 
 const CELL = 170; // celdas de los macizos
@@ -36,6 +37,7 @@ export function setTerrainOn(v) {
   cache.clear();
   hcache.clear();
   colossi.clear();
+  tiles.clear();
 }
 export const terrainOn = () => on;
 
@@ -65,8 +67,12 @@ const rangeAt = (x, z) => 0.6 * vnoise(x / 520 + 7.1, z / 520 - 3.3) + 0.4 * vno
 // El camino de llegada (del otro lado del río) queda despejado: la intro mira por ahí.
 const onArrival = (x, z) => Math.abs(x) < 60 && z > 20 && z < 340;
 
-function addPeak(list, x, z, H, r, e, rot, seed, tpl) {
+function addPeak(list, x, z, H, r, e, rot, seed, tpl, most = 90) {
   const reach = r * e * PEAK_REACH;
+  // Los ríos bajan por los valles: la montaña se corre hasta que el agua pase por su pie.
+  const c = clearOfRivers(x, z, r * (0.55 + 0.4 * e), most);
+  if (!c) return;
+  [x, z] = c;
   if (Math.hypot(x - HALL_CENTER.x, z - HALL_CENTER.z) - reach < CLEAR) return;
   if (onArrival(x, z) && Math.abs(x) - reach < 60) return;
   if (inClearing(x, z, reach * 0.75)) return; // los lagos, los valles y los arcos quedan abiertos (regions.js)
@@ -117,13 +123,13 @@ function cellHill(i, j) {
     const cz = (j + 0.5) * HCELL;
     const rg = rangeAt(cx, cz);
     if (hash(i, j, 31) < 0.16 + 0.3 * rg) {
-      const x = cx + (hash(i, j, 33) - 0.5) * HCELL * 0.5;
-      const z = cz + (hash(i, j, 34) - 0.5) * HCELL * 0.5;
       const H = 9 + hash(i, j, 35) * 17 * (0.6 + rg);
       const r = 22 + H * 0.9 + hash(i, j, 36) * 10;
       const e = 1 + hash(i, j, 37) * 0.6;
       const reach = r * e * HILL_REACH;
-      if (Math.hypot(x - HALL_CENTER.x, z - HALL_CENTER.z) - reach > HCLEAR && !(onArrival(x, z) && Math.abs(x) - reach < 60) && !inClearing(x, z, reach * 0.8)) {
+      const at = clearOfRivers(cx + (hash(i, j, 33) - 0.5) * HCELL * 0.5, cz + (hash(i, j, 34) - 0.5) * HCELL * 0.5, reach + 1.5, 40);
+      const [x, z] = at || [0, 0];
+      if (at && Math.hypot(x - HALL_CENTER.x, z - HALL_CENTER.z) - reach > HCLEAR && !(onArrival(x, z) && Math.abs(x) - reach < 60) && !inClearing(x, z, reach * 0.8)) {
         const rot = hash(i, j, 38) * Math.PI * 2;
         it = { kind: 1, x, z, H, r, e, rot, seed: hash(i, j, 39), tpl: Math.floor(hash(i, j, 40) * 2), reach, cs: Math.cos(rot), sn: Math.sin(rot) };
       }
@@ -138,17 +144,17 @@ function colossus(r) {
   let it = colossi.get(r.key);
   if (it !== undefined) return it;
   const one = [];
-  addPeak(one, r.x, r.z, r.H, r.H * 0.56 + 34, 1 + r.seed * 0.22, r.seed * 6.28, r.seed, Math.floor(r.seed * 97) % 4);
+  addPeak(one, r.x, r.z, r.H, r.H * 0.56 + 34, 1 + r.seed * 0.22, r.seed * 6.28, r.seed, Math.floor(r.seed * 97) % 4, 260);
   it = one[0] ?? null;
   colossi.set(r.key, it);
   return it;
 }
 
 // (los hombros pueden caer hasta ~220 m afuera de su celda)
-const MAX_PEAK_REACH = (180 * 1.25 * 0.72 + 30) * 1.5 * PEAK_REACH + 220;
-const MAX_HILL_REACH = (22 + 26 * 0.9 + 10) * 1.6 * HILL_REACH;
+const MAX_PEAK_REACH = (180 * 1.25 * 0.72 + 30) * 1.5 * PEAK_REACH + 310;
+const MAX_HILL_REACH = (22 + 26 * 0.9 + 10) * 1.6 * HILL_REACH + 40;
 // Todo lo que puede tocar un círculo de radio R alrededor de (x, z).
-export function terrainItemsNear(x, z, R, out = []) {
+function rawItems(x, z, R, out = []) {
   if (!on) return out;
   const reachP = R + MAX_PEAK_REACH;
   for (let i = Math.floor((x - reachP) / CELL); i <= Math.floor((x + reachP) / CELL); i++) {
@@ -157,7 +163,7 @@ export function terrainItemsNear(x, z, R, out = []) {
     }
   }
   // Los colosos: la montaña más alta de cada región «cordillera».
-  for (const r of regionsNear(x, z, R + 480, 'cordillera')) {
+  for (const r of regionsNear(x, z, R + 720, 'cordillera')) {
     const it = colossus(r);
     if (it && Math.hypot(it.x - x, it.z - z) < R + it.reach) out.push(it);
   }
@@ -168,6 +174,25 @@ export function terrainItemsNear(x, z, R, out = []) {
       if (it && Math.hypot(it.x - x, it.z - z) < R + it.reach) out.push(it);
     }
   }
+  return out;
+}
+// Una cumbre que apenas asoma por la ladera de otra montaña se veía como un parche blanco suelto: ésas no van.
+const rawNear = [];
+function buried(it) {
+  if (it.bur !== undefined) return it.bur;
+  rawNear.length = 0;
+  rawItems(it.x, it.z, 1, rawNear);
+  let m = -Infinity;
+  for (const o of rawNear) if (o !== it && o.H > it.H) m = Math.max(m, surface(o, it.x, it.z));
+  it.bur = m > it.H - Math.max(4, it.H * 0.14);
+  return it.bur;
+}
+export function terrainItemsNear(x, z, R, out = []) {
+  const n0 = out.length;
+  rawItems(x, z, R, out);
+  let n = n0;
+  for (let i = n0; i < out.length; i++) if (!buried(out[i])) out[n++] = out[i];
+  out.length = n;
   return out;
 }
 
@@ -183,30 +208,94 @@ function local(it, x, z) {
   return LOC;
 }
 const shapeOf = (it) => (it.kind === 0 ? PEAK_SHAPES[it.tpl] : HILL_SHAPES[it.tpl]);
-// Alto del terreno sobre una cosa: la misma forma que la malla (busca a qué altura el anillo pasa por ese punto).
+// Alto del terreno sobre una cosa: el de la malla que se ve de cerca, triángulo por triángulo (así, caminando por la
+// ladera, los pies apoyan justo en la nieve). Primero busca a qué altura pasa el anillo por ese punto y después mira los
+// triángulos de alrededor.
+const GRID = { peak: [76, 24], hill: [30, 8] }; // caras de la malla de cerca (createMountains las cambia en el celular)
+const grids = new Map();
+function gridOf(it) {
+  const key = it.kind * 10 + it.tpl;
+  let g = grids.get(key);
+  if (g) return g;
+  const [RS, HS] = it.kind === 0 ? GRID.peak : GRID.hill;
+  const sh = shapeOf(it);
+  const p = new Float32Array(RS * (HS + 1) * 3);
+  for (let j = 0; j <= HS; j++) {
+    const t = j / HS;
+    const [ox, oz] = sh.c(t);
+    for (let i = 0; i < RS; i++) {
+      const a = (i / RS) * Math.PI * 2;
+      const rad = sh.r(a, t);
+      p.set([Math.cos(a) * rad + ox, sh.y(a, t), Math.sin(a) * rad + oz], (j * RS + i) * 3);
+    }
+  }
+  g = { RS, HS, p };
+  grids.set(key, g);
+  return g;
+}
+function inTri(p, a, b, c, X, Z) {
+  const ax = p[a]; const az = p[a + 2];
+  const bx = p[b] - ax; const bz = p[b + 2] - az;
+  const cx = p[c] - ax; const cz = p[c + 2] - az;
+  const den = bx * cz - cx * bz;
+  if (Math.abs(den) < 1e-12) return -Infinity;
+  const u = ((X - ax) * cz - cx * (Z - az)) / den;
+  const v = (bx * (Z - az) - (X - ax) * bz) / den;
+  if (u < -1e-4 || v < -1e-4 || u + v > 1.0002) return -Infinity;
+  return p[a + 1] + u * (p[b + 1] - p[a + 1]) + v * (p[c + 1] - p[a + 1]);
+}
 function surface(it, x, z) {
   const { a, u } = local(it, x, z);
   const sh = shapeOf(it);
-  if (u >= sh.r(a, 0)) return -Infinity;
+  if (u >= sh.r(a, 0) * 1.02 + 0.01) return -Infinity;
+  const X = Math.cos(a) * u;
+  const Z = Math.sin(a) * u;
   let lo = 0;
   let hi = 1;
-  for (let k = 0; k < 9; k++) {
+  let an = a;
+  for (let k = 0; k < 8; k++) {
     const mid = (lo + hi) * 0.5;
-    if (sh.r(a, mid) > u) lo = mid;
+    const [ox, oz] = sh.c(mid);
+    an = Math.atan2(Z - oz, X - ox);
+    if (sh.r(an, mid) > Math.hypot(X - ox, Z - oz)) lo = mid;
     else hi = mid;
   }
-  // Un poquito de margen por los relieves de la malla (y las caras planas entre anillos).
-  return -2 + (it.H + 2) * Math.min(1, lo + 0.015);
+  const { RS, HS, p } = gridOf(it);
+  const i0 = Math.floor(((an / (Math.PI * 2) + 1) % 1) * RS);
+  const j0 = Math.min(HS - 1, Math.floor(lo * HS));
+  let y = -Infinity;
+  for (let j = Math.max(0, j0 - 1); j <= Math.min(HS - 1, j0 + 1); j++) {
+    for (let di = -1; di <= 1; di++) {
+      const i = (i0 + di + RS) % RS;
+      const n = (i + 1) % RS;
+      const A = (j * RS + i) * 3;
+      const B = (j * RS + n) * 3;
+      const C = ((j + 1) * RS + n) * 3;
+      const D = ((j + 1) * RS + i) * 3;
+      y = Math.max(y, inTri(p, A, D, B, X, Z), inTri(p, B, D, C, X, Z));
+    }
+  }
+  if (y === -Infinity) { if (lo < 0.004) return -Infinity; y = lo; }
+  return -2 + (it.H + 2) * y;
 }
 
 const near = [];
+const tiles = new Map();
 // Alto del terreno en (x, z) (-Infinity donde no hay nada). Cerca del jardín no cuesta nada.
 export function terrainHeight(x, z) {
   if (!on || Math.hypot(x - HALL_CENTER.x, z - HALL_CENTER.z) < HCLEAR) return -Infinity;
-  near.length = 0;
-  terrainItemsNear(x, z, 0, near);
+  // Por baldosas de 40 m: casi siempre no hay nada, y preguntar no cuesta.
+  const i = Math.floor(x / 40);
+  const j = Math.floor(z / 40);
+  const key = i * 100003 + j;
+  let list = tiles.get(key);
+  if (!list) {
+    list = terrainItemsNear((i + 0.5) * 40, (j + 0.5) * 40, 28.5, []);
+    if (tiles.size > 6000) tiles.clear();
+    tiles.set(key, list);
+  }
   let m = -Infinity;
-  for (const it of near) m = Math.max(m, surface(it, x, z));
+  for (const it of list) m = Math.max(m, surface(it, x, z));
   return m;
 }
 // ¿Hay una montaña o una loma a menos de `pad` metros de (x, z)? (para no poner casas ni árboles ahí)
@@ -365,7 +454,10 @@ const FRAG = /* glsl */ `
     float north = clamp(-n.z, 0.0, 1.0);
     c += vec3(0.04, 0.17, 0.12) * north * (0.55 + 0.45 * sin(uTime * 0.2 + vW.x * 0.004)) * (0.25 + snow) * 0.8;
     // Destellos de la nieve bajo la luna (sólo cerca, si no titila todo).
-    c += vec3(0.5, 0.6, 0.9) * step(0.9965, h3(floor(vW * 1.4))) * snow * moon * (1.0 - smoothstep(120.0, 300.0, d));
+    // De cerca, granitos de 2 cm; de lejos, celdas grandes (de cerca ésas eran baldosas blancas).
+    float gl = step(0.9965, h3(floor(vW * 1.4))) * smoothstep(55.0, 90.0, d) * (1.0 - smoothstep(120.0, 300.0, d))
+      + step(0.9988, h3(floor(vW * 42.0))) * (1.0 - smoothstep(9.0, 22.0, d));
+    c += vec3(0.5, 0.6, 0.9) * gl * snow * moon;
     // Bruma: abajo la misma niebla que el suelo; arriba mucho menos (las cumbres asoman sobre la neblina del valle).
     float fogF = 1.0 - exp(-uDen * uDen * d * d);
     float alt = clamp(vW.y / 130.0, 0.0, 1.0);
@@ -400,11 +492,14 @@ export function createMountains(root, { tier, fog, moon }) {
     uView: { value: low ? 760 : TERRAIN_VIEW },
     uTime,
   };
+  GRID.peak = low ? [48, 16] : [76, 24];
+  GRID.hill = low ? [22, 6] : [30, 8];
+  grids.clear();
   const mat = new THREE.ShaderMaterial({ vertexShader: VERT, fragmentShader: FRAG, uniforms: U, fog: false });
   mat.userData.noSnow = true;
-  const peakNear = PEAK_SHAPES.map((s) => pool(build(s, low ? 48 : 76, low ? 16 : 24), mat, low ? 6 : 10));
+  const peakNear = PEAK_SHAPES.map((s) => pool(build(s, ...GRID.peak), mat, low ? 6 : 10));
   const peakFar = PEAK_SHAPES.map((s) => pool(build(s, low ? 22 : 34, low ? 8 : 11), mat, low ? 30 : 64));
-  const hillNear = HILL_SHAPES.map((s) => pool(build(s, low ? 22 : 30, low ? 6 : 8), mat, low ? 16 : 24));
+  const hillNear = HILL_SHAPES.map((s) => pool(build(s, ...GRID.hill), mat, low ? 16 : 24));
   const hillFar = HILL_SHAPES.map((s) => pool(build(s, 12, 4), mat, low ? 70 : 150));
   const all = [...peakNear, ...peakFar, ...hillNear, ...hillFar];
   const group = new THREE.Group();

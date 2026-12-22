@@ -26,6 +26,17 @@ const BODY = {
 // Alto del techo (con la chimenea), para que el trineo no las roce.
 const TOP = { house_a: 6.4, house_b: 5.7, house_c: 8.4, house_d: 6.4 };
 const CELL = 32;
+// Dónde está la puerta de cada casa (x) sobre el frente.
+const DOOR = { house_a: 0, house_b: 0, house_c: 1.25, house_d: 1.65 };
+// El umbral, en el mundo: parado afuera, frente a la puerta (`out`: cuántos metros para afuera).
+export function doorOf(hs, out = 0.55) {
+  const [, bz, oz] = BODY[hs.type];
+  const lx = DOOR[hs.type] * hs.s;
+  const lz = (bz + oz) * hs.s + out;
+  const cs = Math.cos(hs.rot);
+  const sn = Math.sin(hs.rot);
+  return { x: hs.x + lx * cs + lz * sn, z: hs.z - lx * sn + lz * cs };
+}
 
 function hash(a, b, s = 0) {
   let h = Math.imul((a * 73856093) ^ (b * 19349663) ^ (s * 83492791), 2654435761) >>> 0;
@@ -333,6 +344,8 @@ export function createVillage(parent, { kit, tier, colliders, kitMaterial, pixel
 
   colliders.village = [];
   const shown = [];
+  // Volando a fondo: ¿el trineo se lleva puesta una casa?
+  colliders.houseHit = (x, z, y, pad = 0.4) => shown.some((hs) => Math.hypot(x - hs.x, z - hs.z) < BODY[hs.type][0] * hs.s + pad && y < TOP[hs.type] * hs.s * 0.82);
   colliders.roofAt = (x, z) => {
     let top = 0;
     for (const hs of shown) if (Math.hypot(x - hs.x, z - hs.z) < 7.5) top = Math.max(top, TOP[hs.type] * hs.s);
@@ -422,7 +435,7 @@ export function createVillage(parent, { kit, tier, colliders, kitMaterial, pixel
       }
       if (fences && nf + 2 <= FENCE_CAP && (hs.h & 96) !== 0) {
         const fz = bz + oz + 1.7;
-        const door = hs.type === 'house_c' ? 1.25 : hs.type === 'house_d' ? 1.65 : 0;
+        const door = DOOR[hs.type];
         for (const s of [-1, 1]) {
           const fx = door + s * 2.05;
           if (Math.abs(fx) > bx + 1.6) continue;
@@ -454,6 +467,17 @@ export function createVillage(parent, { kit, tier, colliders, kitMaterial, pixel
     mats: { house: body, glow }, // para las cabañitas del valle del piso 99
     get count() { return shown.length; },
     houses: shown,
+    // La casa cuya puerta tenés al lado (o null).
+    nearestDoor(p, max = 1.9) {
+      let best = null;
+      for (const hs of shown) {
+        if (Math.abs(hs.x - p.x) > 9 || Math.abs(hs.z - p.z) > 9) continue;
+        const d = doorOf(hs);
+        const dist = Math.hypot(d.x - p.x, d.z - p.z);
+        if (dist < max) { max = dist; best = hs; }
+      }
+      return best;
+    },
     cellHouses,
     ring,
     // ¿Hay una casa a menos de 9 m? (los pinares les dejan lugar)

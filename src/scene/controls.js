@@ -14,8 +14,22 @@ const DEFAULT_PITCH = 0.24;
 const DIST_MIN = 2.6;
 const DIST_MAX = 14;
 
+function nearSeg(x, z, [x1, z1, x2, z2]) {
+  const dx = x2 - x1;
+  const dz = z2 - z1;
+  const t = Math.max(0, Math.min(1, ((x - x1) * dx + (z - z1) * dz) / (dx * dx + dz * dz || 1)));
+  return Math.hypot(x - (x1 + t * dx), z - (z1 + t * dz));
+}
 export function createBlocker(colliders) {
   return function blocked(x, z, body = BODY) {
+    // Adentro de una casita sólo chocan sus paredes y sus muebles.
+    if (colliders.inside) {
+      const I = colliders.inside;
+      if (I.out(x, z)) return true;
+      for (const c of I.circles) if (Math.hypot(x - c.x, z - c.z) < c.r + body * 0.8) return true;
+      for (const s of I.segments) if (nearSeg(x, z, s) < body * 0.8 + 0.05) return true;
+      return false;
+    }
     // En la planta baja el jardín es un mundo abierto infinito; arriba (las nubes) mantiene el radio de la terraza.
     if (colliders.up && Math.hypot(x, z) > GARDEN_RADIUS - 0.6 - body) return true;
     for (const c of colliders.circles) {
@@ -28,8 +42,15 @@ export function createBlocker(colliders) {
       }
     }
     if (!colliders.up && colliders.wonderAt && colliders.wonderAt(x, z, body)) return true; // pinares y maravillas
-    // Las montañas y lomas de Navidad: se camina hasta el pie (subirlas, no).
-    if (!colliders.up && colliders.terrainAt && colliders.terrainAt(x, z) > 0.35) return true;
+    // Las lomas y las faldas de las montañas de Navidad se suben caminando; las paredes muy empinadas, no.
+    if (!colliders.up && colliders.terrainAt) {
+      const h = colliders.terrainAt(x, z);
+      if (h > 0.35) {
+        const gx = colliders.terrainAt(x + 0.7, z) - colliders.terrainAt(x - 0.7, z);
+        const gz = colliders.terrainAt(x, z + 0.7) - colliders.terrainAt(x, z - 0.7);
+        if (Math.hypot(gx, gz) > 1.4 * 1.15) return true;
+      }
+    }
     if (!colliders.up && colliders.village) {
       for (const c of colliders.village) {
         if (Math.hypot(x - c.x, z - c.z) < c.r + body) return true;
@@ -80,7 +101,7 @@ export function createControls(camera, dom, colliders, { reduced = false } = {})
   let pinch = null;
   let enabled = true;
   const joy = { x: 0, y: 0 };
-  const listeners = { tap: [], hover: [], move: [], leave: [], stick: [] };
+  const listeners = { tap: [], hover: [], move: [], leave: [], stick: [], swipe: [] };
   // Palanca invisible (celular): aparece donde apoyás el pulgar dentro de `stickZone` y se va al
   // soltar. Si sólo tocás (sin arrastrar), cuenta como un toque normal (caminar hasta ahí, abrir un marco).
   const STICK_R = 46;
@@ -221,6 +242,16 @@ export function createControls(camera, dom, colliders, { reduced = false } = {})
     if (pointers.size < 2) pinch = null;
     if (!drag || drag.id !== e.pointerId) return;
     const wasTap = !drag.moved && e.timeStamp - drag.t < 500;
+    // Mirando un marco, un deslizamiento rápido y bien de costado pasa a la huellita de al lado.
+    const sx = e.clientX - drag.sx;
+    if (drag.moved && mode === 'focus' && !fly && e.pointerType === 'touch' && e.type === 'pointerup' && !pointers.size
+      && e.timeStamp - drag.t < 600 && Math.abs(sx) > 60 && Math.abs(sx) > Math.abs(e.clientY - drag.sy) * 1.8) {
+      vYaw = 0;
+      vPitch = 0;
+      drag = null;
+      listeners.swipe.forEach((fn) => fn(sx < 0 ? 1 : -1));
+      return;
+    }
     if (performance.now() - drag.lastT > 60) { vYaw = 0; vPitch = 0; }
     drag = null;
     if (wasTap && e.type === 'pointerup') listeners.tap.forEach((fn) => fn(e));
@@ -245,6 +276,7 @@ export function createControls(camera, dom, colliders, { reduced = false } = {})
     else distTarget = THREE.MathUtils.clamp(d, DIST_MIN, DIST_MAX);
   }
   function clampPitch(p) {
+    if (colliders.inside) return THREE.MathUtils.clamp(p, 0.16, 1.1);
     return mode === 'focus' ? THREE.MathUtils.clamp(p, -0.25, 0.9) : THREE.MathUtils.clamp(p, -0.12, 1.25);
   }
 
@@ -252,6 +284,7 @@ export function createControls(camera, dom, colliders, { reduced = false } = {})
 
   // Acorta la distancia si un muro del salón o el cerco quedan entre la cámara y lo que mira.
   function clearDistance(from, y, p, d, circles = true) {
+    if (colliders.inside) return d; // la maqueta de la casita: la pared del medio se esconde, la cámara no se acerca
     const o = offset(y, p, d);
     let best = d;
     for (const s of colliders.segments) {
@@ -285,6 +318,14 @@ export function createControls(camera, dom, colliders, { reduced = false } = {})
         const z = from.z + (o.z * best) / d;
         if (Math.hypot(x, z) < GARDEN_RADIUS + 0.3) break;
         best *= 0.85;
+      }
+    } else if (colliders.houseHit) {
+      // Pegado a una casita del pueblito: la cámara se acerca y sube, así no queda adentro del alero.
+      for (let k = 0; k < 9 && best > 1.5; k++) {
+        const x = from.x + (o.x * best) / d;
+        const z = from.z + (o.z * best) / d;
+        if (!colliders.houseHit(x, z, from.y + (o.y * best) / d, 0.5)) break;
+        best *= 0.84;
       }
     }
     return best;
@@ -326,6 +367,7 @@ export function createControls(camera, dom, colliders, { reduced = false } = {})
     player,
     blocked,
     onTap: (fn) => listeners.tap.push(fn),
+    onSwipe: (fn) => listeners.swipe.push(fn),
     onHover: (fn) => listeners.hover.push(fn),
     onMove: (fn) => listeners.move.push(fn),
     onLeaveFocus: (fn) => listeners.leave.push(fn),
@@ -423,7 +465,13 @@ export function createControls(camera, dom, colliders, { reduced = false } = {})
       player.speed = 0;
       walkTarget = null;
       marker.visible = false;
-      pivot.set(player.pos.x, HEAD, player.pos.z);
+      pivot.set(player.pos.x, player.pos.y + HEAD, player.pos.z);
+    },
+    // Adentro de una casita: detrás tuyo, un poco más arriba, como mirando una casa de muñecas.
+    roomView({ pitch: p = 0.42 } = {}) {
+      this.snapFollow();
+      pitch = p;
+      dist = distTarget = camDist = portrait() ? 6.6 : 5.6;
     },
     snapFollow() {
       mode = 'follow';
@@ -431,7 +479,7 @@ export function createControls(camera, dom, colliders, { reduced = false } = {})
       yaw = player.heading + Math.PI;
       pitch = DEFAULT_PITCH;
       dist = distTarget = defaultDist();
-      pivot.set(player.pos.x, HEAD, player.pos.z);
+      pivot.set(player.pos.x, player.pos.y + HEAD, player.pos.z);
       camDist = clearDistance(pivot, yaw, pitch, dist); // sin esto, al aparecer cerca del árbol la cámara nacía adentro
       followPose(camera.position, lookAt);
       camera.lookAt(lookAt);
@@ -658,7 +706,7 @@ export function createControls(camera, dom, colliders, { reduced = false } = {})
       }
       camera.position.copy(wantPos);
       // Al pie de una loma o una montaña (Navidad), la cámara no se mete adentro: sube por la ladera.
-      if (!colliders.up && colliders.terrainAt) {
+      if (!colliders.up && !colliders.inside && colliders.terrainAt) {
         const th = colliders.terrainAt(camera.position.x, camera.position.z);
         if (th > camera.position.y - 1.2) camera.position.y = th + 1.2;
       }
