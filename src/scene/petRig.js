@@ -818,7 +818,7 @@ export function createPet(look) {
       add(g, BI.chest, (c) => { c.copy(w1).lerp(w2, motif[i++]); }, 0.03);
     } else if (wear === 'hueso') {
       // Su collar de siempre, con la medallita en forma de hueso.
-      const collar = new THREE.TorusGeometry(nr + 0.012, 0.0115, 8, 34).rotateX(Math.PI / 2).scale(1, 1, 0.96);
+      const collar = new THREE.TorusGeometry(nr - 0.002, 0.0115, 8, 34).rotateX(Math.PI / 2).scale(1, 1, 0.96);
       add(seat(collar), BI.neck, new THREE.Color('#a3262c'));
       const gold = new THREE.Color('#e2b355');
       const c = drape(0, at.y - 0.088, 0.075);
