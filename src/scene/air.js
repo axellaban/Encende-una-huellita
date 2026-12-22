@@ -6,9 +6,10 @@ import { uTime } from './world.js';
 
 const GUST = `float windGust(vec2 p, float t){
   float w = dot(p, vec2(0.82, 0.57));
-  float front = sin(w * 0.11 - t * 0.5) * 0.5 + 0.5;
+  float s = dot(p, vec2(-0.57, 0.82));
+  float front = sin(w * 0.11 - t * 0.5 + sin(s * 0.06 + t * 0.07) * 1.3) * 0.5 + 0.5;
   front = front * front * (3.0 - 2.0 * front);
-  float ripple = sin(w * 0.55 - t * 2.1 + p.x * 0.05) * 0.5 + 0.5;
+  float ripple = sin(w * 0.55 - t * 2.1 + s * 0.12) * 0.5 + 0.5;
   return front * 0.72 + ripple * 0.28 * (0.35 + front);
 }`;
 

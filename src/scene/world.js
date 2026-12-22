@@ -8,6 +8,7 @@ import { paperLantern, flickerLantern } from './lanterns.js';
 import { createTreePool, ahuehuete, crownGeometry, leafMaterial, uFrost } from './flora.js';
 import { createMeadow } from './meadow.js';
 import { WATER_GLSL } from './waterfx.js';
+import { MIRROR_GLSL, MIRROR_U, wantsMirror } from './mirror.js';
 import { creek, openStreamX, openStreamZ, openPondAt, riverEdge, EDGE } from './streams.js';
 import { createOpenWater } from './openwater.js';
 import { DAY_U, DAY_GLSL } from './daylight.js';
@@ -160,16 +161,34 @@ export function rand(seed) {
   };
 }
 
-// Campo de viento compartido (nivel Ultra): frentes de ráfaga que cruzan el jardín hacia WIND_DIR, con una
-// ondulación más rápida encima. Devuelve 0..1 en cada punto del suelo; el pasto, las copas, los setos y el aire
-// (scene/air.js) lo leen, así que una ráfaga se ve pasar de una cosa a la otra.
+// Campo de viento compartido: frentes de ráfaga que cruzan el jardín hacia WIND_DIR, con una ondulación más rápida encima y
+// calmas en el medio. Devuelve 0..1 en cada punto del suelo; el pasto, las copas, los setos y el aire (scene/air.js) lo leen,
+// así que una ráfaga se ve pasar de una cosa a la otra.
 export const WIND_DIR = new THREE.Vector2(0.82, 0.57);
 export const WIND_GLSL = `float windGust(vec2 p, float t){
   float w = dot(p, vec2(0.82, 0.57));
-  float front = sin(w * 0.11 - t * 0.5) * 0.5 + 0.5;
+  float s = dot(p, vec2(-0.57, 0.82));
+  float front = sin(w * 0.11 - t * 0.5 + sin(s * 0.06 + t * 0.07) * 1.3) * 0.5 + 0.5;
   front = front * front * (3.0 - 2.0 * front);
-  float ripple = sin(w * 0.55 - t * 2.1 + p.x * 0.05) * 0.5 + 0.5;
+  float ripple = sin(w * 0.55 - t * 2.1 + s * 0.12) * 0.5 + 0.5;
   return front * 0.72 + ripple * 0.28 * (0.35 + front);
+}
+// Un árbol en el viento, de lo grande a lo chico. p: dónde está ese pedazo; root: el pie del árbol; h: su altura en
+// metros; ph: la fase de su rama. Devuelve cuánto se corre (el tronco se dobla y vuelve; cada rama cabecea a su ritmo).
+vec3 windTree(vec3 p, vec2 root, float h, float ph, float t){
+  float own = fract(sin(dot(floor(root * 3.0), vec2(12.7, 78.2))) * 437.5) * 6.28;
+  float g = windGust(root, t);
+  float here = windGust(p.xz, t - 0.25);           // la ráfaga entra por un lado de la copa y sale por el otro
+  float k = h * h * 0.016 / (1.0 + h * h * 0.02); // el tronco: casi nada abajo, más arriba (los gigantes, apenas)
+  float bend = (g * 1.15 + 0.12 * sin(t * 1.15 + own) + 0.1 * g * sin(t * 2.3 + own * 1.7)) * k;
+  float cross = sin(t * 0.83 + own * 2.0) * (0.05 + 0.1 * g) * k;
+  vec3 o = vec3(0.82, 0.0, 0.57) * bend + vec3(-0.57, 0.0, 0.82) * cross;
+  // La rama: más larga cuanto más lejos del tronco; cabecea y se abre con la ráfaga.
+  float arm = min(length(p.xz - root), 3.0) * smoothstep(0.8, 2.4, h);
+  float nod = sin(t * (1.5 + 0.5 * sin(ph * 5.0)) + ph * 6.28 + own) * (0.018 + 0.05 * here) - here * 0.045;
+  o.y += nod * arm - bend * bend * 0.12;
+  o.xz += vec2(0.82, 0.57) * (here - 0.35) * 0.075 * arm + vec2(-0.57, 0.82) * sin(t * 1.9 + ph * 9.0) * 0.022 * here * arm;
+  return o;
 }\n`;
 
 function withWind(material, key, glsl) {
@@ -186,7 +205,7 @@ function withWind(material, key, glsl) {
 // tiembla y gotas que dibujan anillos (como las del río, pero quieta).
 function pondMaterial() {
   return new THREE.ShaderMaterial({
-    uniforms: { uTime, uFrost, ...DAY_U },
+    uniforms: { uTime, uFrost, ...DAY_U, ...MIRROR_U },
     transparent: true,
     depthWrite: false,
     vertexShader: `varying vec3 vW; varying vec2 vL;
@@ -194,6 +213,7 @@ function pondMaterial() {
     fragmentShader: `uniform float uTime; uniform float uFrost; varying vec3 vW; varying vec2 vL;
       ${DAY_GLSL}
       ${WATER_GLSL}
+      ${MIRROR_GLSL}
       float h(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
       float n2(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
         return mix(mix(h(i), h(i + vec2(1, 0)), f.x), mix(h(i + vec2(0, 1)), h(i + vec2(1, 1)), f.x), f.y); }
@@ -229,8 +249,10 @@ function pondMaterial() {
         float st = step(0.975, sh) * (1.0 - smoothstep(0.0, 0.32, length(fract(sp) - 0.5)));
         sky += vec3(0.75, 0.82, 1.2) * st * (0.55 + 0.45 * sin(uTime * (1.5 + sh * 3.0) + sh * 50.0)) * smoothstep(0.02, 0.2, R.y) * 1.5;
         float km = max(dot(R, normalize(vec3(-150.0, 150.0, -300.0) - vW)), 0.0);
-        sky += vec3(0.85, 0.88, 1.0) * (pow(km, 600.0) * 4.0 + pow(km, 50.0) * 0.12);
+        sky += vec3(0.85, 0.88, 1.0) * (pow(km, 600.0) * 2.4 + pow(km, 50.0) * 0.06);
         sky = daySky(sky, y);
+        sky = wtMirror(vW, reflect(-V, normalize(vec3(-grad.x * 0.55, 1.0, -grad.y * 0.55))), ${(POND.r + 9).toFixed(1)}, sky);
+        fres = max(fres, 0.09 + 0.8 * pow(clamp(1.0 - dot(N, V), 0.0, 1.0), 2.6));
         float eM = ${POND.r.toFixed(2)} * (1.0 - rad) - 0.04;
         float dep = 1.5 * (1.0 - exp(-max(eM, 0.0) * 1.1));
         vec3 c = mix(wtThrough(vW.xz, dep, V, grad, 1.0), sky, clamp(fres + 0.03 * uDay, 0.0, 1.0));
@@ -1344,6 +1366,7 @@ export function buildWorld(scene, tier, kit = null) {
     stones.push(...stoneRing(POND.x, POND.z, POND.r + 0.1, 30, 0.16));
     groundRoot.add(new THREE.Mesh(mergeGeometries(stones), stoneMat));
     const pondWater = new THREE.Mesh(new THREE.CircleGeometry(POND.r, tier.ultra ? 64 : 40).rotateX(-Math.PI / 2), pondMaterial());
+    wantsMirror(pondWater);
     pondWater.position.set(POND.x, 0.04, POND.z);
     groundRoot.add(pondWater);
     const pads = new THREE.Group();

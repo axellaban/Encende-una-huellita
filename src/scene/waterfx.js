@@ -51,4 +51,21 @@ export const WATER_GLSL = /* glsl */ `
     return clamp(line * 0.8 + bits, 0.0, 1.0);
   }
   vec3 wtFoamCol(){ return mix(vec3(0.16, 0.24, 0.36), vec3(0.62, 0.68, 0.7) * mix(vec3(1.0), uDayTint * 0.66, 0.6), uDay); }
+  // La corriente: el dibujo avanza un ratito y vuelve a empezar, con dos copias a destiempo que se funden (si avanzara para
+  // siempre, el medio —más rápido— se iría estirando contra las orillas hasta volverse rayas). Da el avance de cada copia
+  // (en segundos), el salto de dibujo de cada una y cuánto pesa la segunda.
+  void wtFlow(float per, out vec2 adv, out vec2 hop, out float k){
+    float a = uTime / per, b = a + 0.5;
+    adv = (vec2(fract(a), fract(b)) - 0.5) * per;
+    hop = floor(vec2(a, b)) * vec2(7.31, 5.77);
+    k = abs(1.0 - 2.0 * fract(a));
+  }
+  float wtRip(vec2 p){ return wtN(p) * 0.62 + wtN(p * 2.13 + 3.1) * 0.27 + wtN(p * 4.7 + 8.0) * 0.11; }
+  vec3 wtSlope(vec2 p){ float o = wtRip(p); return vec3(vec2(wtRip(p + vec2(0.07, 0.0)) - o, wtRip(p + vec2(0.0, 0.07)) - o) / 0.07, o); }
+  // Hebras de espuma que la corriente estira y arrastra.
+  float wtStrand(vec2 q){
+    float w = wtN(q * vec2(0.55, 1.1) + 11.0);
+    float a = abs(wtN(vec2(q.x * 0.6, q.y * 3.1 + w * 1.6)) - 0.5);
+    return (1.0 - smoothstep(0.012, 0.075, a)) * smoothstep(0.42, 0.74, wtN(q * vec2(0.9, 1.7) + 31.0));
+  }
 `;

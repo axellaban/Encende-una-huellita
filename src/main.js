@@ -31,6 +31,7 @@ import { loadPetKit, setPetFur, setUltraPets, setXmasPets } from './scene/petRig
 import { createHeaven, FLOORS, NIGHT } from './scene/heaven.js';
 import { MOODS } from './scene/daylight.js';
 import { updatePeek } from './scene/peek.js';
+import { createGrabPass } from './scene/mirror.js';
 import { setFrost, uFeet } from './scene/flora.js';
 import { navidadOn, setNavidadChoice, loadNavidadKit, applyWinter, snowCover, createNavidad, SNOW_GOAL } from './scene/navidad.js';
 import { createCharacter, setUltraCharacters, setXmasHats } from './scene/character.js';
@@ -418,6 +419,7 @@ function setupRenderer() {
           gl_FragColor = vec4(clamp(c.rgb, 0.0, 64.0), c.a);
         }`,
     }));
+    composer.addPass(createGrabPass(camera)); // el reflejo del agua (mirror.js)
     bloomPass = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.52, 0.48, 0.89);
     composer.addPass(bloomPass);
     composer.addPass(new OutputPass());

@@ -129,6 +129,7 @@ export function crownGeometry({ lobes, cards = 110, size = 1.15, seed = 1, core 
   const uv = [];
   const col = [];
   const card = [];
+  const twig = []; // la fase de su rama (todo el racimo se mueve junto)
   const idx = [];
   const box = new THREE.Box3();
   for (const [x, y, z, rx, ry, rz] of lobes) {
@@ -137,6 +138,7 @@ export function crownGeometry({ lobes, cards = 110, size = 1.15, seed = 1, core 
   }
   const C = box.getCenter(new THREE.Vector3());
   const R = box.getSize(new THREE.Vector3()).multiplyScalar(0.5);
+  const limbOf = (li) => (li < big || !puffs ? li : Math.floor((li - big) / puffs)); // los racimos chicos van con su nube
   const area = lobes.map(([, , , rx, ry, rz]) => (rx * ry + ry * rz + rx * rz) / 3);
   const total = area.reduce((a, b) => a + b, 0);
   const n = new THREE.Vector3();
@@ -178,6 +180,7 @@ export function crownGeometry({ lobes, cards = 110, size = 1.15, seed = 1, core 
         uv.push(u0 + (cx * 0.49 + 0.5) * 0.5, v0 + (cy * 0.49 + 0.5) * 0.5);
         col.push(sh * (1 + warm), sh, sh * (1 - warm));
         card.push((cx * Math.cos(rot) - cy * Math.sin(rot)) * s, (cx * Math.sin(rot) + cy * Math.cos(rot)) * s, ph, 1);
+        twig.push((limbOf(li) * 0.618) % 1);
       }
       idx.push(b, b + 1, b + 2, b, b + 2, b + 3);
     }
@@ -203,6 +206,7 @@ export function crownGeometry({ lobes, cards = 110, size = 1.15, seed = 1, core 
         uv.push((cell % 2) * 0.5 + 0.25 + Math.cos(ua) * ur, Math.floor(cell / 2) * 0.5 + 0.25 + Math.sin(ua) * ur);
         const sh = shade(p) * (0.42 + 0.2 * n.y);
         col.push(sh, sh, sh);
+        twig.push((limbOf(lobes.findIndex((l) => l[0] === x && l[1] === y && l[2] === z)) * 0.618) % 1);
         card.push(x - p.x, y - p.y, z - p.z, 0); // hacia el centro del racimo: cerca de la cámara se achica
       }
       for (let i = 0; i < ico.index.count; i++) idx.push(b + ico.index.getX(i));
@@ -214,6 +218,7 @@ export function crownGeometry({ lobes, cards = 110, size = 1.15, seed = 1, core 
   g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
   g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
   g.setAttribute('aCard', new THREE.Float32BufferAttribute(card, 4));
+  g.setAttribute('aTwig', new THREE.Float32BufferAttribute(twig, 1));
   g.setIndex(idx);
   g.computeBoundingSphere();
   g.boundingSphere.radius += size;
@@ -233,7 +238,7 @@ export function leafMaterial() {
     sh.uniforms.uFrost = uFrost;
     sh.uniforms.uMoonDir = { value: MOON_DIR };
     sh.uniforms.uDay = DAY_U.uDay;
-    sh.vertexShader = `uniform float uTime; attribute vec4 aCard; varying float vCard; varying vec3 vLeafV; varying vec2 vLfR;\n${WIND_GLSL}${sh.vertexShader}`
+    sh.vertexShader = `uniform float uTime; attribute vec4 aCard; attribute float aTwig; varying float vCard; varying vec3 vLeafV; varying vec2 vLfR;\n${WIND_GLSL}${sh.vertexShader}`
       .replace('#include <defaultnormal_vertex>', `#include <defaultnormal_vertex>
         // Cada tarjeta es una almohadita: la normal se abre hacia sus puntas (en pantalla).
         transformedNormal = normalize(transformedNormal + vec3(aCard.xy * 0.55, 0.0) * aCard.w);`)
@@ -255,15 +260,15 @@ export function leafMaterial() {
           lfW = (modelMatrix * mvPosition).xyz;
           lfS *= length(instanceMatrix[0].xyz);
         #endif
-        float lfG = windGust(lfW.xz, uTime);
-        float lfK = max(0.0, transformed.y - 1.6);
-        // La copa entera se inclina con la ráfaga y cada ramito gira y tiembla a su ritmo.
-        float sway = sin(uTime * 1.05 + lfW.x * 0.28 + lfW.z * 0.18) * 0.03 + lfG * 0.075;
-        mvPosition.x += sway * lfK;
-        mvPosition.z += sway * lfK * 0.6;
-        mvPosition.y += sin(uTime * 1.9 + lfW.x * 0.9 + aCard.z * 6.3) * 0.012 * lfK * aCard.w;
+        // El árbol en el viento: tronco, rama y, al final, cada ramito que gira y tiembla.
+        vec3 lfR = modelMatrix[3].xyz;
+        #ifdef USE_INSTANCING
+          lfR = (modelMatrix * vec4(instanceMatrix[3].xyz, 1.0)).xyz;
+        #endif
+        float lfG = windGust(lfW.xz, uTime - 0.25);
+        mvPosition.xyz += windTree(lfW, lfR.xz, max(0.0, lfW.y - lfR.y), aTwig, uTime);
         mvPosition = modelViewMatrix * mvPosition;
-        float lfA = sin(uTime * (1.1 + aCard.z * 1.3) + aCard.z * 40.0) * (0.05 + lfG * 0.16);
+        float lfA = sin(uTime * (1.1 + aCard.z * 1.3) + aCard.z * 40.0) * (0.05 + lfG * 0.13) + sin(uTime * (6.5 + aCard.z * 4.0) + aCard.z * 70.0) * 0.075 * lfG * lfG;
         float lfC = cos(lfA), lfN = sin(lfA);
         // Muy cerca de la cámara se achican (que un ramito no tape toda la pantalla).
         float lfF = smoothstep(0.5, 2.6, -mvPosition.z) * aCard.w;
@@ -308,7 +313,7 @@ export function leafMaterial() {
             + vec3(0.2, 0.09, 0.03) * clamp(-upL, 0.0, 1.0) * 0.1;
         }`);
   };
-  leafMat.customProgramCacheKey = () => 'hojas-4';
+  leafMat.customProgramCacheKey = () => 'hojas-5';
   peek(leafMat);
   return leafMat;
 }
@@ -369,7 +374,20 @@ export function barkMaterial() {
   barkMat = new THREE.MeshLambertMaterial({ color: '#6f5a48', emissive: '#100c0a' });
   barkMat.userData.snowCover = 0.5;
   barkMat.onBeforeCompile = (sh) => {
-    sh.vertexShader = `varying vec2 vBark;\n${sh.vertexShader}`.replace('#include <begin_vertex>', '#include <begin_vertex>\nvBark = uv;');
+    sh.uniforms.uTime = uTime;
+    // El tronco se dobla con la misma cuenta que la copa: las ramas no se despegan de las hojas.
+    sh.vertexShader = `uniform float uTime; varying vec2 vBark;\n${WIND_GLSL}${sh.vertexShader}`.replace('#include <begin_vertex>', '#include <begin_vertex>\nvBark = uv;')
+      .replace('#include <project_vertex>', `vec4 mvPosition = vec4(transformed, 1.0);
+        #ifdef USE_INSTANCING
+          mvPosition = instanceMatrix * mvPosition;
+          vec3 bkR = (modelMatrix * vec4(instanceMatrix[3].xyz, 1.0)).xyz;
+        #else
+          vec3 bkR = modelMatrix[3].xyz;
+        #endif
+        vec3 bkW = (modelMatrix * mvPosition).xyz;
+        mvPosition.xyz += windTree(bkW, bkR.xz, max(0.0, bkW.y - bkR.y), 0.3, uTime);
+        mvPosition = modelViewMatrix * mvPosition;
+        gl_Position = projectionMatrix * mvPosition;`);
     sh.fragmentShader = `varying vec2 vBark;
       float bkH(vec2 p){ return fract(sin(dot(p, vec2(41.3, 289.1))) * 43758.5453); }
       float bkN(vec2 p, float w){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
@@ -392,7 +410,7 @@ export function barkMaterial() {
           normal = normalize(max(abs(bDet), 1e-7) * normal + bG * (1.0 - smoothstep(9.0, 26.0, length(vViewPosition))));
         }`);
   };
-  barkMat.customProgramCacheKey = () => 'corteza-2';
+  barkMat.customProgramCacheKey = () => 'corteza-3';
   return barkMat;
 }
 

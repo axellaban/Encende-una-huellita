@@ -7,7 +7,7 @@
 // un solo dibujo por cosa y se mueve en el shader. La bruma es la misma cuenta para todos (`wHaze`).
 import * as THREE from 'three';
 import { bendingLeg, gaitMix, legPose } from './deer.js';
-import { uTime, inWater, rand } from './world.js';
+import { uTime, inWater, rand, WIND_GLSL } from './world.js';
 import { terrainHeight } from './mountains.js';
 import { giantTree, leafMaterial, barkMaterial } from './flora.js';
 import { createPet, lookFor } from './petRig.js';
@@ -187,6 +187,7 @@ function createPines(root, U, tier) {
     defines: hd ? { HD: 1 } : {},
     side: THREE.DoubleSide,
     vertexShader: /* glsl */ `
+      ${WIND_GLSL}
       uniform float uTime; uniform float uView; attribute float aT; varying float vT; varying vec3 vN; varying vec3 vW; varying float vS; varying float vY; varying vec2 vU;
       void main(){
         vec4 base = instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0);
@@ -205,10 +206,12 @@ function createPines(root, U, tier) {
         vec3 p = position * vec3(1.0, grow, 1.0) * mix(0.4, 1.0, grow);
         vec4 w = modelMatrix * instanceMatrix * vec4(p, 1.0);
         float k = position.y * position.y;
-        w.x += sin(uTime * 0.9 + base.x * 0.07 + base.z * 0.05) * 0.22 * k;
-        w.z += cos(uTime * 0.7 + base.x * 0.05) * 0.14 * k;
+        // La ráfaga dobla el pino y lo suelta; cada rama cabecea a su ritmo (la misma ola que mueve el pasto).
+        float gust = windGust(base.xz, uTime);
+        float own = base.x * 0.7 + base.z * 0.5;
+        w.xz += vec2(0.82, 0.57) * (gust * 0.42 + sin(uTime * 1.1 + own) * 0.09 * (0.5 + gust)) * k + vec2(-0.57, 0.82) * sin(uTime * 0.8 + own * 1.7) * 0.07 * k;
         #ifdef HD
-          w.y += sin(uTime * 1.7 + position.x * 60.0 + base.x) * 0.02 * aT * step(aT, 1.5);
+          w.y += (sin(uTime * 1.7 + floor(atan(position.z, position.x + 1e-5) * 3.2) * 2.1 + position.y * 9.0 + own) * (0.03 + 0.1 * gust) - gust * 0.06) * aT * step(aT, 1.5);
         #endif
         vT = aT; vW = w.xyz; vY = position.y;
         vN = normalize(mat3(instanceMatrix) * normal);

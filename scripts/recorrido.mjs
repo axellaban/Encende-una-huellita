@@ -384,6 +384,15 @@ async function full(b, tag, dev) {
     check(tag, 'Navidad: el pueblito alrededor del jardín', houses > 0, `${houses} casas`);
   }
   if (await p.evaluate(() => !!window.__huellita.xmas?.village)) {
+    // Los renos que pasean doblan las patas al andar (deer.js).
+    const deer = await p.evaluate(async () => {
+      const d = window.__huellita.xmas.reindeer.find((x) => x.walk);
+      if (!d?.rig) return null;
+      const seen = new Set();
+      for (let i = 0; i < 12; i++) { await new Promise((r) => setTimeout(r, 250)); seen.add(d.rig.legs.map((l) => l.lo.rotation.x.toFixed(3)).join()); }
+      return { bones: d.rig.mesh.skeleton.bones.length, poses: seen.size, ok: Number.isFinite(d.rig.g.position.x + d.rig.neck.rotation.x) };
+    });
+    check(tag, 'Navidad: los renos se mueven con huesos', !!deer && deer.bones === 20 && deer.poses > 2 && deer.ok, JSON.stringify(deer));
     // Entrar a una casita, mirar adentro y salir caminando.
     const inside = await p.evaluate(() => { const H = window.__huellita; const h = H.xmas.village.houses.slice().sort((a, b) => Math.hypot(a.x, a.z) - Math.hypot(b.x, b.z))[0]; if (!h) return false; H.indoors.enter(h); return true; })
       && await p.waitForFunction(() => window.__huellita.indoors.on && !window.__huellita.indoors.busy, null, { timeout: 40000 * SLOW }).then(() => true, () => false);

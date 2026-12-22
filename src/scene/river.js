@@ -8,6 +8,7 @@ import { CREEK_HALF, BRIDGE, creekZ, uTime, lampGlass } from './world.js';
 import { peek } from './peek.js';
 import { DAY_U, DAY_GLSL } from './daylight.js';
 import { WATER_GLSL } from './waterfx.js';
+import { MIRROR_GLSL, MIRROR_U, wantsMirror } from './mirror.js';
 import { uFrost } from './flora.js';
 import { glowTexture, labelTexture, woodTexture, twoSided } from './textures.js';
 import { paintedWallTexture, talaveraTexture, marigoldCluster, picadoBanner, PALETTE } from './muertos.js';
@@ -109,10 +110,17 @@ export function buildRiver({ ground, animated, colliders, r, density = 1, kit = 
   // Lo que se mueve en el agua o sobre el puente (velitas que flotan, tus pasos, tu mascota): alrededor,
   // el plancton se enciende azul. xyz posición, w fuerza (0 = nada).
   const movers = Array.from({ length: 6 }, () => new THREE.Vector4(0, -50, 0, 0));
+  // Piedras grandes adentro del agua: la corriente se abre, las rodea y deja una estela de espuma. xz, radio, —.
+  const rocks = [];
+  for (const [x, v, rad] of [[-10.5, 0.3, 0.42], [-6.2, -0.35, 0.34], [-4.4, 0.25, 0.26], [4.8, 0.1, 0.4], [7.4, -0.42, 0.3], [11.6, 0.32, 0.46], [16.5, -0.2, 0.36], [-17, 0, 0.4]]) {
+    const px = BRIDGE.x + x;
+    rocks.push(new THREE.Vector4(px, creekZ(px) + v * CREEK_HALF, rad, 0));
+  }
   const uniforms = THREE.UniformsUtils.merge([THREE.UniformsLib.fog, { uLamps: { value: lamps }, uMovers: { value: movers }, uBio: { value: 1 } }]);
   uniforms.uTime = uTime;
   uniforms.uFrost = uFrost;
-  Object.assign(uniforms, DAY_U);
+  uniforms.uRocks = { value: rocks };
+  Object.assign(uniforms, DAY_U, MIRROR_U);
   const water = new THREE.Mesh(
     ribbon((t, v) => (v - 0.5) * 2 * widthAt(t), 0.045),
     new THREE.ShaderMaterial({
@@ -127,7 +135,7 @@ export function buildRiver({ ground, animated, colliders, r, density = 1, kit = 
           vec4 mvPosition = viewMatrix * w; gl_Position = projectionMatrix * mvPosition;
           #include <fog_vertex>
         }`,
-      fragmentShader: `uniform float uTime; uniform float uFrost; uniform vec3 uLamps[4]; uniform vec4 uMovers[6]; uniform float uBio; varying vec2 vUv; varying vec3 vW;
+      fragmentShader: `uniform float uTime; uniform float uFrost; uniform vec3 uLamps[4]; uniform vec4 uMovers[6]; uniform float uBio; uniform vec4 uRocks[${rocks.length}]; varying vec2 vUv; varying vec3 vW;
         #include <fog_pars_fragment>
         float h(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
         float n2(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
@@ -136,6 +144,7 @@ export function buildRiver({ ground, animated, colliders, r, density = 1, kit = 
         // El cielo que se refleja: violeta oscuro arriba, rosado y naranja contra el horizonte.
         ${DAY_GLSL}
         ${WATER_GLSL}
+        ${MIRROR_GLSL}
         vec3 skyAt(vec3 d){
           float y = clamp(d.y, 0.0, 1.0);
           vec3 c = mix(vec3(0.22, 0.06, 0.16), vec3(0.06, 0.025, 0.11), smoothstep(0.0, 0.2, y));
@@ -151,12 +160,29 @@ export function buildRiver({ ground, animated, colliders, r, density = 1, kit = 
           float depth = smoothstep(0.0, 0.8, mid);
           // La corriente: más rápida en el medio que contra las orillas.
           float speed = 0.2 + depth * 0.38;
-          vec2 q = vec2(vUv.x * 1.15 - uTime * speed, across * 5.0 + sin(vUv.x * 0.6 + uTime * 0.2) * 0.4);
+          // Metros a lo largo y a lo ancho; las piedras corren la corriente hacia los costados y la frenan atrás.
+          vec2 M = vec2(vUv.x * 1.03, (across - 0.5) * ${(CREEK_HALF * 2).toFixed(2)});
+          vec2 vel = vec2(speed * 1.7, 0.0);
+          float wake = 0.0, ringR = 0.0;
+          for (int i = 0; i < ${rocks.length}; i++) {
+            vec2 d = vW.xz - uRocks[i].xy;
+            float a = uRocks[i].z;
+            float r2 = max(dot(d, d), a * a * 0.6);
+            if (r2 > 16.0) continue;
+            float s2 = a * a * 1.5 / r2;
+            vel += speed * 1.7 * vec2(-(d.x * d.x - d.y * d.y) / r2, -2.0 * d.x * d.y / r2) * s2;
+            float w = a * (0.75 + 0.22 * max(d.x, 0.0));
+            wake = max(wake, (1.0 - smoothstep(w * 0.5, w * 1.25, abs(d.y + sin(d.x * 2.6 - uTime * 2.2) * 0.07 * max(d.x, 0.0)))) * smoothstep(0.0, a, d.x) * (1.0 - smoothstep(1.0, 3.4, d.x)));
+            ringR = max(ringR, (1.0 - smoothstep(0.03, 0.14, abs(sqrt(dot(d, d)) - a * 1.05 - 0.03 * sin(uTime * 2.4 + d.y * 9.0)))) * (0.45 + 0.55 * step(d.x, 0.1)));
+          }
+          vec2 adv, hop; float fk;
+          wtFlow(3.6, adv, hop, fk);
+          vec2 qa = M - vel * adv.x + hop.x, qb = M - vel * adv.y + hop.y + 3.7;
+          vec2 kq = vec2(0.95, 1.5);
+          vec3 s1 = mix(wtSlope(qa * kq), wtSlope(qb * kq), fk);
+          vec3 s2 = mix(wtSlope(qa * vec2(2.6, 4.4)), wtSlope(qb * vec2(2.6, 4.4)), fk);
           float e = 0.06;
-          float f0 = fbm(q), fx = fbm(q + vec2(e, 0.0)), fy = fbm(q + vec2(0.0, e));
-          vec2 q2 = vec2(vUv.x * 5.0 - uTime * speed * 1.7, across * 18.0 + sin(vUv.x * 2.0 + uTime) * 0.4);
-          float g0 = n2(q2), gx = n2(q2 + vec2(e, 0.0)), gy = n2(q2 + vec2(0.0, e));
-          vec2 grad = vec2(fx - f0, fy - f0) / e * 0.085 + vec2(gx - g0, gy - g0) / e * 0.022;
+          vec2 grad = s1.xy * 0.075 + s2.xy * 0.03 * (0.6 + 1.6 * wake);
           #ifdef ULTRA
           // Ultra: una tercera capa de arruguitas finas que el viento empuja contra la corriente, y la corriente
           // que se abre alrededor de las piedras de las orillas.
@@ -169,6 +195,12 @@ export function buildRiver({ ground, animated, colliders, r, density = 1, kit = 
           vec3 R = reflect(-V, N);
           float fres = 0.03 + 0.97 * pow(clamp(1.0 - dot(N, V), 0.0, 1.0), 5.0);
           vec3 refl = skyAt(R);
+          // Lo que hay enfrente: la otra orilla con sus árboles, los faroles, el puente.
+          {
+            vec3 Rm = reflect(-V, normalize(vec3(-grad.x * 0.55, 1.0, -grad.y * 0.55)));
+            float D = (Rm.z > 0.0 ? 1.0 - across : across) * ${(CREEK_HALF * 2).toFixed(2)} / max(abs(Rm.z), 0.18) + 11.0;
+            refl = wtMirror(vW, Rm, D, refl);
+          }
           #ifdef ULTRA
           // Las estrellas se reflejan y titilan con las olitas.
           {
@@ -182,11 +214,11 @@ export function buildRiver({ ground, animated, colliders, r, density = 1, kit = 
           #endif
           // La luna (lejos, detrás del salón) deja un camino de luz que tiembla.
           float km = max(dot(R, normalize(vec3(-150.0, 150.0, -300.0) - vW)), 0.0);
-          refl += vec3(0.85, 0.88, 1.0) * (pow(km, 700.0) * 5.0 + pow(km, 50.0) * 0.12);
+          refl += vec3(0.85, 0.88, 1.0) * (pow(km, 700.0) * 2.4 + pow(km, 50.0) * 0.06) * (1.0 - 0.75 * uDay);
           // Los faroles del puente: estelas cálidas sobre el agua.
           for (int i = 0; i < 4; i++) {
             float k = max(dot(R, normalize(uLamps[i] - vW)), 0.0);
-            refl += vec3(1.0, 0.55, 0.18) * (pow(k, 300.0) * 3.5 + pow(k, 30.0) * 0.1);
+            refl += vec3(1.0, 0.55, 0.18) * (pow(k, 300.0) * 1.7 + pow(k, 30.0) * 0.05) * (1.0 - 0.7 * uDay);
           }
           // El arcoíris reflejado: donde el rayo reflejado cruza el plano del arco.
           if (abs(R.z) > 0.001) {
@@ -212,7 +244,8 @@ export function buildRiver({ ground, animated, colliders, r, density = 1, kit = 
           float dep = 1.55 * (1.0 - exp(-max(shore, 0.0) * 0.95));
           float fine = 1.0 - smoothstep(16.0, 60.0, length(cameraPosition - vW));
           vec3 body = wtThrough(vW.xz, dep, V, grad, fine);
-          fres = min(1.0, fres + 0.05 * uDay);
+          // Un poco más espejo que el agua real: el reflejo se tiene que ver desde la altura de la cámara.
+          fres = min(1.0, max(fres, 0.09 + 0.8 * pow(clamp(1.0 - dot(N, V), 0.0, 1.0), 2.6)) + 0.03 * uDay);
           vec3 c = mix(body, refl, clamp(fres, 0.0, 1.0));
           // Destellos sueltos que viajan con el agua: plancton que titila azul.
           vec2 g = vec2(vUv.x * 1.4 - uTime * 0.45, across * 9.0);
@@ -221,7 +254,12 @@ export function buildRiver({ ground, animated, colliders, r, density = 1, kit = 
           c += mix(vec3(0.9, 0.85, 0.75), vec3(0.35, 1.5, 2.2), uBio) * tw * (1.0 - smoothstep(0.0, 0.2, length(fract(g) - 0.5))) * mix(depth, 1.0, uBio * 0.6);
           // Espumita que besa la orilla.
           float churn = fbm(vec2(vUv.x * 3.0 - uTime * 0.5, across * 10.0));
-          float foam = wtFoam(vec2(vUv.x * 1.03 - uTime * 0.35, across * 5.6), shore, 0.55);
+          float foam = wtFoam(vec2(M.x - uTime * 0.35, across * 5.6), shore, 0.55);
+          // Hebras que bajan con el agua, la estela de cada piedra y el collar de espuma de adelante.
+          float strand = mix(wtStrand(qa * 1.1), wtStrand(qb * 1.1), fk);
+          foam = max(foam, strand * (0.34 + 0.2 * depth) * fine);
+          foam = max(foam, wake * smoothstep(0.42, 0.66, mix(wtRip(qa * vec2(2.2, 4.0)), wtRip(qb * vec2(2.2, 4.0)), fk)) * 0.85);
+          foam = max(foam, ringR * 0.8);
           c = mix(c, wtFoamCol(), foam * 0.75);
           // Destellos del sol en las olitas.
           vec2 sg = vW.xz * 5.0 + grad * 14.0;
@@ -230,7 +268,7 @@ export function buildRiver({ ground, animated, colliders, r, density = 1, kit = 
           // crestas de las olitas) y alrededor de lo que se mueve, con anillos que se abren.
           float edge = (1.0 - smoothstep(0.0, 0.12, across)) + smoothstep(0.88, 1.0, across);
           float agit = clamp(length(grad) * 1.8, 0.0, 1.0);
-          float patchy = smoothstep(0.42, 0.78, fbm(vec2(vUv.x * 5.0 - uTime * speed * 1.3, across * 12.0 + uTime * 0.1)));
+          float patchy = smoothstep(0.42, 0.78, fbm(vec2(vUv.x * 5.0 - uTime * 0.5, across * 12.0 + uTime * 0.1)));
           float bio = (edge * (0.55 + churn) + agit * agit * 0.9) * patchy;
           for (int i = 0; i < 6; i++) {
             vec2 dm = vW.xz - uMovers[i].xz;
@@ -261,6 +299,7 @@ export function buildRiver({ ground, animated, colliders, r, density = 1, kit = 
     }),
   );
   water.renderOrder = 1;
+  wantsMirror(water);
   ground.add(water);
 
   const along = (t, side) => {
@@ -295,6 +334,28 @@ export function buildRiver({ ground, animated, colliders, r, density = 1, kit = 
       }
       sg.setAttribute('color', new THREE.BufferAttribute(arr, 3));
       stones.push(sg);
+    }
+    // Las grandes de adentro del agua (las que abren la corriente).
+    for (const k of rocks) {
+      const sg = new THREE.IcosahedronGeometry(k.z, 2);
+      sg.deleteAttribute('uv');
+      const ps = sg.attributes.position;
+      const arr = new Float32Array(ps.count * 3);
+      const c = new THREE.Color();
+      for (let v = 0; v < ps.count; v++) {
+        const x = ps.getX(v) / k.z;
+        const y = ps.getY(v) / k.z;
+        const z = ps.getZ(v) / k.z;
+        const b = 1 + 0.16 * Math.sin(x * 3.1 + k.x) * Math.cos(z * 2.7 + k.y) + 0.07 * Math.sin(y * 7 + x * 5);
+        ps.setXYZ(v, x * k.z * b * 1.15, Math.max(-0.2, y * k.z * b * 0.8), z * k.z * b);
+        // Mojada y oscura contra el agua, clara arriba.
+        c.set('#8d8790').multiplyScalar(0.34 + 0.62 * THREE.MathUtils.smoothstep(ps.getY(v), 0.05, 0.16));
+        if (y > 0.55 && b > 1.02) c.lerp(new THREE.Color('#4f6a3a'), 0.6);
+        c.toArray(arr, v * 3);
+      }
+      sg.computeVertexNormals();
+      sg.setAttribute('color', new THREE.BufferAttribute(arr, 3));
+      stones.push(sg.translate(k.x, 0.03, k.y));
     }
     ground.add(new THREE.Mesh(mergeGeometries(stones), new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true })));
   }
@@ -590,13 +651,13 @@ export function buildRiver({ ground, animated, colliders, r, density = 1, kit = 
     const arc = (R0, R1, rev, amp, spark) => new THREE.Mesh(
       new THREE.RingGeometry(R0, R1, 120, 1, 0, Math.PI),
       new THREE.ShaderMaterial({
-        uniforms: { uTime },
+        uniforms: { uTime, uDay: DAY_U.uDay },
         transparent: true,
         depthWrite: false,
         side: THREE.DoubleSide,
         blending: THREE.AdditiveBlending,
         vertexShader: 'varying vec2 vP; varying vec3 vW; varying vec3 vN; void main(){ vP = position.xy; vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz; vN = normalize(mat3(modelMatrix) * vec3(0.0, 0.0, 1.0)); gl_Position = projectionMatrix * viewMatrix * w; }',
-        fragmentShader: `uniform float uTime; varying vec2 vP; varying vec3 vW; varying vec3 vN;
+        fragmentShader: `uniform float uTime; uniform float uDay; varying vec2 vP; varying vec3 vW; varying vec3 vN;
           ${BAND}
           void main(){
             float r = length(vP);
@@ -610,8 +671,8 @@ export function buildRiver({ ground, animated, colliders, r, density = 1, kit = 
             float qa = (th - ts) * r * 1.6;
             float qb = (k - 0.5) * 3.0;
             float sp = ${spark ? 'exp(-qa * qa) * exp(-qb * qb)' : '0.0'};
-            float a = edge * (${amp.toFixed(2)} + 0.05 * sin(uTime * 0.6 + k * 3.0 + th * 2.0)) + sp * 0.9;
-            gl_FragColor = vec4(band(${rev ? '1.0 - k' : 'k'}) + sp * vec3(0.6), a * face * foot);
+            float a = edge * (${amp.toFixed(2)} + 0.05 * sin(uTime * 0.6 + k * 3.0 + th * 2.0)) + sp * mix(0.9, 0.16, uDay); // de día, apenas: sobre el cielo claro se volvía un manchón blanco
+            gl_FragColor = vec4(band(${rev ? '1.0 - k' : 'k'}) + sp * vec3(0.6) * (1.0 - uDay), a * face * foot);
           }`,
       }),
     );

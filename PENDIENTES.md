@@ -17,7 +17,8 @@ Prioridad: **P0** = verificar/arreglar antes de mostrarlo a más gente, **P1** =
       escarcha la pantalla y se va con el fuego, el chocolate o tu mascota pegada, y día y noche según la hora real del dispositivo.
 - [ ] **Próxima tanda, pedida por el dueño: llevar la imagen a una estética esculpida y tibia** (referencia de nivel: juegos de aldea
       hechos en Unreal; arte propio, sin copiar personajes ni diseños). En orden: ~~(1) pasto, agua y árboles~~ (hecho el 22/12: `AGENTS.md` → Naturaleza); (2) tu personaje y Luca;
-      (3) el salón; (4) luz horneada en todo el jardín; (5) animaciones más ricas. En la compu hay margen; en el celular, hasta
+      (3) el salón; (4) luz horneada en todo el jardín; ~~(5) animaciones más ricas~~ (hecho el 22/12: personaje,
+      mascotas y renos con peso e inercia, río con corriente y reflejo, viento rama por rama). En la compu hay margen; en el celular, hasta
       donde alcance la memoria del iPhone (medir con `?perf`).
 
 ## 🐾 22/12/2026: el personaje, los perros y los gatos

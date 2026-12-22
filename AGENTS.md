@@ -136,6 +136,17 @@ Node 22. Sin dependencias de servidor (sólo `three` y `vite`).
     El color sigue llevando escondidos peinado, sombrero y ropa (`hue`). Ya no usa las piezas `char_*` de `models.bin`.
     Para verlo de cerca: `/lab/cerca.html?que=gente&navidad&t=1.5` (también `que=perros|gatos|otros|luca`, `pose=`, `ropa=`, `pelo=3`,
     `ultra`, `giro=`, `cam=x,y,z,mx,my,mz`).
+  - **Movimiento** (22/12; se mira cuadro por cuadro en `/lab/movimiento.html?que=gente|perro|gato|reno&v=0:0,0.4:3&giro=…&haz=wave&pose=sit`).
+    La regla: nada arranca ni frena de golpe, y lo que cuelga llega tarde. `spring.js` = un resorte amortiguado, lo usan todos.
+    (1) **Personaje**: todo lo de lana, pelo, ojos y boca es **un `SkinnedMesh`** con huesos (rodillas, codos, pies, falda, puntas del rebozo,
+    trenzas, gorro); prendas nuevas con `put(geometría, hueso, peso?)`, no con mallas sueltas. La altura de la cadera sale de las piernas: el
+    pie que apoya no patina. Quieto, cambia el peso de pierna y hace gestitos.
+    (2) **Mascotas** (`createAnimator` en `petRig.js`): el lomo se curva en las vueltas (`bend`), el cuerpo cabecea al frenar (`acc`), las patas
+    amortiguan al caer (`S.susp`, `crouch`), saltan juntando impulso, cola en látigo y orejas que se van con la velocidad; de vez en cuando
+    levantan una mano, se desperezan o se rascan (`trigger('paw'|'stretch'|'scratch')`).
+    (3) **Renos** (`deer.js`, `createDeer`): las piezas horneadas unidas en una malla con huesos: paso, trote y galope con rodillas y corvejones,
+    pastan, escarban, mueven orejas y cola. Los usan el jardín, los tres trineos y (con `bendingLeg`, que dobla la pata en el shader) la manada
+    de `wonders.js`, que sigue en cuatro dibujos.
   - **El cuerpo de las mascotas** (`petShape.js`, 22/12): cada especie es "plastilina" (`SHAPES`: elipsoides y conos que se funden) y
     `node scripts/esculpir-mascotas.mjs` la convierte en una malla continua (`src/modelos/mascotas.bin`, 78 kB; **correrlo si se toca un
     volumen o una medida de `FRAME`**). `loadPetKit()` lo baja (boot.js lo pide al abrir) y hay que esperarlo antes de `createSpirits`; si no
@@ -230,8 +241,8 @@ Node 22. Sin dependencias de servidor (sólo `three` y `vite`).
     posiciones uint16 cuantizadas en la caja `lo`/`hi`, normales int8, color **sRGB** uint8 con la oclusión ya multiplicada, índices
     uint16/uint32 y `extra` por pieza): árbol gigante de 12 m con 19 pisos de ramas caídas y nieve en las puntas (`extra`: adornos,
     luces en espiral y la estrella), guirnalda de oropel, estrella, reno parado/echado + cabeza aparte (mira al personaje, pasta,
-    respira, se sacude si lo tocás: `poke` + `jingle()`), **reno que camina** (`reindeer_trunk` sin patas + `reindeer_leg_f`/`_b`
-    con la cadera en el origen; `extra.hips` dice dónde colgarlas; `walkStep` lo hace dar vueltas a un claro, parar a pastar y quedarse
+    respira, se sacude si lo tocás: `poke` + `jingle()`), **reno que se mueve** (`reindeer_trunk` sin patas + `reindeer_leg_f`/`_b`
+    con la cadera en el origen; `extra.hips` dice dónde colgarlas; `deer.js` los une; `walkStep` lo hace dar vueltas a un claro, parar a pastar y quedarse
     quieto si te acercás a menos de 2,6 m; su círculo de choque se mueve con él), trineo con patines, muñeco de nieve, corona, bastón de caramelo y regalo.
     `loadNavidadKit` pasa el color de sRGB a lineal con una tabla (`LIN`): **sin eso los colores salían pastel**. (2) `applyWinter`:
     `uWinter` en el cielo de `world.js` (enfría los rosas y suma una aurora hacia −z), paleta `WINTER` en `heaven.NIGHT`, más niebla,
@@ -428,6 +439,14 @@ Node 22. Sin dependencias de servidor (sólo `three` y `vite`).
     (turquesa donde se hace pie) y espuma de orilla. Lo usan el río del jardín (`river.js`), el estanque (`pondMaterial`) y los ríos del
     mundo abierto (`openwater.js`); la orilla del jardín es `bankMaterial`. Los tres necesitan `...DAY_U` en sus uniforms (sin eso, de día
     reflejaban la noche violeta).
+    **La corriente** (`wtFlow`): el dibujo avanza unos segundos y se funde con otra copia a destiempo; nunca `uTime * velocidad` con una velocidad
+    que cambia de un punto a otro (a los pocos minutos queda hecho rayas). Las ocho piedras grandes del río del jardín (`uRocks`) abren la
+    corriente y dejan estela.
+    **El reflejo** (`mirror.js`): una copia a un cuarto de tamaño de lo recién dibujado (`createGrabPass`, después de limpiar los NaN) que el
+    agua lee en el cuadro siguiente (`wtMirror`): se ven la otra orilla, los árboles y los faroles sin dibujar el mundo dos veces. Sólo trabaja si
+    hay agua a la vista (`wantsMirror(malla)`); en Ahorro (sin composer) queda el cielo calculado.
+    **El viento en los árboles** (`windTree` en `WIND_GLSL`): tronco que se dobla y vuelve, cada rama a su ritmo (`aTwig`) y la ráfaga que entra
+    por un lado de la copa y sale por el otro. La corteza usa la misma cuenta: si se cambia una, las ramas se despegan de las hojas.
     **Pinares del mundo abierto** (`wonders.js`): a menos de 46 m (`PINE_NEAR`) cada pino es de ramas con agujas (`pineNearGeometry`, con
     `sprigTexture` de `pine.js`); más lejos, el liviano de siempre. El cambio lo decide el shader por instancia.
     Los bancos de bruma (`mist.js`) se abren a menos de ~70 m: si no, cortan los árboles que los cruzan.
