@@ -23,6 +23,12 @@ Prioridad: **P0** = verificar/arreglar antes de mostrarlo a más gente, **P1** =
 
 ## 🐾 22/12/2026: el personaje, los perros y los gatos
 
+- [x] Expresiones en la cara de Luca y las mascotas: párpados, cejas, mirada, comisuras y mandíbula (AGENTS → La cara de las mascotas).
+      Al acariciarla cierra los ojos de gusto y la cámara se arrima un ratito.
+- [x] La manada de afuera se puede tocar (antes el toque la atravesaba y tu personaje pasaba por el medio) y se deja acariciar; pisadas más
+      visibles en la nieve, ahora también de las mascotas y de la manada.
+- [ ] Ideas que siguen: expresiones también en tu personaje; luz y sonido en cada pisada (por ejemplo, un brillo de cempasúchil); paseos
+      tranquilos con una historia chiquita, sin ganar ni perder.
 - [x] Personaje nuevo: cara de calaverita con ojos que parpadean, pelo con volumen, lana tejida, bordados de cempasúchil, calaveritas y
       papel picado, bufanda, mitones, botas y gorro. Mascotas con cuerpo continuo, pelaje, ojos y orejas nuevos, y algo abrigado o florido.
 - [x] Las piezas `char_*` ya no bajan (`scripts/empaquetar-ultra.mjs` las saltea). Falta borrarlas de `blender/bake_models.py` al volver a hornear.

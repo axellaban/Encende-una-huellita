@@ -690,6 +690,7 @@ async function buildScene() {
     setupWinterPlay();
     // Los otros visitantes también dejan pisadas en la nieve (en el jardín).
     avatars.onSnow = (from, heading) => { if (snowballs && !indoors?.on) { snowballs.throw(from, heading, snowAims(), false); snowSound(false, 0.5); } };
+    if (spirits) spirits.pawPrint = xmas.pawPrint;
     avatars.onStep = (x, z, h, side) => { if (!world.colliders.up) xmas.footprint(x, z, h, side); };
   }
   // Bruma en capas sobre el río y a lo lejos (se esconde con el jardín en los pisos del cielo).
@@ -726,6 +727,21 @@ async function buildScene() {
     if (!hit) return;
     // Un reno: sacude la cabeza y suena su cascabel.
     if (hit.object.userData.kind === 'reindeer') { xmas.poke(hit.object); jingle(); haptic(8); return; }
+    // Un reno de la manada (afuera del jardín): sacude la cabeza, la manada te espera y te acercás a él.
+    const herd = !world.colliders.up && xmas?.wonders?.herd;
+    const which = hit.object.userData.kind === 'herd' ? hit.instanceId
+      : herd && world.walkable.includes(hit.object) ? herd.under(ndc, camera, 52 / canvas.clientHeight, camera.aspect) : -1;
+    if (which >= 0) {
+      const q = herd.poke(which);
+      jingle(4, 0.6);
+      haptic(8);
+      const P = controls.player.pos;
+      const d = q ? Math.hypot(P.x - q.x, P.z - q.z) : 0;
+      // Más allá de la bruma no te mandás a caminar: levantan la cabeza y te esperan.
+      if (d > 2.4 && d < 90) controls.walkTo(new THREE.Vector3(q.x + ((P.x - q.x) / d) * 1.5, 0, q.z + ((P.z - q.z) / d) * 1.5));
+      hideHint();
+      return;
+    }
     // Un pingüino del piso 99: se da vuelta, aletea, salta y te habla.
     if (hit.object.userData.kind === 'penguin') { const b = xmas.penguins?.poke(hit.instanceId); penguinChirp(b?.chick); haptic(8); return; }
     // El trineo de los renos: si estás al lado, te subís; si no, caminás hasta él.
@@ -3460,6 +3476,9 @@ function computeAction() {
     const pg = xmas.penguins.nearest(P.pos, 2.6);
     if (pg) return { kind: 'penguin', ic: '🐧', lbl: pg.chick ? 'Saludar al pichón' : 'Saludar al pingüino', key: `penguin:${pg.chick ? 1 : 0}`, run: () => { xmas.penguins.poke(pg.i); penguinChirp(pg.chick); me.wave?.(); haptic(8); } };
   }
+  // Un reno al lado (del jardín o de la manada de afuera): se deja acariciar.
+  const dr = xmas && currentFloor() === 0 && !P.moving && xmas.nearestDeer(P.pos, 1.9);
+  if (dr) return { kind: 'deer', ic: '🦌', lbl: 'Acariciar al reno', key: 'deer', run: () => { P.heading = Math.atan2(dr.x - P.pos.x, dr.z - P.pos.z); dr.poke(); me.pet(); jingle(4, 0.6); haptic(8); } };
   if (xmas?.snowman && currentFloor() === 0 && P.pos.distanceTo(xmas.snowman.pos) < 2.8) return { kind: 'snow', ic: '⛄', lbl: 'Sumar nieve', key: 'snow', run: addSnow };
   if (xmas?.ornaments && currentFloor() === 0) {
     if (eveReady() && P.pos.distanceTo(xmas.ornaments.center) < 6.2) return { kind: 'eve', ic: '✨', lbl: 'Encender la Nochebuena', key: 'eve', run: lightEve };
@@ -4299,7 +4318,7 @@ async function photoMode() {
   if (comp && comp.pos.distanceTo(P.pos) < 2.6) {
     // Se sienta a tu lado y mira a cámara.
     center.lerp(comp.pos, 0.4);
-    spirits.cuddle(comp);
+    spirits.cuddle(comp, true); // con una sonrisa para la foto
   }
   const dist = comp ? 3.4 : 2.8;
   let stand = null;
@@ -5280,22 +5299,43 @@ const VIBE_LINES = {
   guardian: ['se sienta derechito cuidando el jardín 🛡️', 'te acompaña firme y atento, como siempre 🐾'],
   travieso: ['sale corriendo en círculos con cara de pícaro 😈', 'hace una pirueta traviesa y busca qué desenterrar 🐾'],
 };
+// Al acariciarla, la cámara se arrima un ratito a su carita (y vuelve sola, o apenas caminás).
+let closeN = 0;
+function closeUp(a) {
+  if (!controls || controls.flying || controls.mode !== 'follow' || indoors?.on || sleighing) return;
+  const P = controls.player;
+  const face = a.pet.headWorld(new THREE.Vector3());
+  const to = Math.atan2(P.pos.x - a.pos.x, P.pos.z - a.pos.z); // hacia donde te mira
+  const cam = Math.atan2(camera.position.x - a.pos.x, camera.position.z - a.pos.z);
+  const side = Math.sin(cam - to) >= 0 ? 1 : -1; // del lado donde ya está la cámara, para no cruzarse
+  const far = (camera.aspect < 1 ? 2.05 : 1.7) * (0.7 + 0.3 * a.s);
+  for (const off of [side * 1.2, -side * 1.2, side * 0.95, -side * 0.95]) {
+    const at = new THREE.Vector3(face.x + Math.sin(to + off) * far, face.y + 0.12, face.z + Math.cos(to + off) * far);
+    if (controls.blocked(at.x, at.z, 0.2)) continue;
+    const n = ++closeN;
+    const see = face.clone().lerp(new THREE.Vector3(P.pos.x, face.y, P.pos.z), 0.2); // que entre tu mano
+    see.y -= 0.03;
+    controls.flyTo(at, see, () => setTimeout(() => { if (n === closeN && controls.mode === 'focus' && !controls.flying && sheetEl.hidden) controls.follow(); }, 4300), { duration: 0.9 });
+    return;
+  }
+}
 function tapSpirit(a) {
   boop();
   if (!a) return;
   petVoice(a.kind);
   const P0 = controls.player;
-  const petting = a.role === 'companion' && P0.pos.distanceTo(a.pos) < 2.2 && !P0.moving;
+  const petting = a === spirits.companion && P0.pos.distanceTo(a.pos) < 2.2 && !P0.moving;
   if (petting) spirits.cuddle(a); else spirits.poke(a);
   haptic([8, 30, 8]);
   avatars?.floatAt('🤍', a.pos.clone().setY(0.9 * a.s + 0.3));
   const line = pick(VIBE_LINES[a.vibe] || SPIRIT_LINES);
-  if (a.role === 'companion') {
+  if (a === spirits.companion) {
     // Si está cerca, tu personaje se agacha a acariciarlo.
     const P = controls.player;
     if (petting) {
       P.heading = Math.atan2(a.pos.x - P.pos.x, a.pos.z - P.pos.z);
       me.pet();
+      closeUp(a);
       return toast(`🤍 Acariciaste a ${a.name}`);
     }
     return toast(`🐾 ${a.name} ${line}`);

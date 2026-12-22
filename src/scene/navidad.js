@@ -397,11 +397,11 @@ function findClear(colliders, x, z, r, avoid = []) {
 // la nieve que cae las fuera tapando. Un solo dibujo para todas; el edad se calcula en el shader con aBorn.
 function printTexture() {
   const c = document.createElement('canvas');
-  c.width = 256;
+  c.width = 384;
   c.height = 128;
   const g = c.getContext('2d');
   g.fillStyle = '#000';
-  g.fillRect(0, 0, 256, 128);
+  g.fillRect(0, 0, 384, 128);
   g.filter = 'blur(3px)';
   g.fillStyle = '#fff';
   // Pezuña de reno (izquierda): dos medialunas con la raya del medio, la punta hacia arriba.
@@ -420,12 +420,24 @@ function printTexture() {
   g.beginPath();
   g.ellipse(192, 98, 17, 17, 0, 0, Math.PI * 2);
   g.fill();
+  // Patita de perro o gato: la almohadilla y sus cuatro deditos.
+  g.beginPath();
+  g.ellipse(320, 80, 23, 19, 0, 0, Math.PI * 2);
+  g.fill();
+  for (const [x, y, a] of [[-29, 52, -0.35], [-11, 31, -0.1], [11, 31, 0.1], [29, 52, 0.35]]) {
+    g.beginPath();
+    g.ellipse(320 + x, y, 9.5, 14, a, 0, Math.PI * 2);
+    g.fill();
+  }
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.NoColorSpace;
   return t;
 }
+// `kind`: 0 pezuña, 1 bota, 2 patita. Las botas y los animales van en dos anillos: aunque ande toda la manada cerca,
+// tu propio camino no se borra antes.
 function createPrints(parent, tier) {
-  const N = tier.grass >= 18000 ? 200 : 120;
+  const BOOTS = tier.grass >= 18000 ? 260 : 170;
+  const N = BOOTS + (tier.grass >= 18000 ? 420 : 240);
   const geo = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
   const born = new THREE.InstancedBufferAttribute(new Float32Array(N).fill(-1e5), 1);
   const kind = new THREE.InstancedBufferAttribute(new Float32Array(N), 1);
@@ -446,35 +458,38 @@ function createPrints(parent, tier) {
     polygonOffsetUnits: -4,
     vertexShader: `uniform float uTime; attribute float aBorn; attribute float aKind; varying vec2 vUv; varying float vA;
       void main(){
-        vUv = vec2((uv.x + aKind) * 0.5, 1.0 - uv.y);
+        vUv = vec2((uv.x + aKind) / 3.0, 1.0 - uv.y);
         float age = uTime - aBorn;
-        vA = smoothstep(0.0, 0.2, age) * (1.0 - smoothstep(24.0, 42.0, age));
+        vA = smoothstep(0.0, 0.2, age) * (1.0 - smoothstep(45.0, 75.0, age));
         vec4 mv = viewMatrix * modelMatrix * instanceMatrix * vec4(position, 1.0);
         vA *= 1.0 - smoothstep(26.0, 40.0, -mv.z);
-        gl_Position = projectionMatrix * mv;
+        gl_Position = vA < 0.01 ? vec4(2.0, 2.0, 2.0, 1.0) : projectionMatrix * mv;
       }`,
     fragmentShader: `uniform sampler2D map; varying vec2 vUv; varying float vA;
       void main(){
-        float a = texture2D(map, vUv).r * vA;
-        if (a < 0.01) discard;
-        gl_FragColor = vec4(mix(vec3(1.0), vec3(0.47, 0.55, 0.78), a), 1.0);
+        float a = texture2D(map, vUv).r;
+        // El fondo aplastado, más hondo en el medio, y el bordecito de nieve que se levanta alrededor.
+        float rim = smoothstep(0.04, 0.3, a) * (1.0 - smoothstep(0.3, 0.6, a));
+        float deep = smoothstep(0.3, 0.95, a);
+        if (a * vA < 0.01) discard;
+        gl_FragColor = vec4(mix(vec3(1.0), mix(vec3(1.0 + rim * 0.12), vec3(0.5, 0.57, 0.76), deep), vA), 1.0);
       }`,
   });
   const im = new THREE.InstancedMesh(geo, mat, N);
   im.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
   im.frustumCulled = false;
-  im.count = 0;
+  im.instanceMatrix.array.fill(0);
   im.renderOrder = 1;
   im.userData.noSnow = true;
+  im.name = 'pisadas';
   parent.add(im);
   const o = new THREE.Object3D();
-  let next = 0;
-  let used = 0;
+  const next = [0, 0];
   return {
     add(x, z, heading, k, size) {
-      const i = next;
-      next = (next + 1) % N;
-      used = Math.min(N, used + 1);
+      const boot = k === 1 ? 1 : 0;
+      const i = boot ? next[1] : BOOTS + next[0];
+      next[boot] = (next[boot] + 1) % (boot ? BOOTS : N - BOOTS);
       o.position.set(x, groundY(x, z) + 0.01, z);
       o.rotation.set(0, heading, 0);
       o.scale.setScalar(size);
@@ -482,7 +497,6 @@ function createPrints(parent, tier) {
       im.setMatrixAt(i, o.matrix);
       born.array[i] = uTime.value;
       kind.array[i] = k;
-      im.count = used;
       im.instanceMatrix.needsUpdate = true;
       born.needsUpdate = true;
       kind.needsUpdate = true;
@@ -2080,7 +2094,7 @@ export function createNavidad(scene, { kit, tier, colliders, ground, pixelRatio 
           const lz = leg.h[2] + 0.28;
           const px = d.g.position.x + lx * c + lz * sn;
           const pz = d.g.position.z - lx * sn + lz * c;
-          if (snowyGround(px, pz)) prints.add(px, pz, d.g.rotation.y, 0, 0.2);
+          if (snowyGround(px, pz)) prints.add(px, pz, d.g.rotation.y, 0, 0.25);
         };
       }
     }
@@ -2375,12 +2389,14 @@ export function createNavidad(scene, { kit, tier, colliders, ground, pixelRatio 
   const wonders = createWonders(root, {
     tier, fog: scene.fog, moon: MOON, colliders, houses: village?.houseNear, cellHouses: village?.cellHouses, ring: village?.ring, kit,
     deer: ride ? { mats: ride.mats, hips: ride.hips, pivot: ride.pivot } : null,
+    print: (x, z, heading, size) => { if (snowyGround(x, z)) prints.add(x, z, heading, 0, size); },
   });
 
   let indoorK = 1;
   let storm = 0;
   let stormOn = false;
   let stormT = 150 + Math.random() * 60;
+  if (wonders.herd) pickables.push(...wonders.herd.pickables);
   return {
     wonders,
     root,
@@ -2408,6 +2424,16 @@ export function createNavidad(scene, { kit, tier, colliders, ground, pixelRatio 
     // Lo que se puede tocar en el piso 99: el trineo y los pingüinos.
     get upPickables() { return rideUp ? [...rideUp.pickables, ...(penguins ? penguins.pickables : [])] : []; },
     // Tocar un reno: sacude la cabeza (y suena el cascabel, desde main.js).
+    // El reno más cercano (del jardín o de la manada) a menos de `R` m.
+    nearestDeer(p, R = 2) {
+      let best = wonders.herd?.nearest(p, R + 0.3) || null;
+      let bd = best ? best.d : R;
+      for (const d of reindeer) {
+        const q = Math.hypot(d.g.position.x - p.x, d.g.position.z - p.z);
+        if (q < bd) { bd = q; best = { x: d.g.position.x, z: d.g.position.z, d: q, poke: () => { d.shake = 0.9; } }; }
+      }
+      return best;
+    },
     poke(obj) {
       const d = obj?.userData?.reindeer;
       if (d) d.shake = 0.9;
@@ -2424,8 +2450,10 @@ export function createNavidad(scene, { kit, tier, colliders, ground, pixelRatio 
       if (!side) side = footSide = -footSide;
       const px = x + Math.cos(heading) * 0.1 * side;
       const pz = z - Math.sin(heading) * 0.1 * side;
-      if (snowyGround(px, pz)) prints.add(px, pz, heading, 1, 0.3);
+      if (snowyGround(px, pz)) prints.add(px, pz, heading, 1, 0.36);
     },
+    // La patita de una mascota (spirits.js la llama con cada pata que apoya).
+    pawPrint(x, z, heading, size) { if (snowyGround(x, z)) prints.add(x, z, heading, 2, size); },
     // Para probar: que el trineo cruce ya.
     flySleigh() { sky?.launch(lastCam, lastDir); return !!sky; },
     update(dt, t, camPos, player, indoor = false, up = false, camDir = null) {

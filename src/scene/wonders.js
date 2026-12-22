@@ -6,7 +6,7 @@
 // Todo está quieto en el mundo (nada va con la cámara salvo las nubes, que se repiten cada CLOUD_TILE). Casi todo es
 // un solo dibujo por cosa y se mueve en el shader. La bruma es la misma cuenta para todos (`wHaze`).
 import * as THREE from 'three';
-import { bendingLeg, gaitMix, legPose } from './deer.js';
+import { bendingLeg, gaitMix, legPose, planted } from './deer.js';
 import { uTime, inWater, rand, WIND_GLSL } from './world.js';
 import { terrainHeight } from './mountains.js';
 import { giantTree, leafMaterial, barkMaterial } from './flora.js';
@@ -1088,9 +1088,9 @@ function createStarTrails(root, U) {
 }
 
 // ---------------------------------------------------------------- la manada
-// Renos salvajes que corren por la nieve. Si volás cerca del suelo, corren con vos; si estás a pie, pastan y se van
-// caminando. Todos con cuatro dibujos (cuerpo, cabeza y dos clases de patas).
-function createHerd(root, kit, mats, hips, pivot, tier) {
+// Renos salvajes que corren por la nieve. Si volás cerca del suelo, corren con vos; si estás a pie, pastan, y cuando
+// te acercás se quedan quietos, te miran y se dejan acariciar (no se los atraviesa). Dejan sus pezuñas marcadas. Todos con cuatro dibujos (cuerpo, cabeza y dos clases de patas).
+function createHerd(root, kit, mats, hips, pivot, tier, colliders, print) {
   if (!kit?.reindeer_trunk || !kit.reindeer_leg_f || !mats) return null;
   const N = tier.grass >= 18000 ? 16 : 8;
   const im = (g, m, n) => { const o = new THREE.InstancedMesh(g, m, n); o.frustumCulled = false; o.userData.noSnow = true; o.name = 'manada'; root.add(o); return o; };
@@ -1107,8 +1107,15 @@ function createHerd(root, kit, mats, hips, pivot, tier) {
   const r = rand(97);
   const deer = Array.from({ length: N }, (_, i) => ({
     ox: (r() - 0.5) * 24, oz: -i * 2.1 + (r() - 0.5) * 5, ph: r(), s: 0.92 + r() * 0.3, y: 0, w: r() * 10,
+    x: 0, z: 0, look: 0, nod: 0, shake: 0, on: 15,
   }));
-  const c = { x: 0, z: 0, yaw: 0, v: 0, on: false, p: 0 };
+  const c = { x: 0, z: 0, yaw: 0, v: 0, on: false, p: 0, wt: 0, calm: 0 };
+  // Los que se pueden tocar: el cuerpo y la cabeza. Como se mueven, la esfera que descarta los toques va a mano.
+  for (const m of [trunk, head]) { m.userData.kind = 'herd'; m.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 46); }
+  // Los tres más cercanos te frenan (los demás están lejos: no hace falta).
+  const solid = [0, 1, 2].map(() => ({ x: 1e6, z: 1e6, r: 0.55, ground: true, low: true }));
+  colliders?.circles.push(...solid);
+  const off = () => { for (const m of all) m.visible = false; for (const m of [trunk, head]) m.boundingSphere.center.x = 1e6; for (const k of solid) k.x = 1e6; };
   const O = new THREE.Object3D();
   const H = new THREE.Object3D();
   const M = new THREE.Matrix4();
@@ -1119,6 +1126,31 @@ function createHerd(root, kit, mats, hips, pivot, tier) {
   for (const m of all) m.visible = false;
   return {
     herd: c,
+    pickables: [trunk, head],
+    // Tocar uno: sacude la cabeza y la manada te espera un rato.
+    poke(i) { const q = deer[i]; if (!q) return null; q.shake = 0.9; c.calm = 14; return q; },
+    // El que quedó más cerca del dedo (en pantalla, `ndc`), con un margen: de lejos son finitos y se les erra.
+    under(ndc, camera, margin, aspect) {
+      if (!c.on || !trunk.visible) return -1;
+      let best = -1;
+      let bd = margin;
+      deer.forEach((q, i) => {
+        for (const h of [0.7, 1.15, 1.65]) {
+          H.position.set(q.x, q.y + h * q.s, q.z).project(camera);
+          if (H.position.z > 1) return;
+          const d = Math.hypot((H.position.x - ndc.x) * aspect, H.position.y - ndc.y);
+          if (d < bd) { bd = d; best = i; }
+        }
+      });
+      return best;
+    },
+    nearest(p, R) {
+      if (!c.on) return null;
+      let best = null;
+      let bd = R;
+      deer.forEach((q, i) => { const d = Math.hypot(q.x - p.x, q.z - p.z); if (d < bd) { bd = d; best = { x: q.x, z: q.z, d, poke: () => this.poke(i) }; } });
+      return best;
+    },
     update(dt, t, who, ride) {
       const flying = !!ride;
       const d = Math.hypot(c.x - who.x, c.z - who.z);
@@ -1129,7 +1161,7 @@ function createHerd(root, kit, mats, hips, pivot, tier) {
         const x = who.x + Math.sin(a) * R;
         const z = who.z + Math.cos(a) * R;
         c.on = free(x, z);
-        if (!c.on) { for (const m of all) m.visible = false; return; }
+        if (!c.on) { off(); return; }
         c.x = x;
         c.z = z;
         c.yaw = flying ? ride.yaw + (Math.random() - 0.5) * 0.5 : Math.random() * 6.28;
@@ -1137,11 +1169,17 @@ function createHerd(root, kit, mats, hips, pivot, tier) {
       for (const m of all) m.visible = true;
       // Corren al lado del trineo si pasás bajo y cerca; si no, van al trotecito.
       const near = flying && d < 150;
-      const want = near ? Math.min(19, ride.speed * 0.94) : flying ? 7 : d < 14 ? 5 : 0.9;
-      c.v += (want - c.v) * Math.min(1, dt * 0.9);
+      // A pie: si llegás hasta ellos (o tocaste a uno), paran y te esperan.
+      c.calm = Math.max(0, c.calm - dt);
+      let nd = 1e9;
+      if (!flying) for (const q of deer) nd = Math.min(nd, Math.hypot(q.x - who.x, q.z - who.z));
+      const still = !flying && (c.calm > 0 || nd < 11);
+      const want = near ? Math.min(19, ride.speed * 0.94) : flying ? 7 : still ? 0 : 0.9;
+      c.v += (want - c.v) * Math.min(1, dt * (still ? 2.6 : 0.9));
+      if (still && c.v < 0.03) c.v = 0;
+      c.wt += dt * Math.min(1, c.v / 0.5); // parados no se corren de lugar
       let turn = 0;
       if (near) turn = Math.atan2(Math.sin(ride.yaw - c.yaw), Math.cos(ride.yaw - c.yaw)) * 0.5;
-      else if (!flying && d < 14) turn = Math.atan2(Math.sin(Math.atan2(c.x - who.x, c.z - who.z) - c.yaw), Math.cos(Math.atan2(c.x - who.x, c.z - who.z) - c.yaw));
       // Esquivan montañas, lagos y el jardín.
       for (const L of [16, 34]) {
         if (free(c.x + Math.sin(c.yaw) * L, c.z + Math.cos(c.yaw) * L)) continue;
@@ -1149,7 +1187,7 @@ function createHerd(root, kit, mats, hips, pivot, tier) {
         turn = l ? 1.5 : -1.5;
         break;
       }
-      c.yaw += turn * dt;
+      c.yaw += turn * dt * Math.min(1, c.v / 0.4);
       c.x += Math.sin(c.yaw) * c.v * dt;
       c.z += Math.cos(c.yaw) * c.v * dt;
       const run = Math.min(1, c.v / 9);
@@ -1160,21 +1198,34 @@ function createHerd(root, kit, mats, hips, pivot, tier) {
       const sn = Math.sin(c.yaw);
       const amp = Math.min(1, c.v / 0.45);
       deer.forEach((q, i) => {
-        const ox = q.ox + Math.sin(t * 0.21 + q.w) * 3;
-        const oz = q.oz + 16 + Math.sin(t * 0.17 + q.w * 2) * 4;
+        const ox = q.ox + Math.sin(c.wt * 0.21 + q.w) * 3;
+        const oz = q.oz + 16 + Math.sin(c.wt * 0.17 + q.w * 2) * 4;
         const x = c.x + ox * cs + oz * sn;
         const z = c.z - ox * sn + oz * cs;
+        q.x = x;
+        q.z = z;
         const g = Math.max(0, terrainHeight(x, z));
         q.y += (g - q.y) * Math.min(1, dt * 5);
         const p = c.p + q.ph;
         const w = p * Math.PI * 2;
         O.position.set(x, q.y + (Math.max(0, Math.sin(w)) * 0.16 * G + Math.abs(Math.cos(w)) * 0.03 * mix.trot) * q.s, z);
-        O.rotation.set(Math.cos(w) * 0.09 * G, c.yaw + Math.sin(t * 0.3 + q.w) * 0.12, 0, 'YXZ');
+        O.rotation.set(Math.cos(w) * 0.09 * G, c.yaw + Math.sin(c.wt * 0.3 + q.w) * 0.12, 0, 'YXZ');
         O.scale.setScalar(q.s);
         O.updateMatrix();
         trunk.setMatrixAt(i, O.matrix);
         H.position.copy(pivot);
-        H.rotation.set(run > 0.3 ? -0.2 + Math.sin(w - 0.5) * 0.12 : (Math.sin(t * 0.21 + q.w) > 0.3 && c.v < 1.4 ? 1.1 : 0.05) + Math.sin(w * 2) * 0.05 * amp, 0, 0);
+        // La cabeza: galopando acompaña; si estás cerca te sigue con la mirada; si no, pasta de a ratos.
+        const pd = flying ? 99 : Math.hypot(who.x - x, who.z - z);
+        const sees = pd < 9;
+        let ang = sees ? Math.atan2(who.x - x, who.z - z) - O.rotation.y : 0;
+        ang = Math.max(-1.1, Math.min(1.1, Math.atan2(Math.sin(ang), Math.cos(ang))));
+        const k = Math.min(1, dt * 2.6);
+        q.look += (ang - q.look) * k;
+        q.nod += ((sees ? -0.08 : Math.sin(t * 0.21 + q.w) > 0.3 && c.v < 1.4 ? 1.1 : 0.05) - q.nod) * k;
+        q.shake = Math.max(0, q.shake - dt);
+        const sh = Math.sin(q.shake * 38) * q.shake * 0.5;
+        if (run > 0.3) H.rotation.set(-0.2 + Math.sin(w - 0.5) * 0.12, 0, 0);
+        else H.rotation.set(q.nod + Math.sin(w * 2) * 0.05 * amp, q.look + sh, sh * 0.6, 'YXZ');
         H.updateMatrix();
         M.copy(H.matrix).multiply(P0).premultiply(O.matrix);
         head.setMatrixAt(i, M);
@@ -1184,7 +1235,16 @@ function createHerd(root, kit, mats, hips, pivot, tier) {
             const h = hips[k];
             legPose(leg3, at + e, p, mix, amp);
             H.position.set((e ? 1 : -1) * h[0], h[1], h[2]);
-            H.rotation.set(leg3[0], 0, 0);
+            H.rotation.set(leg3[0], 0, 0, 'YXZ');
+            // La pezuña que se apoya deja su marca (si andás cerca).
+            const bit = 1 << (at + e);
+            const down = planted(at + e, p, mix);
+            if (down && !(q.on & bit) && amp > 0.4 && print && q.y < 0.05 && Math.hypot(x - who.x, z - who.z) < 30) {
+              const lx = (e ? 1 : -1) * h[0] * q.s;
+              const lz = (h[2] + 0.2) * q.s;
+              print(x + lx * cs + lz * sn, z - lx * sn + lz * cs, c.yaw, 0.26 * q.s);
+            }
+            q.on = down ? q.on | bit : q.on & ~bit;
             H.updateMatrix();
             mesh.setMatrixAt(i * 2 + e, M.multiplyMatrices(O.matrix, H.matrix));
             bend.setXY(i * 2 + e, leg3[1], leg3[2]);
@@ -1193,6 +1253,11 @@ function createHerd(root, kit, mats, hips, pivot, tier) {
         }
       });
       for (const m of all) m.instanceMatrix.needsUpdate = true;
+      for (const m of [trunk, head]) m.boundingSphere.center.set(c.x + 16 * sn - (N - 1) * 1.05 * sn, 1, c.z + 16 * cs - (N - 1) * 1.05 * cs);
+      if (flying) { for (const k of solid) k.x = 1e6; } else {
+        const by = [...deer].sort((a, b) => Math.hypot(a.x - who.x, a.z - who.z) - Math.hypot(b.x - who.x, b.z - who.z));
+        solid.forEach((k, i) => { k.x = by[i].x; k.z = by[i].z; });
+      }
     },
   };
 }
@@ -1240,7 +1305,7 @@ function createBeacon(root, U) {
 }
 
 // ---------------------------------------------------------------- todo junto
-export function createWonders(root, { tier, fog, moon, colliders, houses, cellHouses, ring, kit, deer }) {
+export function createWonders(root, { tier, fog, moon, colliders, houses, cellHouses, ring, kit, deer, print }) {
   if (houses) houseNear = (x, z) => houses(x, z);
   pineTiles.clear();
   const group = new THREE.Group();
@@ -1263,7 +1328,7 @@ export function createWonders(root, { tier, fog, moon, colliders, houses, cellHo
   const towns = createTownLights(group, U, cellHouses, ring || [], tier);
   const trails = createStarTrails(group, U);
   createBeacon(group, U);
-  const herd = deer ? createHerd(group, kit, deer.mats, deer.hips, deer.pivot, tier) : null;
+  const herd = deer ? createHerd(group, kit, deer.mats, deer.hips, deer.pivot, tier, colliders, print) : null;
 
   // Choques: troncos de los pinos y de los gigantes al caminar; por arriba de todo, volando.
   colliders.wonderAt = (x, z, body = 0.3) => {

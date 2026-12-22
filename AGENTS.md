@@ -172,6 +172,14 @@ Node 22. Sin dependencias de servidor (sólo `three` y `vite`).
     (lengua afuera) y `grey` (canas del hocico). **Luca se hizo mirando sus fotos**: no cambiarle la cara ni los colores sin compararlo.
     El pelo del personaje (`hairGeo`) son tres vueltas de mechones sobre una base oscura (`hairP(ángulo, v, alto)` da cualquier punto);
     `curly()` hace los rulitos del corderito. Lo claro casi no lleva luz propia (`RIM`): de día se quemaba. `&dia` en `/lab/cerca.html`.
+  - **La cara de las mascotas** (22/12, `petFace.js`; se mira en `/lab/caras.html?que=luca|perro|gato|otro&zoom=1.9`): once huesos más en la misma
+    malla (ojos, párpado de arriba y de abajo, cejas, comisuras y mandíbula), sin dibujos ni shaders nuevos. `faceRig` reparte el peso de cada
+    punto de la cara (`faceSkin` en `petRig.js`: también lo usan los labios y el interior de la boca, que cerrada es una rayita). `FACES` son las
+    emociones en números (`ternura`, `alegria`, `mimo`, `sorpresa`, `extrana`…) y cada número va con su resorte. Los ojos llegan antes que la
+    cabeza, y al cambiar de emoción casi siempre parpadea. Quién elige: `FACE` en `spirits.js` según el estado (el reencuentro va
+    extraña → sorpresa → alegría → mimo → ternura); si no dice nada, `moodOf` en `petRig.js` según lo que hace. **Luca** lleva la lengua afuera
+    sólo en las caras con `lg`. Acariciar (`closeUp` en `main.js`): la cámara se arrima 4 s a su cara y vuelve sola. Todavía no hay cara nueva
+    para tu personaje.
   - **Espíritus**: `petRig.js` arma un `SkinnedMesh` por mascota (una sola malla, colores por vértice,
     brillo fresnel) y un animador que mezcla marchas (paso/trote/galope/saltitos) con acciones
     (`want.sit/lie/bow/rear/sniff/carry/tilt` y `trigger('jump'|'roll'|'shake')`). `spirits.js` es el
@@ -276,10 +284,14 @@ Node 22. Sin dependencias de servidor (sólo `three` y `vite`).
     Costo medido en el celular (Ahorro, plazoleta): +15 dibujos, +12 shaders, +160k triángulos. Si cambiás el plano (plazoleta,
     camino, faroles, salón) revisá que no quede nada encimado (`findClear` busca lugar libre para renos y muñecos).
     Los halos de los farolitos de papel se apagan cerca de la cámara (`nearFade` en `lanterns.js`): a 2 m lavaban media pantalla.
-    **Huellitas en la nieve** (`createPrints` en `navidad.js`): un InstancedMesh de calcos (pezuña y bota en una textura de
-    canvas) que **multiplican** el suelo (blend `Zero`/`SrcColor`) y se borran solos (~40 s, edad en el shader con `aBorn`;
-    120 en Ahorro/Media, 200 en Alta/Ultra, en anillo). `main.js` llama `xmas.footprint(x, z, heading)` con cada paso que
-    suena a nieve; los renos que pasean marcan cada pezuña al apoyarla (`walkStep`). `snowyGround` dice dónde no se marca.
+    **Huellitas en la nieve** (`createPrints` en `navidad.js`): un InstancedMesh de calcos (pezuña, bota y patita en una textura de
+    canvas) que **multiplican** el suelo (blend `Zero`/`SrcColor`) y se borran solos (~1 min, edad en el shader con `aBorn`). Dos anillos:
+    botas (260; 170 en Ahorro/Media) y animales (420/240), así la manada no borra tu camino. `main.js` llama `xmas.footprint(x, z, heading)`
+    con cada paso que suena a nieve; los renos marcan cada pezuña al apoyarla (`rig.onStep`, y `planted` en `deer.js` para la manada) y las
+    mascotas cada patita (`spirits.pawPrint` → `xmas.pawPrint`). `snowyGround` dice dónde no se marca.
+    **La manada de afuera** (`createHerd` en `wonders.js`): a pie, si te acercás a menos de 11 m (o tocás a uno) para, te mira y te espera; no se
+    la atraviesa (tres choques que siguen a los más cercanos) y el botón de acción es "🦌 Acariciar al reno" (`xmas.nearestDeer`, también
+    para los del jardín). El toque tiene margen (`herd.under`): de lejos son finitos. Volando, corren con vos como siempre.
     **Trineo del cielo** (`createSkySleigh`): con las mismas piezas horneadas en silueta (`MeshBasicMaterial` oscuro sin
     niebla), 2 o 4 renos galopando, riendas doradas, farolito y estela de chispitas (`Points`). Cruza cada 80-130 s (el
     primero a los ~1 min), sólo afuera en el jardín; si la cámara mira hacia la luna (`MOON`, igual que en `world.js`) pasa

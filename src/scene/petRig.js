@@ -12,6 +12,7 @@ import { readPack } from '../meshpack.js';
 import { early } from '../early.js';
 import { FRAME, SHAPES, field, frontZ, influences, sculpt } from './petShape.js';
 import { createTufts, scatter, tuftDetail } from './petFur.js';
+import { FACE_BONES, createFace, faceRig } from './petFace.js';
 import PETS_URL from '../modelos/mascotas.bin?url';
 
 export { FURS };
@@ -152,7 +153,7 @@ const auraCam = new THREE.Vector3();
 // ---------- el cuerpo ----------
 const LEGS = [[1, 1], [1, -1], [0, 1], [0, -1]];
 const BONES = ['root', 'hips', 'chest', 'neck', 'head', 'eyes', 'earL', 'earR', 'tongue', 'tail0', 'tail1', 'tail2', 'tail3', 'tail4',
-  ...LEGS.flatMap(([f, sd]) => { const n = `${f ? 'F' : 'H'}${sd > 0 ? 'L' : 'R'}`; return [`up${n}`, `lo${n}`, `paw${n}`]; })];
+  ...LEGS.flatMap(([f, sd]) => { const n = `${f ? 'F' : 'H'}${sd > 0 ? 'L' : 'R'}`; return [`up${n}`, `lo${n}`, `paw${n}`]; }), ...FACE_BONES];
 const BI = Object.fromEntries(BONES.map((n, i) => [n, i]));
 
 // Los cuerpos esculpidos (src/modelos/mascotas.bin). Si no bajaran, se esculpen acá mismo, un poco más toscos.
@@ -266,6 +267,46 @@ export function createPet(look) {
     const paw = bone(`paw${n}`, lo, 0, -legL, 0);
     legs.push({ up, lo, paw, front: f, side });
   }
+  // La cara (petFace.js): ojos, párpados, cejas, comisuras y mandíbula, colgados de la cabeza. La lengua va con la mandíbula.
+  const noseY = cat ? 0.608 : bunny ? 0.488 : big ? 0.688 : 0.678;
+  const eyeZ = front(eyeAt[0], eyeAt[1]) - eyeR * (cat ? 0.5 : 0.56);
+  const mouthW = cat || bunny ? 0.024 : 0.04;
+  const rig = faceRig({ ex: eyeAt[0], ey: eyeAt[1], ez: eyeZ, R: eyeR, w: mouthW, yc: noseY - (cat || bunny ? 0.021 : 0.045), front, small: cat || bunny });
+  const faceB = {};
+  for (const n of FACE_BONES) {
+    const sd = n.endsWith('L') ? 1 : -1;
+    const at = n === 'jaw' ? rig.at.jaw : n.startsWith('brow') ? rig.at.brow(sd) : n.startsWith('corn') ? rig.at.corn(sd) : rig.at.eye(sd);
+    faceB[n] = bone(n, head, at[0], at[1] - headY, at[2] - headZ);
+  }
+  faceB.jaw.add(tongue);
+  tongue.position.sub(faceB.jaw.position);
+  // Reparte lo que era de la cabeza entre los huesos de la cara. `jaw`: fuerza cuánto lleva la mandíbula.
+  const pull = new Float32Array(5);
+  const PULL = ['browL', 'browR', 'cornL', 'cornR', 'jaw'].map((n) => BI[n]);
+  const faceSkin = (x, y, z, si, sw, o, jaw) => {
+    const sum = rig.pull(x, y, z, pull, jaw);
+    if (!sum) return;
+    let h = -1;
+    for (let q = 0; q < 4; q++) if (sw[o + q] > 0 && si[o + q] === BI.head) h = q;
+    if (h < 0) return;
+    const all = [];
+    const W = sw[o + h];
+    for (let q = 0; q < 4; q++) if (sw[o + q] > 0) all.push([si[o + q], q === h ? W * (1 - sum) : sw[o + q]]);
+    for (let q = 0; q < 5; q++) if (pull[q]) all.push([PULL[q], pull[q] * W]);
+    all.sort((a, b) => b[1] - a[1]);
+    all.length = Math.min(4, all.length);
+    const tot = all.reduce((a, b) => a + b[1], 0);
+    for (let q = 0; q < 4; q++) { si[o + q] = all[q] ? all[q][0] : 0; sw[o + q] = all[q] ? all[q][1] / tot : 0; }
+  };
+  const faced = (body.faced ||= {})[L.toFixed(2)] ||= (() => {
+    const skin = body.skin.slice();
+    const weight = body.weight.slice();
+    for (let i = 0; i < body.n; i++) {
+      const y = body.pos[i * 3 + 1];
+      if (body.on.head[i] > 0.5) faceSkin(body.pos[i * 3], y, warpZ(y, body.pos[i * 3 + 2]), skin, weight, i * 4);
+    }
+    return { skin, weight };
+  })();
   root.updateMatrixWorld(true);
 
   // ---------- colores ----------
@@ -398,7 +439,7 @@ export function createPet(look) {
       const behind = 1 - sm(0.355 + FZ, 0.4 + FZ, z); // atrás de los ojos
       const cheek = sm(0.045, 0.075, ax) * (1 - sm(headY + 0.01, headY + 0.05, y));
       const L1 = behind * lerp(0.024, 0.052, cheek);
-      return L1 > 0.016 ? L1 : 0;
+      return L1 > 0.022 ? L1 : 0;
     }
     if (on.lo[i] > 0.4) return coat === 'fluffy' && nz < -0.35 && y > 0.1 ? 0.03 : 0; // flecos atrás de las patas
     const neckK = Math.max(on.neck[i], on.chest[i] * sm(0.05, 0.7, nz) * sm(0.12, 0.2, z));
@@ -424,7 +465,7 @@ export function createPet(look) {
       const len = hairAt(i) * longK * (1.2 + 0.6 * rnd);
       cr.setRGB(C[o], C[o + 1], C[o + 2]);
       ct.copy(cr).multiplyScalar(1.1 + 0.42 * (rn2 - 0.4)).lerp(light, 0.1 * rn2 * sm(0.08, 0.3, cr.g));
-      tufts.add(vP, vN, vD, len * s, (0.011 + len * 0.13) * (2 - D) * s, cr, ct, [0, 1, 2, 3].map((q) => body.skin[i * 4 + q]), [0, 1, 2, 3].map((q) => body.weight[i * 4 + q]),
+      tufts.add(vP, vN, vD, len * s, (0.011 + len * 0.13) * (2 - D) * s, cr, ct, [0, 1, 2, 3].map((q) => faced.skin[i * 4 + q]), [0, 1, 2, 3].map((q) => faced.weight[i * 4 + q]),
         { lift: hd ? 0.26 : 0.2 + 0.16 * rn2, curl: (rn2 - 0.5) * 0.5, fuzz: 0.006 * s, fine: len > 0.075 });
     }
   };
@@ -455,8 +496,8 @@ export function createPet(look) {
     g.setAttribute('position', new THREE.BufferAttribute(P, 3));
     g.setAttribute('normal', new THREE.BufferAttribute(body.nor.slice(), 3));
     g.setAttribute('color', new THREE.BufferAttribute(C, 3));
-    g.setAttribute('skinIndex', new THREE.BufferAttribute(body.skin.slice(), 4));
-    g.setAttribute('skinWeight', new THREE.BufferAttribute(body.weight.slice(), 4));
+    g.setAttribute('skinIndex', new THREE.BufferAttribute(faced.skin.slice(), 4));
+    g.setAttribute('skinWeight', new THREE.BufferAttribute(faced.weight.slice(), 4));
     g.setIndex(new THREE.BufferAttribute(body.index, 1));
     if (coat === 'fluffy' || coat === 'curly' || L !== 1) g.computeVertexNormals();
     push(g, fx);
@@ -479,7 +520,7 @@ export function createPet(look) {
       Cw.toArray(col, i * 3);
       si[i * 4] = typeof b === 'number' ? b : 0;
       sw[i * 4] = 1;
-      if (typeof b === 'function') b(p.getZ(i), si, sw, i * 4);
+      if (typeof b === 'function') b(p.getZ(i), si, sw, i * 4, p.getX(i), p.getY(i));
       fx[i * 2] = gl;
       fx[i * 2 + 1] = (typeof fur === 'function' ? fur(p.getX(i), p.getY(i), p.getZ(i)) : fur) * s;
     }
@@ -489,6 +530,7 @@ export function createPet(look) {
     g.setAttribute('skinWeight', new THREE.BufferAttribute(sw, 4));
     push(g, fx);
   };
+  const lidOpen = cat ? 0.98 : big ? 0.92 : 1.02; // cuánto más arriba del medio queda el párpado, despierta
   const ball = (r, seg = 10) => new THREE.SphereGeometry(r, seg, Math.max(5, Math.round(seg * 0.7)));
 
   // Ojos: grandes y húmedos, hundidos en la cara (se ve sólo el frente), con iris, pupila y dos brillos.
@@ -497,12 +539,13 @@ export function createPet(look) {
     const hex = bunny ? '#4a2c22' : look.eyes === 'odd' ? (sd > 0 ? EYE_HEX.blue : EYE_HEX.amber) : (EYE_HEX[look.eyes] || (cat ? EYE_HEX.amber : EYE_HEX.honey));
     const iris = new THREE.Color(hex);
     const ex = sd * eyeAt[0];
-    const ez = front(ex, eyeAt[1]) - eyeR * (cat ? 0.5 : 0.56);
+    const ez = eyeZ;
+    const q = sd > 0 ? 'L' : 'R';
     const yaw = sd * (bunny ? 0.75 : cat ? 0.3 : 0.34);
     const g = ball(eyeR, 22);
     g.scale(1, cat ? 0.98 : 1.06, 0.86);
     // La pupila de los perros es enorme; la de los gatos, un óvalo parado.
-    add(g.rotateX(Math.PI / 2 * 0), BI.eyes, (c, x, y, z) => {
+    add(g, BI[`eye${q}`], (c, x, y, z) => {
       const X = (x / eyeR) - Math.sin(yaw) * 0.55;
       const Y = y / eyeR;
       if (z < 0) { c.copy(dark); return 0; }
@@ -514,18 +557,31 @@ export function createPet(look) {
       return 0.22 * (1 - sm(0.6, 0.8, r));
     });
     g.translate(ex * s, eyeAt[1] * s, ez * s);
-    // Párpado de arriba: le da una mirada mansa.
-    const lid = new THREE.SphereGeometry(eyeR * 1.09, 18, 6, 0, TAU, 0, Math.PI * 0.5);
-    lid.scale(1, cat ? 0.98 : 1.05, 0.9).rotateX(cat ? -0.7 : big ? -0.62 : -0.86).rotateZ(-sd * (cat ? -0.2 : 0.08));
-    lid.translate(ex, eyeAt[1], ez);
-    add(lid, BI.head, (c, x, y, z) => { paint(c, x, y, 0.42 + FZ, 0, 0.2, 0.2, 1, 0, 0).multiplyScalar(0.8); }, 0, 0.002);
-    const shine = (dx, dy, r, k) => { const b = ball(r, 7); b.translate(ex + dx, eyeAt[1] + dy, ez + Math.sqrt(Math.max(0, (eyeR * 0.88) ** 2 - dx * dx - dy * dy)) * 0.94); add(b, BI.eyes, white, k); };
+    // Párpados: el de arriba le da una mirada mansa; el de abajo está guardado y sube al sonreír. El borde, más oscuro.
+    for (const top of [true, false]) {
+      const lid = new THREE.SphereGeometry(eyeR * (top ? 1.1 : 1.085), 18, 9, 0, TAU, top ? 0 : Math.PI * 0.5, Math.PI * 0.5);
+      if (top) lid.scale(1, cat ? 1.02 : 1.06, 0.98).rotateX(-lidOpen).rotateZ(-sd * (cat ? -0.09 : 0.08));
+      else lid.scale(1, cat ? 1.02 : 1.06, 0.95).rotateX(1.2);
+      lid.translate(ex, eyeAt[1], ez);
+      let i = 0;
+      add(lid, BI[`lid${top ? 'U' : 'D'}${q}`], (c, x, y) => {
+        const row = Math.floor(i++ / 19);
+        paint(c, x, eyeAt[1] + eyeR * 1.75, 0.42 + FZ, 0, 0.2, 0.2, 1, 0, 0).multiplyScalar(0.86);
+        if (pat === 'sable') c.copy(F).multiplyScalar(0.62); // sin la manchita clara de la ceja
+        if (row === (top ? 9 : 0)) c.lerp(ink, 0.55);
+      }, 0, 0.002);
+      // La pestaña: una línea finita en el borde. Con los ojos cerrados es lo que los dibuja («^» o «‿»).
+      const lash = new THREE.TorusGeometry(eyeR * (top ? 1.1 : 1.085), eyeR * 0.055, 5, 20, Math.PI).rotateX(Math.PI / 2);
+      lash.scale(1, 1, top ? 0.98 : 0.95).rotateX(top ? -lidOpen : 1.2);
+      if (top) lash.rotateZ(-sd * (cat ? -0.09 : 0.08));
+      add(lash.translate(ex, eyeAt[1], ez), BI[`lid${top ? 'U' : 'D'}${q}`], ink);
+    }
+    const shine = (dx, dy, r, k) => { const b = ball(r, 7); b.translate(ex + dx, eyeAt[1] + dy, ez + Math.sqrt(Math.max(0, (eyeR * 0.88) ** 2 - dx * dx - dy * dy)) * 0.94); add(b, BI[`eye${q}`], white, k); };
     const es = eyeR / 0.034;
     shine((sd * 0.002 - 0.009) * es, 0.0125 * es, 0.0062 * es * (big ? 0.85 : 1), 0.35);
     shine((sd * 0.002 + 0.0085) * es, -0.0095 * es, 0.003 * es, 0.1);
   }
   // Nariz: triangulito redondeado, húmedo.
-  const noseY = cat ? 0.608 : bunny ? 0.488 : big ? 0.688 : 0.678;
   const noseZ = front(0, noseY);
   {
     const [w, h, d] = cat ? [0.0135, 0.0095, 0.009] : bunny ? [0.012, 0.0085, 0.008] : big ? [0.0275, 0.0215, 0.021] : [0.0275, 0.0205, 0.019];
@@ -545,16 +601,39 @@ export function createPet(look) {
   }
   // Boca: una línea que baja de la nariz y se abre en una sonrisa chiquita.
   {
-    const w = cat || bunny ? 0.024 : 0.04;
+    const w = mouthW;
     const yc = noseY - (cat || bunny ? 0.021 : 0.045);
     const on = (x, y) => new THREE.Vector3(x, y, front(x, y) + 0.0002);
+    const stick = (jaw) => (z, si, sw, o, x, y) => { si[o] = BI.head; faceSkin(x, y, z, si, sw, o, typeof jaw === 'function' ? jaw(x) : jaw); };
     const line = [on(0, noseY - 0.012), on(0, (noseY + yc) / 2 - 0.004), on(0, yc)];
     const col = dark.clone().lerp(F, hsl.l < 0.25 ? 0 : 0.18);
-    add(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(line), 5, 0.0021, 5), BI.head, col);
+    add(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(line), 5, 0.0021, 5), stick(0), col);
     for (const sd of [-1, 1]) {
       const pts = [0, 0.3, 0.62, 1].map((t) => on(sd * w * t, yc - Math.sin(t * Math.PI * 0.8) * w * 0.28 + t * t * w * 0.22));
-      add(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 9, 0.0023, 5), BI.head, col);
+      const curve = new THREE.CatmullRomCurve3(pts);
+      add(new THREE.TubeGeometry(curve, 9, 0.0023, 5), stick(0), col); // el labio de arriba
+      add(new THREE.TubeGeometry(curve, 9, 0.0021, 5), stick((x) => rig.arc(x)), col); // y el de abajo, que baja con la mandíbula
     }
+    // Adentro de la boca: cerrada es una rayita; al abrirse, arriba está oscuro y abajo asoma la lengua.
+    const [NU, NV] = [18, 8];
+    const inside = new THREE.PlaneGeometry(1, 1, NU, NV);
+    const ip = inside.attributes.position;
+    const inr = inside.attributes.normal;
+    for (let i = 0; i < ip.count; i++) {
+      const x = (ip.getX(i) * 2) * w * 0.99;
+      const v = 0.5 - ip.getY(i);
+      const y = rig.line(x) - v * 0.0008;
+      ip.setXYZ(i, x, y, front(x, y) + 0.0012);
+      inr.setXYZ(i, x * 6, -0.15, 0.95);
+    }
+    const deep = new THREE.Color('#3a1018');
+    const wet = new THREE.Color('#d9707c');
+    let i = 0;
+    let k = 0;
+    add(inside, (z, si, sw, o, x) => { const v = Math.floor(k++ / (NU + 1)) / NV; si[o] = BI.head; faceSkin(x, rig.line(x), z, si, sw, o, v * rig.arc(x)); }, (c, x) => {
+      const v = Math.floor(i++ / (NU + 1)) / NV;
+      c.copy(deep).lerp(wet, sm(0.42, 0.62, v) * (1 - sm(0.45, 0.85, Math.abs(x) / w)) * (1 - 0.3 * (1 - sm(0.001, 0.005, Math.abs(x)))));
+    }, 0.03);
   }
   // Bigotes.
   if (cat || bunny) {
@@ -668,7 +747,7 @@ export function createPet(look) {
   {
     const g = new THREE.CapsuleGeometry(0.021, big ? 0.046 : 0.034, 5, 14).scale(1, 1, 0.36).rotateX(-0.38);
     const e = tongue.getWorldPosition(new THREE.Vector3()).divideScalar(s);
-    g.translate(e.x, e.y - 0.02, e.z + 0.016);
+    g.translate(e.x, e.y - (big ? 0.002 : 0.01), e.z + (big ? 0.025 : 0.021));
     add(g, BI.tongue, (c, x, y, z) => { c.copy(pink).lerp(new THREE.Color('#c14f63'), 0.35 + 0.45 * (1 - sm(0.001, 0.006, Math.abs(x - e.x)))); }, 0.05);
   }
   // Cola: un tubo continuo que se dobla entero, con la forma según cómo era.
@@ -883,7 +962,8 @@ export function createPet(look) {
 
   const pet = {
     look, group, mesh, hit, aura, pool, s, H, shells,
-    bones: { root, hips, chest, neck, head, eyes, earL, earR, tongue, tail, legs },
+    bones: { root, hips, chest, neck, head, eyes, earL, earR, tongue, tail, legs, ...faceB },
+    lidOpen, eyeR,
     // Dónde se engancha la correa (el collar), en coordenadas del mundo.
     collarWorld(v = new THREE.Vector3()) { return neck.localToWorld(v.set(0, 0.0, 0.09 * s)); },
     anim: null,
@@ -954,6 +1034,11 @@ function createAnimator(pet) {
   for (const b of [B.neck, B.head]) b.rotation.order = 'YXZ';
   B.hips.rotation.order = 'YXZ';
   B.chest.rotation.order = 'YXZ';
+  const face = createFace(B, look, s, pet.lidOpen, pet.eyeR);
+  const gaze = { x: 0, y: 0 };
+  let faceName = 'calma';
+  let moodT = 2 + Math.random() * 4;
+  let whim = null; // alguna carita suelta, cuando no pasa nada
   const REST = { fu: 0.04, fl: -0.06, hu: -0.32, hl: 0.66 };
   let phase = 0;
   let t = 0;
@@ -1076,7 +1161,7 @@ function createAnimator(pet) {
       P.hipsRoll += Math.sin(t * P.tailFreq) * 0.03; // la cola mueve un poquito la cadera
     }
     P.earPerk = ex;
-    P.tongue = look.smile ? 0.85 + 0.15 * Math.sin(t * 5) : 0;
+    P.tongue = look.smile ? (0.85 + 0.15 * Math.sin(t * 5)) * face.lick : 0;
     // Mirar: a un objetivo, o vistazos sueltos cuando está quieto.
     glanceT -= dt;
     if (glanceT < 0) {
@@ -1096,9 +1181,12 @@ function createAnimator(pet) {
       lp = clampN(-Math.atan2(tmp.y - hy, Math.hypot(tmp.x, tmp.z - hz)), 0.7);
       if (Math.abs(Math.atan2(tmp.x, tmp.z)) > 2.3) ly *= 0.3;
     }
-    // La mirada llega con un resorte: gira rápido, se pasa un poquito y se queda.
+    // La mirada llega con un resorte: gira rápido, se pasa un poquito y se queda. Los ojos llegan antes que la cabeza.
+    const [ey, ep] = [ly, lp];
     ly = S.yaw.to(ly, dt);
     lp = S.nod.to(lp, dt);
+    gaze.x = ey - ly;
+    gaze.y = ep - lp;
     P.neckYaw += ly * 0.45;
     P.headYaw += ly * 0.55;
     P.neckPitch += lp * 0.4;
@@ -1244,6 +1332,29 @@ function createAnimator(pet) {
     }
   }
 
+  // Qué cara pone: la que pide el momento (`st.face`, spirits.js) o la que le corresponde a lo que está haciendo.
+  function moodOf(st) {
+    const want = st.want || {};
+    if (shot.shake >= 0) return 'apretada';
+    if (shot.roll >= 0) return 'mimo';
+    if (shot.scratch >= 0) return 'mimo';
+    if (shot.stretch >= 0) return 'sueno';
+    if (st.face) return st.face;
+    if (want.lie) return st.look ? 'ternura' : 'sueno';
+    if (want.sniff) return 'busca';
+    if (want.bow || want.rear) return 'picara';
+    if (want.carry) return 'orgullo';
+    if (want.tilt) return 'curiosa';
+    if (st.speed > 2.2 * s) return 'alegria';
+    // Tranquila: de a ratos le cruza algo por la cara.
+    moodT -= st.dt;
+    if (moodT < 0) {
+      whim = whim ? null : ['atenta', 'curiosa', 'alegria', 'ternura', 'alegria'][Math.floor(Math.random() * 5)];
+      moodT = whim ? 1.6 + Math.random() * 2.4 : 2.5 + Math.random() * 5;
+    }
+    return whim || ((st.excite ?? 0) > 0.8 ? 'alegria' : 'calma');
+  }
+
   function apply(st) {
     const L = P.legs;
     // Frenar o arrancar: se le va el cuerpo, y el lomo baja un poquito.
@@ -1343,6 +1454,17 @@ function createAnimator(pet) {
       b.rotation.y = wave * a + y + tip * far * far;
       b.rotation.z = wave * a * 0.22;
     });
+    // Parpadeo (y el parpadeo lento de los gatos, que es su manera de decir que te quieren).
+    blinkT -= st.dt / blinkD;
+    let eye = 1;
+    if (blinkT < 0.12) eye = Math.abs(blinkT - 0.06) / 0.06;
+    if (blinkT < 0) { blinkT = 2 + Math.random() * 4; blinkD = 1; }
+    if (blinkT < 0.13 && blinkD === 1 && look.kind === 'gato' && P.tailAmp < 0.3 && !slow) { blinkD = Math.random() < 0.4 ? 9 : 1; slow = true; }
+    if (blinkT > 0.13) { slow = false; }
+    const name = moodOf(st);
+    if (face.update(st.dt, name, gaze.x, gaze.y, 1 - eye, P.tongue) && name !== 'apretada' && blinkT > 0.4 && Math.random() < 0.7) { blinkT = 0.12; blinkD = 1; }
+    faceName = name;
+    const fe = face.ear;
     // Orejas con resorte (rebotan al trotar y al sacudirse).
     for (const e of ears) {
       e.v += (-60 * e.a - 7 * e.v - ay * 0.05) * Math.min(st.dt, 0.04);
@@ -1351,20 +1473,11 @@ function createAnimator(pet) {
     // Corriendo, el viento las tira para atrás; al frenar se van para adelante.
     const back = S.earX.to(clampN(st.speed / (4.5 * s), 1) * 0.42 + clampN(acc * 0.03, 0.4), st.dt);
     const down = look.ears === 'down';
-    B.earL.rotation.set((down ? 0 : -0.25 * P.earPerk) - back * (down ? 1 : 0.8), 0, (down ? 0.18 - P.earPerk * 0.12 : -0.05) + ears[0].a * (down ? 1 : 0.35));
-    B.earR.rotation.set((down ? 0 : -0.25 * P.earPerk) - back * (down ? 1 : 0.8), 0, (down ? -0.18 + P.earPerk * 0.12 : 0.05) - ears[1].a * (down ? 1 : 0.35));
+    B.earL.rotation.set((down ? 0 : -0.25 * P.earPerk) - back * (down ? 1 : 0.8), 0, (down ? 0.18 - P.earPerk * 0.12 + fe * 0.16 : -0.05 + Math.min(0, fe) * 0.35) + ears[0].a * (down ? 1 : 0.35));
+    B.earR.rotation.set((down ? 0 : -0.25 * P.earPerk) - back * (down ? 1 : 0.8), 0, (down ? -0.18 + P.earPerk * 0.12 - fe * 0.16 : 0.05 - Math.min(0, fe) * 0.35) - ears[1].a * (down ? 1 : 0.35));
     // De vez en cuando sacude una oreja, como si escuchara algo.
     flickT -= st.dt;
     if (flickT < 0) { flickT = 2.5 + Math.random() * 6; ears[Math.random() < 0.5 ? 0 : 1].v += (Math.random() < 0.5 ? -1 : 1) * 5; }
-    // Parpadeo (y el parpadeo lento de los gatos, que es su manera de decir que te quieren).
-    blinkT -= st.dt / blinkD;
-    let eye = 1;
-    if (blinkT < 0.12) eye = Math.abs(blinkT - 0.06) / 0.06;
-    if (blinkT < 0) { blinkT = 2 + Math.random() * 4; blinkD = 1; }
-    if (blinkT < 0.13 && blinkD === 1 && look.kind === 'gato' && P.tailAmp < 0.3 && !slow) { blinkD = Math.random() < 0.4 ? 9 : 1; slow = true; }
-    if (blinkT > 0.13) { slow = false; }
-    if (P.tailAmp > 0.7) eye = Math.min(eye, 0.55);
-    B.eyes.scale.set(1, Math.max(0.08, eye), 1);
     const tg = P.tongue;
     B.tongue.scale.setScalar(Math.max(0.001, tg));
     B.tongue.rotation.x = Math.sin(t * 9) * 0.12 * tg;
@@ -1373,6 +1486,7 @@ function createAnimator(pet) {
 
   return {
     w,
+    get face() { return faceName; },
     get busy() { return shot.roll >= 0 || shot.jump >= 0 || shot.shake >= 0; },
     get jumping() { return shot.jump >= 0; },
     onStep(fn) { stepCbs.push(fn); },

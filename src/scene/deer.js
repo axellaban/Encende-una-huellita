@@ -26,6 +26,11 @@ export function gaitMix(speed, out = {}) {
   out.cycle = out.walk * GAITS.walk.cycle + out.trot * GAITS.trot.cycle + out.gallop * GAITS.gallop.cycle;
   return out;
 }
+// ¿Está apoyada la pata `i` en esta parte del paso?
+export function planted(i, phase, mix) {
+  const g = mix.gallop > 0.5 ? GAITS.gallop : mix.trot > 0.5 ? GAITS.trot : GAITS.walk;
+  return (((phase + g.off[i]) % 1) + 1) % 1 < g.duty;
+}
 // La manada (wonders.js) dibuja todas las patas juntas (InstancedMesh): ahí la rodilla y la pezuña se doblan en el
 // shader, con `aBend` = [rodilla, pezuña] por pata. Se pasa el material y vuelve la copia que sabe doblarse.
 export function bendingLeg(mat, k) {
@@ -263,8 +268,7 @@ export function createDeer({ kit, mat, hips, pivot, seed = Math.random() }) {
         l.up.rotation.z = -root.rotation.z - rear.rotation.z * 0.8;
         l.lo.rotation.x = q[1];
         l.hoof.rotation.x = q[2];
-        const g0 = mix.gallop > 0.5 ? GAITS.gallop : mix.trot > 0.5 ? GAITS.trot : GAITS.walk;
-        const on = (((phase + g0.off[i]) % 1) + 1) % 1 < g0.duty;
+        const on = planted(i, phase, mix);
         if (on && !l.on && amp > 0.4 && fly < 0.1) this.onStep?.(l);
         l.on = on;
       }

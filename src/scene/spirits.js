@@ -307,6 +307,7 @@ const FOUNTAIN_POS = { x: HALL_CENTER.x, z: HALL_CENTER.z + 5.2 };
 
 export function createSpirits(scene, { blocked, tier }) {
   const fx = createFx(scene);
+  let pawPrint = null; // (x, z, rumbo, tamaño): deja la patita en la nieve (Navidad)
   const ball = createBall(scene);
   ball.pos.set(MEADOW.x + 1.5, ball.r, MEADOW.z - 1);
   const pack = [];
@@ -586,6 +587,35 @@ export function createSpirits(scene, { blocked, tier }) {
     a.pos.y = groundY(a.pos.x, a.pos.z, up);
   }
 
+  // Qué cara pone en cada momento (petFace.js). Lo que no está acá lo decide sola según lo que hace.
+  const FACE = {
+    reunion: (a) => (a.d.phase === 0 ? (a.d.pt < 0.45 ? 'extrana' : a.d.pt < 1.1 ? 'sorpresa' : 'alegria') : a.d.phase === 1 ? 'alegria' : a.d.pt < 1.6 ? 'mimo' : 'ternura'),
+    present: (a) => (a.d.pose ? 'alegria' : a.d.petted ? (a.t < 0.35 ? 'alegria' : a.t < 2.9 ? 'mimo' : 'ternura') : a.t < 1.2 ? 'alegria' : 'ternura'),
+    poked: () => 'sorpresa',
+    greet: (a) => (a.t < 0.6 ? 'sorpresa' : a.want.tilt ? 'curiosa' : 'alegria'),
+    seek: (a) => (a.d.phase === 0 ? (a.d.pt < 0.6 ? 'sorpresa' : 'atenta') : a.d.phase === 1 ? 'busca' : a.d.phase === 2 ? 'orgullo' : 'ternura'),
+    follow: (a) => {
+      const o = companionOwner(a);
+      if (o.moving || a.want.sniff || a.want.lie || a.want.tilt) return null;
+      // Parada con vos: te mira contenta y, si te quedás, se pone tierna.
+      return a.look ? (o.still < 1.8 ? 'alegria' : 'ternura') : null;
+    },
+    called: () => 'alegria',
+    ride: (a) => (a.d.seat?.run ? 'alegria' : Math.sin(a.t * 0.45) > -0.2 ? 'alegria' : 'atenta'),
+    watch: (a) => (a.want.tilt ? 'curiosa' : 'atenta'),
+    butterfly: () => 'curiosa',
+    dig: () => 'busca',
+    snowhunt: () => 'busca',
+    ball: () => 'atenta',
+    carry: () => 'orgullo',
+    zoomies: () => 'alegria',
+    chase: () => 'picara',
+    tug: () => 'picara',
+    wrestle: () => 'picara',
+    tailchase: () => 'picara',
+    roll: () => 'mimo',
+  };
+
   function animate(a, dt) {
     const icy = !!a.d.ice;
     // En el hielo la cola se va para un lado y las patas corren más rápido que el cuerpo.
@@ -596,14 +626,14 @@ export function createSpirits(scene, { blocked, tier }) {
       a.pet.anim.trigger('jump', { h: 0.26, d: 0.44 });
     }
     a.pet.anim.update(dt, {
-      speed: a.d.belly > 0 ? 0 : icy ? animSpeed * 1.5 : animSpeed, turn: a.turn, look: a.look, excite: a.excite, want: a.d.belly > 0 ? { lie: true } : a.want, wag,
+      speed: a.d.belly > 0 ? 0 : icy ? animSpeed * 1.5 : animSpeed, turn: a.turn, look: a.look, excite: a.excite, want: a.d.belly > 0 ? { lie: true } : a.want, wag, face: a.d.belly > 0 ? 'sorpresa' : FACE[a.state]?.(a),
       bank: clamp(-a.turn * a.speed * 0.05, -0.32, 0.32),
     });
     // Chispitas al correr y huellitas al pisar.
     if (a.speed > 2.4 * a.s && R() < dt * 14) fx.emit(tmp.copy(a.pos).setY(a.pos.y + 0.35 * a.s), a.rim, 1, { spread: 0.3, up: 0.25, speed: 0.2, sz: 0.035, lifeT: 0.9 });
     if (a.label) {
       const d = a.pos.distanceTo(camPos);
-      const want = (a.role === 'companion' ? d < 14 : d < 8) ? 0.95 : 0;
+      const want = d > 2.7 && (a.role === 'companion' ? d < 14 : d < 8) ? 0.95 : 0; // de muy cerca taparía la cara
       a.label.material.opacity += (want - a.label.material.opacity) * Math.min(1, dt * 4);
       a.label.visible = a.label.material.opacity > 0.02;
     }
@@ -621,6 +651,8 @@ export function createSpirits(scene, { blocked, tier }) {
       }
       if (a.d.ice) return; // en el hielo no quedan huellitas
       fx.print(p.x, p.z, a.heading, a.rim, a.s * (i < 2 ? 0.95 : 0.85), a.pos.y);
+      // En la nieve, además, la patita marcada (de las que andan lejos, sólo las manos).
+      if (pawPrint && !up && (a === companion || i < 2) && a.pos.distanceTo(camPos) < 20) pawPrint(p.x, p.z, a.heading, 0.2 * a.s * (i < 2 ? 1 : 0.9));
     });
   }
 
@@ -953,11 +985,14 @@ export function createSpirits(scene, { blocked, tier }) {
       },
     },
     present: {
-      enter(a, who) { a.d.who = who; a.goal = null; a.want = { sit: true }; a.excite = 1; a.dur = 3.5; },
+      enter(a, who) { a.d.who = who; a.d.petted = false; a.d.pose = null; a.goal = null; a.want = { sit: true }; a.excite = 1; a.dur = 3.5; },
       tick(a) {
         const w = a.d.who || player;
-        a.look = tmp.copy(w.pos).setY(1.2);
-        a.want.tilt = a.t > 1.5;
+        a.look = a.d.pose ? tmp.copy(camPos) : tmp.copy(w.pos).setY(w.pos.y + 1.2);
+        if (a.d.petted || a.d.pose) a.goal = { x: a.pos.x, z: a.pos.z, stop: 1, face: a.d.pose ? { x: camPos.x, z: camPos.z } : w.pos };
+        // Acariciándola, la cámara está cerca y al costado: la carita queda entre vos y ella.
+        if (a.d.petted && camPos.distanceTo(a.pos) < 2.9) a.look.lerp(camPos, 0.72);
+        a.want.tilt = a.t > 1.5 && !a.d.pose;
         return a.t > a.dur;
       },
     },
@@ -1711,17 +1746,21 @@ export function createSpirits(scene, { blocked, tier }) {
     splash(x, z, strength = 1) { fx.splash(x, z, strength); },
     sparkle(p, color = new THREE.Color(1.6, 1.2, 0.8), n = 18) { fx.emit(p, color, n, { spread: 0.5, up: 1, speed: 0.8, sz: 0.06 }); },
     spiritOf(obj) { return allAgents().find((a) => a.pet.hit === obj) || null; },
+    set pawPrint(fn) { pawPrint = fn; },
     poke(a) {
       if (!a || a.pet.anim.busy) return;
       if (a.state === 'carry' && ball.held === a) { dropBall(a, 0); }
       go(a, 'poked');
     },
     // Se sienta para que lo acaricies, te mira y mueve la cola.
-    cuddle(a) {
+    cuddle(a, pose = null) {
       if (!a) return;
+      if (a === companion) a.role = 'companion'; // si se había ido a jugar, vuelve con vos
       if (ball.held === a) dropBall(a, 0);
       go(a, 'present', a.owner || player);
-      a.dur = 2.6;
+      a.dur = 5.6;
+      a.d.petted = !pose; // cierra los ojos de gusto; para la foto, en cambio, sonríe y mira a la cámara
+      a.d.pose = pose;
       fx.emit(tmp.copy(a.pos).setY(0.6 * a.s), a.rim, 10, { spread: 0.3, up: 0.6, speed: 0.3 });
     },
     // Bolas de nieve: a quiénes se les puede pegar (salen corriendo contentos) y quiénes corren a buscarla.

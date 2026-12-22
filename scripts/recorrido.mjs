@@ -260,6 +260,12 @@ async function full(b, tag, dev) {
   await tap(p, tag, '#walk-call', 'llamar');
   await wait(p, 800);
   check(tag, 'llamar', await toastIs(p, /vení/));
+  // Acariciarla: cierra los ojos de gusto, la cámara se arrima a su cara y vuelve sola.
+  await p.waitForFunction(() => { const H = window.__huellita; const c = H.spirits.companion; return c && c.pos.distanceTo(H.controls.player.pos) < 2.2 && !H.controls.player.moving && document.querySelector('#act-btn').dataset.kind === 'pet'; }, null, { timeout: 60000 * SLOW }).catch(() => {});
+  await tap(p, tag, '#act-btn', 'acariciar');
+  const eyes = await p.waitForFunction(() => window.__huellita.spirits.companion?.pet.anim.face === 'mimo' && window.__huellita.controls.mode === 'focus', null, { timeout: 30000 * SLOW }).then(() => true, () => false);
+  const back = await p.waitForFunction(() => window.__huellita.controls.mode === 'follow', null, { timeout: 40000 * SLOW }).then(() => true, () => false);
+  check(tag, 'acariciar: ojitos cerrados, y la cámara va y vuelve', eyes && back, `cara ${eyes}, vuelve ${back}`);
   // Las cositas: olfatea, escarba, te la trae y queda guardada en la canasta.
   await p.waitForFunction(() => window.__huellita.spirits.companion?.state === 'follow', null, { timeout: 30000 * SLOW }).catch(() => {});
   await p.evaluate(() => window.__huellita.findNow());
@@ -356,6 +362,21 @@ async function full(b, tag, dev) {
     check(tag, 'Navidad: chocolate junto al fuego (sentarse y levantarse)', fireBtn && held && dropped);
   }
 
+  // Navidad: la manada de afuera (se queda quieta al acercarte y se deja acariciar) y las pisadas en la nieve.
+  if (await p.evaluate(() => !!window.__huellita.xmas?.wonders.herd)) {
+    const home = await p.evaluate(() => { const P = window.__huellita.controls.player.pos; return [P.x, P.z]; });
+    const go = (x, z, tx, tz) => p.evaluate(([x, z, tx, tz]) => { const H = window.__huellita; H.controls.placePlayer(new H.THREE.Vector3(x, 0, z), new H.THREE.Vector3(tx, 0, tz)); H.controls.snapFollow(); }, [x, z, tx, tz]);
+    await go(150, 60, 200, 60);
+    const at = await p.waitForFunction(() => { const H = window.__huellita; return H.xmas.wonders.herd.nearest(H.controls.player.pos, 400); }, null, { timeout: 30000 * SLOW }).then((h) => h.evaluate((q) => ({ x: q.x, z: q.z })), () => null);
+    if (at) await go(at.x + 1.6, at.z, at.x, at.z);
+    const deer = !!at && await p.waitForFunction(() => document.querySelector('#act-btn').dataset.kind === 'deer', null, { timeout: 20000 * SLOW }).then(() => true, () => false);
+    if (deer) await tap(p, tag, '#act-btn', 'acariciar a un reno de la manada');
+    check(tag, 'Navidad: la manada espera y se deja acariciar', deer, at ? '' : 'no apareció');
+    await p.evaluate(() => { const H = window.__huellita; const P = H.controls.player.pos; H.controls.walkTo(new H.THREE.Vector3(P.x + 6, 0, P.z)); });
+    const boots = await p.waitForFunction(() => { let m; window.__huellita.scene.traverse((o) => { if (o.name === 'pisadas') m = o; }); const a = m.geometry.attributes; return [...a.aBorn.array].filter((b, i) => b > -1 && a.aKind.array[i] === 1).length >= 2; }, null, { timeout: 30000 * SLOW }).then(() => true, () => false);
+    check(tag, 'Navidad: pisadas en la nieve', boots);
+    await go(home[0], home[1], home[0], home[1] - 5);
+  }
   // Navidad: una bola de nieve (sale, vuela y se deshace) y el frío (se escarcha la pantalla y el fuego lo saca).
   if (await p.evaluate(() => !!window.__huellita.snowballs)) {
     await p.evaluate(() => { const H = window.__huellita; H.controls.placePlayer(new H.THREE.Vector3(0, 0, 40), new H.THREE.Vector3(0, 0, 60)); H.controls.snapFollow(); window.__thrown = 0; const o = H.snowballs.throw; H.snowballs.throw = (...a) => { window.__thrown++; return o(...a); }; });
