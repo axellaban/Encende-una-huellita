@@ -26,7 +26,7 @@ import { createCozy, JAR_POS } from './scene/cozy.js';
 import { createAvatars } from './scene/avatars.js';
 import { createElevator } from './scene/elevator.js';
 import { createSpirits, MEADOW } from './scene/spirits.js';
-import { setUltraPets } from './scene/petRig.js';
+import { loadPetKit, setPetFur, setUltraPets, setXmasPets } from './scene/petRig.js';
 import { createHeaven, FLOORS, NIGHT } from './scene/heaven.js';
 import { updatePeek } from './scene/peek.js';
 import { setFrost } from './scene/flora.js';
@@ -584,7 +584,7 @@ async function buildScene() {
       if (loaded) {
         ultra = { mod, ...loaded };
         setUltraFlowers(true);
-        setUltraCharacters(true, loaded.kit);
+        setUltraCharacters(true);
         setUltraPets(true);
       }
     } catch { /* sin paquete: queda como "Alta" */ }
@@ -592,6 +592,10 @@ async function buildScene() {
   // El paquete de Navidad se baja mientras se arma el jardín.
   const xmasKit = NAVIDAD ? loadNavidadKit() : null;
   setXmasHats(NAVIDAD);
+  setXmasPets(NAVIDAD);
+  // Capas de pelo de cerca: sólo en la compu (cada una repite la malla).
+  setPetFur(ultra ? 3 : tierName === 'high' && !coarse ? 2 : 0);
+  const petKit = loadPetKit();
   setXmasLanterns(NAVIDAD);
   setIceLake(NAVIDAD); // la laguna congelada: el claro queda libre de árboles y flores
   // Papel picado de posada: rojo, verde, blanco, dorado y celeste escarcha.
@@ -634,8 +638,9 @@ async function buildScene() {
     haptic(8);
   });
   scene.add(controls.marker);
-  me = createCharacter({ hue: visitorHue, light: tierName !== 'low', glow: NAVIDAD ? 0.8 : 2.2 });
+  me = createCharacter({ hue: visitorHue, light: tierName !== 'low', glow: NAVIDAD ? 0.55 : 1.8 });
   scene.add(me.group);
+  await petKit;
   spirits = createSpirits(scene, { blocked: controls.blocked, tier });
   await breathe();
   heaven = createHeaven(scene, world, { renderer, bloom: bloomPass, tier });
@@ -2492,7 +2497,7 @@ function timeAgo(at) {
   const withStyle = (h, st, out = outfitOf(h)) => out * 360 + (((baseOf(h) - styleOf(h) + st) % 360) + 360) % 360;
   const swapCharacter = (h) => {
     const old = me;
-    me = createCharacter({ hue: h, light: tierName !== 'low', glow: NAVIDAD ? 0.8 : 2.2 });
+    me = createCharacter({ hue: h, light: tierName !== 'low', glow: NAVIDAD ? 0.55 : 1.8 });
     me.group.position.copy(old.group.position);
     me.group.rotation.y = old.group.rotation.y;
     old.group.parent?.remove(old.group);

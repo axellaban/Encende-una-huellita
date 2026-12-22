@@ -125,7 +125,25 @@ Node 22. Sin dependencias de servidor (sólo `three` y `vite`).
     la toma `elevator.shot()`, el velo de nubes `#lift-veil` tapa el cambio de piso; `leaveLift` → sale
     caminando). Durante la escena `controls.held` deja que la escena mueva al personaje y
     `body.riding` esconde la interfaz. `H.goFloor(n)` sigue cambiando de piso al instante.
-  - `character.js`: el personaje de cada visitante (vos y `avatars.js`): caminar, `wave()`, `throw()`, `pet()`.
+  - `character.js`: el personaje de cada visitante (vos y `avatars.js`; estos con `lite: true`, menos segmentos): caminar, `wave()`,
+    `throw()`, `pet()`. **Rediseñado el 22/12** como mezcla de Navidad calentita y Día de Muertos. Todo en código: la cabeza es
+    una superficie `headP(dirección)` (cachetes, mentón) y `faceAt(x, y)` apoya ahí ojos, boca y pintura (`faceTexture`); ojos de
+    verdad con párpado que gira (`lid.rotation.x`; contento = cerrados + arquito); pelo `hairGeo(estilo, tono, conGorro)` con filas de la
+    coronilla a la línea del pelo; ropa bordada en `clothTexture(hue, outfit)` (cempasúchil, calaveritas, copos, papel picado, punto
+    jersey). Lo demás (botas, mangas, mitones, bufanda, rebozo, gorro, corona, flores) es **un solo material** `wool()` con color por
+    vértice y `aFx` (luz propia, lana/corderito, puntos del tejido): para sumar una prenda, `tint(geometría, color, { knit | fuzz })` y a
+    `mergeGeometries`. Con `setXmasHats(true)`: gorro con pompón y flor, bufanda y mitones; si no, sombrero o corona y collar de flores.
+    El color sigue llevando escondidos peinado, sombrero y ropa (`hue`). Ya no usa las piezas `char_*` de `models.bin`.
+    Para verlo de cerca: `/lab/cerca.html?que=gente&navidad&t=1.5` (también `que=perros|gatos|otros|luca`, `pose=`, `ropa=`, `pelo=3`,
+    `ultra`, `giro=`, `cam=x,y,z,mx,my,mz`).
+  - **El cuerpo de las mascotas** (`petShape.js`, 22/12): cada especie es "plastilina" (`SHAPES`: elipsoides y conos que se funden) y
+    `node scripts/esculpir-mascotas.mjs` la convierte en una malla continua (`src/modelos/mascotas.bin`, 78 kB; **correrlo si se toca un
+    volumen o una medida de `FRAME`**). `loadPetKit()` lo baja (boot.js lo pide al abrir) y hay que esperarlo antes de `createSpirits`; si no
+    llega, se esculpe en el momento. `influences()` reparte cada vértice entre huesos (codos y cuello sin cortes) y `frontZ`/`sideX` apoyan
+    ojos, nariz, boca, orejas, pañuelo y bufanda sobre la superficie. `paint()` pinta el pelaje punto por punto según `look.pattern`
+    (`solid` con `fur2` = sombras en lomo, melena y hocico: así es Luca, según su foto). El pelo de cerca en capas es `setPetFur(n)`:
+    3 en Ultra, 2 en la compu en Alta, **0 en el celular**. **Abrigo** (`wear`): bufanda tejida, collar de cempasúchil,
+    pañuelo de papel picado o collar con medallita; sale del nombre (`look.dress`), así los demás visitantes ven a tu mascota vestida igual. El halo se dibuja siempre detrás del cuerpo (`aura.onBeforeRender`).
   - **Espíritus**: `petRig.js` arma un `SkinnedMesh` por mascota (una sola malla, colores por vértice,
     brillo fresnel) y un animador que mezcla marchas (paso/trote/galope/saltitos) con acciones
     (`want.sit/lie/bow/rear/sniff/carry/tilt` y `trigger('jump'|'roll'|'shake')`). `spirits.js` es el
@@ -174,19 +192,16 @@ Node 22. Sin dependencias de servidor (sólo `three` y `vite`).
     del borde, y `marigoldMaterial` suma terciopelo (borde y trasluz cálido; clave `marigold-velvet-u1`). (c) Fuente de los pisos altos:
     `fountainWaterUltra` (`hall.js`): ondas que salen de cada velita flotante, **reflejo de las llamas** (rayo de la cámara al punto espejado de
     cada llama; las posiciones van por el uniform `uC`, se actualizan sólo con la fuente visible), cielo de refilón y cáusticas.
-    (d) Personajes: `setUltraCharacters(true)` en `character.js` (silueta con ~1,9x segmentos y materiales Standard con reflejos; el sarape
-    conserva su luz de borde). (e) Espíritus: `setUltraPets(true)` en `petRig.js` (Standard + pelaje con dos escalas de hebras y brillo a contraluz).
+    (d) Personajes: `setUltraCharacters(true)` en `character.js` (más segmentos y materiales Standard con reflejos).
+    (e) Espíritus: `setUltraPets(true)` en `petRig.js` (Standard) y 3 capas de pelo.
     (g) **Luz que rebota y reflejo de los faroles** (`floorGlowMesh` en `world.js`, `tier.ultra`): por farol, un charco cálido y, en los del salón, una
     estela hacia la cámara (la imagen espejada del vidrio: llega a D·h/(c+h) del farol); un InstancedMesh aditivo por grupo. **El piso del salón está en
     y=0,16** (no 0): lo que se apoye ahí va más alto. (h) `?perf` en la URL muestra FPS, ms, dibujos, triángulos, shaders y texturas (`perfTick` en `main.js`);
     si Ultra queda 3 ventanas de 2 s por debajo de 36 FPS con la resolución al mínimo, se **ofrece** pasar a Alta (`onUltraOffer`; nunca solo).
     (i) **Haces de luz de los faroles** (`lampBeam` en `world.js`: cono abierto aditivo, un material compartido) y, en el obituario de escritorio,
     un desenfoque suave en los bordes (`.obit-blur`, `backdrop-filter` con máscara radial; se apaga en celular).
-    (k) Personajes con piezas horneadas (`kit.char_leg`, `char_shoe`, `char_hand`, `char_torso` y `char_arm` (manga con puño; mismo UV `sarapeUV`): sarape con hombros redondeados y dobladillo (el UV lo calcula `setUltraCharacters`, sin índice para arreglar la costura; su material es una copia de `clothes` con `vertexColors`); pantalón con dobladillo, zapato con suela y puntera, manito con pulgar;
-    `setUltraCharacters(true, kit)`): sus materiales (pantalón, zapato y una copia de la piel para las manos) llevan `vertexColors`; la piel de la cabeza
-    **no** (la comparten con el cuello y no tiene color de vértices). Torso y brazos llevan cada uno una copia de `clothes` con `vertexColors` (el original, sin color de vértices, queda para Alta).
     (l) Calaveritas de azúcar (glaseado Standard con reflejos) y pan de muerto (más segmentos, Standard mate) bajo `setUltraFlowers`.
-    (n) **Pelo de los espíritus en capas** (`petRig.js`, sólo Ultra): cada mascota suma 3 `SkinnedMesh` con la misma geometría y el mismo esqueleto
+    (n) **Pelo de los espíritus en capas** (`petRig.js`, `setPetFur`): cada mascota suma 2 o 3 `SkinnedMesh` con la misma geometría y el mismo esqueleto
     (`spiritMaterial(rim, k, uniformsCompartidos, largo)`): el vértice se infla a lo largo de la normal (`uShell`) y el fragmento descarta hebras por
     celda (hash de `vSpiritPos`), cada capa con menos hebras; el aro de luz va al 30 % en las capas. Cuestan ~54k triángulos por mascota, así que
     `setFur(on)` las apaga a más de 15 m de la cámara (`FUR2` en `spirits.js`). Si tocás `createPet`, acordate de `shells` en `setOpacity`/`dispose`.

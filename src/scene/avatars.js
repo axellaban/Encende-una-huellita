@@ -14,7 +14,7 @@ export function createAvatars(scene) {
   let visible = true;
 
   function make(o) {
-    const ch = createCharacter({ hue: o.hue ?? 30 });
+    const ch = createCharacter({ hue: o.hue ?? 30, lite: true });
     const g = ch.group;
     const name = new THREE.Sprite(new THREE.SpriteMaterial({ map: bubbleTexture(o.name, { tail: false, font: '800 30px Nunito, sans-serif', bg: 'rgba(26,20,36,0.72)', fg: '#fbf4ea' }), transparent: true, depthWrite: false }));
     const aspect = name.material.map.userData.aspect;
@@ -52,7 +52,7 @@ export function createAvatars(scene) {
         if (!p) { p = make(o); people.set(o.sid, p); }
         else if ((o.hue ?? 30) !== (p.data.hue ?? 30)) {
           const old = p.ch;
-          p.ch = createCharacter({ hue: o.hue ?? 30 });
+          p.ch = createCharacter({ hue: o.hue ?? 30, lite: true });
           p.ch.group.position.copy(p.g.position);
           p.ch.group.rotation.y = p.g.rotation.y;
           p.ch.group.add(p.name, p.bubble);

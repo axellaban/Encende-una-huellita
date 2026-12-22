@@ -26,9 +26,10 @@ function arranque() {
       let html = readFileSync(page, 'utf8');
       const files = readdirSync(join(out, 'assets')).map((f) => `/assets/${f}`);
       const kit = files.find((f) => /\/navidad-[^/]*\.bin$/.test(f));
-      if (!kit) throw new Error('No encontré el paquete de Navidad en dist/assets.');
+      const pets = files.find((f) => /\/mascotas-[^/]*\.bin$/.test(f));
+      if (!kit || !pets) throw new Error('No encontré los paquetes de modelos en dist/assets.');
       const slim = (s) => s.replace(/^\s*\/\/.*\n/gm, '').replace(/^\s+/gm, '');
-      const boot = slim(readFileSync(join(ROOT, 'src/boot.js'), 'utf8')).replace('__KIT__', kit);
+      const boot = slim(readFileSync(join(ROOT, 'src/boot.js'), 'utf8')).replace('__KIT__', kit).replace('__PETS__', pets);
       const name = `/assets/boot-${hash(boot)}.js`;
       writeFileSync(join(out, name), boot);
       html = html.replace('<script type="module"', `<script async src="${name}"></script>\n    <script type="module"`);

@@ -6,8 +6,11 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { glowTexture } from './textures.js';
-import { uTime } from './world.js';
 import { FURS } from '../../server/looks.js';
+import { readPack } from '../meshpack.js';
+import { early } from '../early.js';
+import { FRAME, SHAPES, field, frontZ, influences, sculpt } from './petShape.js';
+import PETS_URL from '../modelos/mascotas.bin?url';
 
 export { FURS };
 const RIMS = ['#8ff3ff', '#ffb3e6', '#ffe08a', '#b9a6ff', '#9dffc8', '#ffc29a'];
@@ -44,6 +47,9 @@ export function lookFor(m) {
   const VIBES = ['jugueton', 'saltarin', 'mimoso', 'tranquilo', 'curioso', 'timido', 'guardian', 'travieso'];
   const vibe = VIBES.includes(l.vibe) ? l.vibe : VIBES[Math.floor(r() * VIBES.length)];
   return {
+    // El abrigo sale del nombre (no del id): quien pasea a tu lado ve a tu mascota vestida igual que vos.
+    dress: l.wear ? undefined : seq(hash(`punto·${m.name || ''}`))(),
+    wear: l.wear,
     kind,
     fur,
     fur2,
@@ -65,67 +71,143 @@ const clamp01 = (x) => Math.max(0, Math.min(1, x));
 const lerp = (a, b, k) => a + (b - a) * k;
 const TAU = Math.PI * 2;
 
-// Ultra: material físico (reflejos suaves del cielo horneado) y un pelaje con dos escalas de hebras y brillo a contraluz.
+// Ultra: material físico (reflejos suaves del cielo horneado) y más capas de pelo.
 let ultraPets = false;
 export function setUltraPets(v) { ultraPets = !!v; }
+// Cuántas capas de pelo se dibujan de cerca (0: sólo el pelaje pintado). Lo decide spirits.js según la calidad.
+let furLayers = 0;
+export function setPetFur(n) { furLayers = n; }
+// Navidad: bufandas tejidas además de los collares de cempasúchil y los pañuelos bordados.
+let xmasPets = false;
+export function setXmasPets(v) { xmasPets = !!v; }
 
-function spiritMaterial(rim, shell = 0, shared = null, shellLen = 0) {
+function spiritMaterial(rim, shell = false, shared = null) {
   const mat = ultraPets
-    ? new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.7, metalness: 0, envMapIntensity: 0.9 })
+    ? new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.82, metalness: 0, envMapIntensity: 0.8 })
     : new THREE.MeshLambertMaterial({ vertexColors: true });
-  const furHD = ultraPets ? '1.0' : '0.0';
-  const u = shared ?? { uRim: { value: new THREE.Color(rim) }, uPulse: { value: 0 }, uInner: { value: 0.26 }, uTime };
+  const u = shared ?? { uRim: { value: new THREE.Color(rim).lerp(new THREE.Color('#ffd9a8'), 0.35) }, uPulse: { value: 0 } };
   mat.userData.u = u;
+  const own = shell ? { uShell: { value: new THREE.Vector2(0, 0) } } : {};
+  mat.userData.shell = own.uShell;
   mat.onBeforeCompile = (sh) => {
-    Object.assign(sh.uniforms, u);
-    sh.vertexShader = `attribute float aGlow;\nvarying float vGlow;\nvarying vec3 vSpiritPos;\n${sh.vertexShader}`.replace(
+    Object.assign(sh.uniforms, u, own);
+    // aFx: x = luz propia, y = largo del pelo en metros (0: ojos, nariz, abrigo; no llevan pelo).
+    sh.vertexShader = `attribute vec2 aFx;\nvarying vec2 vFx;\nvarying vec3 vSpiritPos;\n${shell ? 'uniform vec2 uShell;\n' : ''}${sh.vertexShader}`.replace(
       '#include <color_vertex>',
-      '#include <color_vertex>\n  vGlow = aGlow;\n  vSpiritPos = position;',
+      '#include <color_vertex>\n  vFx = aFx;\n  vSpiritPos = position;',
     );
-    if (shell > 0) {
-      // Capa de pelo: la malla se infla a lo largo de la normal y se descartan las hebras que no llegan hasta acá.
-      sh.uniforms.uShell = { value: shell * shellLen };
-      sh.vertexShader = `uniform float uShell;\n${sh.vertexShader}`.replace('#include <skinning_vertex>', '#include <skinning_vertex>\n  transformed += normalize(objectNormal) * uShell;');
+    if (shell) {
+      // Capa de pelo: la malla se infla a lo largo de la normal y se peina hacia atrás y abajo.
+      sh.vertexShader = sh.vertexShader.replace('#include <skinning_vertex>', 'transformed += (normal + vec3(0.0, -0.45, -0.6) * uShell.x) * aFx.y * uShell.x;\n#include <skinning_vertex>');
     }
-    sh.fragmentShader = `uniform vec3 uRim; uniform float uPulse; uniform float uInner; uniform float uTime; varying float vGlow; varying vec3 vSpiritPos;\n${sh.fragmentShader}`.replace(
+    sh.fragmentShader = `uniform vec3 uRim; uniform float uPulse; varying vec2 vFx; varying vec3 vSpiritPos;
+      ${shell ? 'uniform vec2 uShell;' : ''}
+      float fh(vec3 p){ p = fract(p * vec3(0.1031, 0.1030, 0.0973)); p += dot(p, p.yxz + 33.33); return fract((p.x + p.y) * p.z); }
+      float fn(vec3 p){ vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+        return mix(mix(mix(fh(i), fh(i + vec3(1,0,0)), f.x), mix(fh(i + vec3(0,1,0)), fh(i + vec3(1,1,0)), f.x), f.y),
+                   mix(mix(fh(i + vec3(0,0,1)), fh(i + vec3(1,0,1)), f.x), mix(fh(i + vec3(0,1,1)), fh(i + vec3(1,1,1)), f.x), f.y), f.z); }
+      ${sh.fragmentShader}`.replace(
+      '#include <color_fragment>',
+      `#include <color_fragment>
+       // Mechones: ruido estirado a lo largo del cuerpo (se desvanece de lejos para que no titile).
+       float px = length(fwidth(vSpiritPos));
+       float furK = step(0.0005, vFx.y);
+       vec3 fp = vSpiritPos + 40.0;
+       fp.y += fp.z * 0.35;
+       float strand = 0.5;
+       if (furK > 0.5) {
+         float a = fn(fp * vec3(170.0, 170.0, 42.0));
+         float b = fn(fp * vec3(58.0, 58.0, 15.0));
+         strand = mix(0.5, a, clamp(1.35 - px * 230.0, 0.0, 1.0)) * 0.55 + mix(0.5, b, clamp(1.4 - px * 75.0, 0.0, 1.0)) * 0.45;
+       }
+       ${shell ? `if (furK < 0.5 || fn(fp * vec3(240.0, 240.0, 120.0)) < uShell.y) discard;
+       diffuseColor.rgb *= 0.86 + uShell.x * 0.34;` : ''}
+       diffuseColor.rgb *= mix(1.0, 0.62 + strand * 0.76, furK);`,
+    ).replace(
       '#include <emissivemap_fragment>',
       `#include <emissivemap_fragment>
        vec3 N = normalize(normal);
-       vec3 V = normalize(vViewPosition);
-       float ndv = clamp(abs(dot(N, V)), 0.0, 1.0);
-       float fres = pow(1.0 - ndv, 2.5);
-       float rimHalo = pow(1.0 - ndv, 4.2);
-       // Brillo aterciopelado de pelaje con luz cálida desde arriba y destellitos estelares que viajan por el cuerpo.
-       float sheen = pow(max(0.0, N.y), 2.4) * 0.24;
-       float furStrand = sin(vSpiritPos.x * 130.0 + vSpiritPos.y * 90.0) * cos(vSpiritPos.z * 120.0) * 0.045;
-       if (${furHD} > 0.5) {
-         // Segunda escala de hebras (más finas, cruzadas) y un brillo cálido en los filos, como pelo a contraluz.
-         furStrand += sin(vSpiritPos.x * 310.0 - vSpiritPos.z * 170.0) * cos(vSpiritPos.y * 260.0 + vSpiritPos.x * 90.0) * 0.03;
-         furStrand += pow(1.0 - ndv, 3.0) * (0.5 + 0.5 * N.y) * 0.18;
-       }
-       float starMote = smoothstep(0.84, 0.99, sin(vSpiritPos.x * 26.0 + uTime * 2.1) * cos(vSpiritPos.y * 28.0 - uTime * 1.7) * sin(vSpiritPos.z * 24.0 + uTime * 1.5));
-       totalEmissiveRadiance += diffuseColor.rgb * (uInner + vGlow + sheen + furStrand)
-         + uRim * (fres * (0.92 + uPulse) + rimHalo * 0.45 + starMote * 0.42) * ${shell > 0 ? '0.3' : '1.0'};`,
+       float ndv = clamp(abs(dot(N, normalize(vViewPosition))), 0.0, 1.0);
+       float edge = 1.0 - ndv;
+       float fres = edge * edge * edge;
+       // Pelo a contraluz (claro en los filos) y una luz tibia propia: es un espíritu.
+       totalEmissiveRadiance += diffuseColor.rgb * (0.2 + vFx.x + fres * 0.7 * furK + max(0.0, N.y) * 0.12)
+         + uRim * (fres * (0.2 + uPulse * 0.35) * furK) * ${shell ? '0.8' : '1.0'};`,
     );
-    if (shell > 0) {
-      // Cada capa conserva menos hebras que la anterior (se afinan hacia la punta) y la punta es un poco más clara.
-      const cut = (0.18 + shell * 0.2).toFixed(2);
-      sh.fragmentShader = sh.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
-        vec3 fid = floor(vSpiritPos * 150.0);
-        float fh = fract(sin(dot(fid, vec3(12.9898, 78.233, 37.719))) * 43758.5453);
-        if (fh < ${cut}) discard;
-        diffuseColor.rgb *= ${(1 + shell * 0.07).toFixed(2)};`);
-    }
   };
-  mat.customProgramCacheKey = () => (ultraPets ? `spirit-pet-u1-s${shell}` : 'spirit-pet-3');
+  mat.customProgramCacheKey = () => `spirit-pet-${ultraPets ? 'u' : 'l'}6${shell ? 's' : ''}`;
   return mat;
 }
 
+const auraAt = new THREE.Vector3();
+const auraCam = new THREE.Vector3();
+
 // ---------- el cuerpo ----------
+const LEGS = [[1, 1], [1, -1], [0, 1], [0, -1]];
+const BONES = ['root', 'hips', 'chest', 'neck', 'head', 'eyes', 'earL', 'earR', 'tongue', 'tail0', 'tail1', 'tail2', 'tail3', 'tail4',
+  ...LEGS.flatMap(([f, sd]) => { const n = `${f ? 'F' : 'H'}${sd > 0 ? 'L' : 'R'}`; return [`up${n}`, `lo${n}`, `paw${n}`]; })];
+const BI = Object.fromEntries(BONES.map((n, i) => [n, i]));
+
+// Los cuerpos esculpidos (src/modelos/mascotas.bin). Si no bajaran, se esculpen acá mismo, un poco más toscos.
+let sculpted = {};
+export async function loadPetKit() {
+  try {
+    // Con la red muy lenta no se espera para siempre.
+    const res = await Promise.race([early('pets', () => fetch(PETS_URL)), new Promise((r) => setTimeout(r, 9000, null))]);
+    if (res?.ok) sculpted = readPack(await res.arrayBuffer());
+  } catch { /* se esculpen al armar la primera de cada especie */ }
+}
+const bodies = {};
+function bodyOf(kind) {
+  if (bodies[kind]) return bodies[kind];
+  let k = sculpted[kind];
+  if (!k) {
+    const m = sculpt(kind, 1.35);
+    k = { position: Float32Array.from(m.pos), normal: Int8Array.from(m.nor, (v) => Math.round(v * 127)), color: Uint8Array.from(m.col), index: Uint16Array.from(m.idx) };
+  }
+  const n = k.position.length / 3;
+  const skin = new Uint16Array(n * 4);
+  const weight = new Float32Array(n * 4);
+  const on = { head: new Float32Array(n), neck: new Float32Array(n), chest: new Float32Array(n), up: new Float32Array(n), lo: new Float32Array(n), paw: new Float32Array(n) };
+  for (let i = 0; i < n; i++) {
+    influences(SHAPES[kind], k.position[i * 3], k.position[i * 3 + 1], k.position[i * 3 + 2]).forEach(([b, w], q) => {
+      skin[i * 4 + q] = BI[b];
+      weight[i * 4 + q] = w;
+      const g = on[b] || on[b.slice(0, 2)] || on[b.slice(0, 3)];
+      if (g) g[i] += w;
+    });
+  }
+  sculpted[kind] = null;
+  return (bodies[kind] = { n, pos: k.position, nor: Float32Array.from(k.normal, (v) => v / 127), ao: Float32Array.from({ length: n }, (_, i) => k.color[i * 3] / 255), index: k.index, skin, weight, on });
+}
+
+const sm = (a, b, x) => smooth(clamp01((x - a) / (b - a)));
+const h3 = (x, y, z) => { const v = Math.sin(x * 127.1 + y * 311.7 + z * 74.7) * 43758.5453; return v - Math.floor(v); };
+// Ruido suave con una tabla fija (se pide decenas de miles de veces por mascota: nada de senos).
+const LAT = Float32Array.from({ length: 4096 }, (_, i) => h3(i % 16, (i >> 4) % 16, i >> 8));
+function noise3(x, y, z) {
+  const ix = Math.floor(x); const iy = Math.floor(y); const iz = Math.floor(z);
+  let fx = x - ix; let fy = y - iy; let fz = z - iz;
+  fx *= fx * (3 - 2 * fx); fy *= fy * (3 - 2 * fy); fz *= fz * (3 - 2 * fz);
+  const a = ix & 15; const b = (ix + 1) & 15;
+  const c = (iy & 15) << 4; const d = ((iy + 1) & 15) << 4;
+  const e = (iz & 15) << 8; const f = ((iz + 1) & 15) << 8;
+  const p0 = LAT[a + c + e] + (LAT[b + c + e] - LAT[a + c + e]) * fx;
+  const p1 = LAT[a + d + e] + (LAT[b + d + e] - LAT[a + d + e]) * fx;
+  const p2 = LAT[a + c + f] + (LAT[b + c + f] - LAT[a + c + f]) * fx;
+  const p3 = LAT[a + d + f] + (LAT[b + d + f] - LAT[a + d + f]) * fx;
+  const q0 = p0 + (p1 - p0) * fy;
+  return q0 + (p2 + (p3 - p2) * fy - q0) * fz;
+}
+
 export function createPet(look) {
   const s = look.size;
-  const cat = look.kind === 'gato';
-  const bunny = look.kind === 'otro';
+  const kind = SHAPES[look.kind] ? look.kind : 'perro';
+  const cat = kind === 'gato';
+  const bunny = kind === 'otro';
+  const { H, legU, legL, bodyL, headUp, legX } = FRAME[kind];
+  const prims = SHAPES[kind];
+  const body = bodyOf(kind);
   const bones = [];
   const bone = (name, parent, x, y, z) => {
     const b = new THREE.Bone();
@@ -135,273 +217,472 @@ export function createPet(look) {
     bones.push(b);
     return b;
   };
-  const coatK = look.coat === 'fluffy' ? 1.12 : look.coat === 'curly' ? 1.09 : look.coat === 'short' ? 0.93 : 1;
-  const torsoR = (cat ? 0.105 : bunny ? 0.15 : 0.135) * coatK;
-  const H = bunny ? 0.3 : cat ? 0.36 : 0.425;
-  const legU = bunny ? 0.12 : cat ? 0.17 : 0.2;
-  const legL = bunny ? 0.12 : cat ? 0.15 : 0.18;
-  const bodyL = bunny ? 0.2 : cat ? 0.32 : 0.34;
+  const earDown = !cat && !bunny && look.ears === 'down';
+  const EAR = cat ? [0.076, 0.112, -0.012] : bunny ? [0.04, 0.112, -0.015] : earDown ? [0.108, 0.098, -0.02] : [0.078, 0.112, -0.015];
 
   const root = bone('root', null, 0, 0, 0);
   const hips = bone('hips', root, 0, H, -bodyL / 2);
   const chest = bone('chest', hips, 0, 0.02, bodyL);
   const neck = bone('neck', chest, 0, 0.07, 0.1);
-  const head = bone('head', neck, 0, bunny ? 0.1 : 0.15, 0.05);
-  const eyes = bone('eyes', head, 0, 0.03, 0.08);
-  const earL = bone('earL', head, 0.07, 0.08, -0.01);
-  const earR = bone('earR', head, -0.07, 0.08, -0.01);
-  const tongue = bone('tongue', head, 0, -0.065, 0.12 + (look.snout - 1) * 0.06);
+  const head = bone('head', neck, 0, headUp, 0.05);
+  const headY = H + 0.09 + headUp;
+  const headZ = bodyL / 2 + 0.15;
+
+  // El hocico se estira o se achata: se corre hacia adelante lo que está delante de la cara (también nariz y boca).
+  const L = bunny ? 1 : cat ? 1 : look.snout < 0.8 ? 0.5 : look.snout > 1.3 ? 1.42 : lerp(0.82, 1.14, clamp01((look.snout - 0.8) / 0.5));
+  const Z0 = 0.4;
+  const warpZ = (y, z) => (L === 1 || z < Z0 ? z : Z0 + (z - Z0) * lerp(1, L, 1 - sm(0.69, 0.745, y)));
+  const eyeAt = cat ? [0.063, 0.636] : bunny ? [0.076, 0.528] : [0.06, 0.708];
+  const eyeR = cat ? 0.036 : bunny ? 0.03 : 0.034;
+  const front = (x, y) => { const z = frontZ(prims, x, y) ?? 0.4; return warpZ(y, z); };
+
+  const eyes = bone('eyes', head, 0, eyeAt[1] - headY, 0.08);
+  const earL = bone('earL', head, ...EAR);
+  const earR = bone('earR', head, -EAR[0], EAR[1], EAR[2]);
+  const mouthY = cat ? 0.58 : bunny ? 0.462 : 0.622;
+  const mouthZ = front(0, mouthY);
+  const tongue = bone('tongue', head, 0, mouthY - headY, mouthZ - headZ - 0.014);
   const tail = [];
-  const tailLen = (bunny || look.tail === 'bob' ? 0.09 : cat ? 0.5 : look.tail === 'curl' ? 0.26 : 0.32) / 5;
+  const bob = bunny || look.tail === 'bob';
+  const tailLen = (bob ? 0.09 : cat ? 0.46 : look.tail === 'curl' ? 0.28 : 0.33) / 5;
   let tp = bone('tail0', hips, 0, 0.07, -0.13);
   tail.push(tp);
   for (let i = 1; i < 5; i++) { tp = bone(`tail${i}`, tp, 0, 0, -tailLen); tail.push(tp); }
   const legs = [];
-  for (const [front, side] of [[1, 1], [1, -1], [0, 1], [0, -1]]) {
-    const parent = front ? chest : hips;
-    const up = bone(`leg${front ? 'F' : 'H'}${side > 0 ? 'L' : 'R'}`, parent, side * (cat ? 0.06 : 0.075), front ? -0.06 : -0.03, front ? 0.04 : -0.02);
-    const lo = bone('lower', up, 0, -legU, 0);
-    const paw = bone('paw', lo, 0, -legL, 0);
-    legs.push({ up, lo, paw, front, side });
+  for (const [f, side] of LEGS) {
+    const parent = f ? chest : hips;
+    const n = `${f ? 'F' : 'H'}${side > 0 ? 'L' : 'R'}`;
+    const up = bone(`up${n}`, parent, side * legX, f ? -0.06 : -0.03, f ? 0.04 : -0.02);
+    const lo = bone(`lo${n}`, up, 0, -legU, 0);
+    const paw = bone(`paw${n}`, lo, 0, -legL, 0);
+    legs.push({ up, lo, paw, front: f, side });
   }
   root.updateMatrixWorld(true);
-  const at = (b, ox = 0, oy = 0, oz = 0) => b.getWorldPosition(new THREE.Vector3()).add(new THREE.Vector3(ox * s, oy * s, oz * s));
 
-  // Colores y combinación / manchitas.
+  // ---------- colores ----------
   const F = new THREE.Color(look.fur);
   const hsl = {};
   F.getHSL(hsl);
-  const light = F.clone().lerp(new THREE.Color('#fff6ea'), hsl.l < 0.3 ? 0.25 : 0.42);
-  const white = new THREE.Color('#fbf6ee');
+  const white = new THREE.Color('#f7efe2');
   const dark = new THREE.Color('#1c1512');
-  const pink = new THREE.Color('#f08aa0');
+  const pink = new THREE.Color('#e88a97');
+  const light = F.clone().lerp(white, hsl.l < 0.3 ? 0.2 : 0.48);
+  const shade = F.clone().multiplyScalar(0.72).lerp(new THREE.Color('#5a2f1c'), 0.12);
   const pat = look.pattern || 'solid';
   const S2 = look.fur2
     ? new THREE.Color(look.fur2)
     : (pat === 'mask' || pat === 'tabby')
-      ? F.clone().lerp(new THREE.Color('#1e140e'), hsl.l < 0.22 ? -0.45 : 0.58)
+      ? F.clone().lerp(new THREE.Color('#21150e'), hsl.l < 0.22 ? -0.45 : 0.68)
       : (pat === 'spots' || pat === 'patches' || pat === 'eye') && hsl.l > 0.72
         ? new THREE.Color('#2e2520')
         : white;
   const calicoOrange = new THREE.Color('#d97534');
   const calicoDark = new THREE.Color('#2b221e');
-  const C3 = hsl.l < 0.35 ? calicoOrange : calicoDark;
-  const belly = ['tuxedo', 'bicolor', 'calico', 'patches'].includes(pat) ? S2 : light;
-
-  // Función de dibujo del pelaje en coordenadas del modelo normalizadas por `s`.
-  const coatColor = (x, y, z, nx, ny, nz, base = F) => {
-    const wx = x / s;
-    const wy = y / s;
-    const wz = z / s;
-    if (pat === 'spots') {
-      const n1 = Math.sin(wx * 23 + 0.9) * Math.cos(wy * 21 - 0.5) * Math.sin(wz * 19 + 1.4);
-      const n2 = Math.sin(wx * 31 - 1.7) * Math.sin(wz * 27 + 0.6);
-      if (n1 > 0.3 || n2 > 0.58) return S2;
+  const seed = look.seed * 17;
+  const ink = dark.clone().lerp(F, 0.12);
+  const c0 = new THREE.Color();
+  // El pelaje en un punto del cuerpo (medidas de tamaño 1). `hd`, `lo`, `pw`: cuánto es de la cabeza, la caña o la pata.
+  const paint = (out, x, y, z, nx, ny, nz, hd, lo, pw) => {
+    const n1 = noise3(x * 13 + seed, y * 13, z * 13);
+    const n2 = noise3(x * 34 - seed, y * 34, z * 34);
+    const ax = Math.abs(x);
+    const wob = (n1 - 0.5) * 0.05 + (n2 - 0.5) * 0.02;
+    out.copy(F);
+    // Lomo más oscuro, panza, pecho y hocico más claros.
+    out.lerp(shade, sm(0.25, 0.95, ny) * (0.55 - hd * 0.25));
+    out.lerp(light, sm(0.15, 0.85, -ny) * 0.75 * (1 - pw));
+    const snoutK = bunny ? 0 : hd * sm(0.4, 0.44, z) * (1 - sm(headY + 0.012, headY + 0.04, y + wob * 0.4));
+    if (pat !== 'mask') out.lerp(light, snoutK * 0.7);
+    const bib = (1 - hd) * sm(0.1, 0.45, nz) * sm(0.1, 0.16, z) * (1 - sm(0.052, 0.085, ax + wob));
+    const socks = Math.max(pw, lo * (1 - sm(0.1, 0.15, y + wob)));
+    if (pat === 'solid' && look.fur2) {
+      // Liso con sombras de otro color (como un ovejero): lomo, melena, orejas y la punta del hocico.
+      const back = sm(-0.05, 0.75, ny + wob * 6) * (1 - lo) * (1 - pw) * (1 - hd * 0.55);
+      const mane = (1 - hd) * (1 - lo) * sm(H + 0.02, H + 0.1, y + wob) * 0.55;
+      out.lerp(S2, Math.min(0.9, Math.max(back * 0.8, mane) * (0.75 + n2 * 0.5)));
+      out.lerp(ink, hd * sm(0.435, 0.475, z + wob * 0.3) * (1 - sm(headY + 0.02, headY + 0.05, y)) * 0.55);
+      out.lerp(S2, hd * sm(0.5, 1, ny) * 0.4);
+    } else if (pat === 'tuxedo') {
+      out.lerp(S2, Math.max(bib, snoutK, socks * (y < 0.11 ? 1 : 0.6), (1 - hd) * sm(0.45, 0.8, -ny) * (1 - lo)));
+    } else if (pat === 'socks') {
+      out.lerp(S2, Math.max(pw, lo * (1 - sm(0.13, 0.17, y + wob))));
+    } else if (pat === 'spots') {
+      out.lerp(S2, sm(0.62, 0.68, noise3(x * 19 + seed, y * 19, z * 19)) * (1 - snoutK));
     } else if (pat === 'patches') {
-      const p = Math.sin(wx * 9.5 + 1.1) + Math.cos(wz * 8.2 - 0.7) + Math.sin(wy * 7.5 + 0.4);
-      if (p > 0.78) return S2;
-      if (ny < -0.3) return S2;
+      out.lerp(S2, sm(0.52, 0.56, noise3(x * 6.5 + seed, y * 6.5, z * 6.5 + 3) + (n2 - 0.5) * 0.08));
     } else if (pat === 'calico') {
-      if (ny < -0.2 || wy < H * 0.62) return white;
-      const p1 = Math.sin(wx * 9 + 0.8) + Math.cos(wz * 8.5 - 0.5);
-      const p2 = Math.cos(wx * 10 - 1.2) + Math.sin(wz * 9 + 1.4);
-      if (p1 > 0.55) return look.fur2 ? S2 : calicoOrange;
-      if (p2 > 0.55) return C3;
-      return F;
+      const p1 = noise3(x * 8 + seed, y * 8, z * 8);
+      const p2 = noise3(x * 8 - seed, y * 8 + 9, z * 8 + 5);
+      out.copy(hsl.l > 0.5 ? F : white);
+      const top = sm(H * 0.6, H * 0.8, y + wob) * (1 - snoutK);
+      out.lerp(look.fur2 ? S2 : calicoOrange, sm(0.5, 0.54, p1) * top);
+      out.lerp(hsl.l < 0.35 ? F : calicoDark, sm(0.56, 0.6, p2) * top);
     } else if (pat === 'tabby') {
-      const stripe = Math.sin(wz * 46 + Math.abs(wx) * 14 + wy * 6);
-      if (stripe > 0.25) return S2;
+      // Rayas que bajan del lomo, anillos en las patas y la "M" en la frente.
+      const bodyS = Math.sin(z * 62 + ax * 16 + (n1 - 0.5) * 5) * (1 - hd) * (1 - lo) * sm(H * 0.62, H * 0.95, y);
+      const legS = Math.sin(y * 95 + (n1 - 0.5) * 3) * Math.max(lo, pw * 0.4);
+      const brow = Math.sin(ax * 105 + 1.4 + (y - headY) * 14) * hd * sm(headY + 0.055, headY + 0.085, y);
+      const cheek = Math.sin((y - headY) * 120 + ax * 30) * hd * sm(0.085, 0.11, ax) * 0.8;
+      out.lerp(S2, sm(0.1, 0.55, Math.max(bodyS, legS * 0.8, brow, cheek)) * 0.8);
+      out.lerp(S2, sm(0.86, 0.98, ny) * (1 - sm(0.008, 0.026, ax)) * 0.7 * (1 - hd));
     } else if (pat === 'bicolor') {
-      if (ny < -0.05 || wy < H * 0.78 || (wz > 0.12 && Math.abs(wx) < 0.025)) return S2;
+      const low = 1 - sm(H * 0.84, H * 0.94, y + wob * 0.8);
+      out.lerp(S2, Math.max(low * (1 - hd), bib, snoutK, hd * (1 - sm(0.01, 0.026, ax + wob * 0.3)) * sm(0.33, 0.4, z), hd * (1 - sm(headY - 0.045, headY - 0.015, y))));
+    } else if (pat === 'mask') {
+      const f = hd * sm(0.35, 0.41, z + wob * 0.4) * (1 - sm(headY + 0.05, headY + 0.095, y + wob * 0.4));
+      out.lerp(S2, Math.max(f, cat ? Math.max(pw, lo * 0.85) : pw * 0.7));
+    } else if (pat === 'eye') {
+      out.lerp(S2, hd * (1 - sm(0.055, 0.068, Math.hypot(x - eyeAt[0], (y - eyeAt[1]) * 0.9, (z - 0.42) * 0.5) + wob * 0.3)));
+      out.lerp(S2, pw * 0.8);
     }
-    return base;
+    // Delineado alrededor de los ojos y rubor en los cachetes.
+    if (hd > 0.5 && nz > 0) {
+      const de = Math.hypot(ax - eyeAt[0], y - eyeAt[1]);
+      out.lerp(ink, (1 - sm(eyeR * 0.95, eyeR * 1.42, de)) * 0.72);
+      const db = Math.hypot(ax - eyeAt[0] - 0.02, y - eyeAt[1] + 0.056);
+      out.lerp(pink, (1 - sm(0.006, 0.03, db)) * (hsl.l > 0.3 ? 0.3 : 0.14));
+    }
+    // Pintitas de color distinto, para que no sea un color plano.
+    out.multiplyScalar(0.93 + n2 * 0.14);
+    return out;
   };
 
+  // ---------- pelaje ----------
+  const coat = look.coat;
+  const furLen = coat === 'fluffy' ? 0.021 : coat === 'curly' ? 0.02 : coat === 'short' ? 0.006 : 0.013;
+  const puff = coat === 'fluffy' ? 0.017 : coat === 'curly' ? 0.014 : coat === 'short' ? -0.004 : 0.002;
   const parts = [];
-  const add = (geo, b, color, glow = 0) => {
-    // Con índice: cada vértice se guarda una sola vez (desarmada, una esfera ocupa ~5 veces más y con
-    // 16 espíritus eran ~50 MB, demasiado para el iPhone). Todas las piezas son indexadas.
-    const g = geo;
-    g.deleteAttribute('uv');
-    if (!g.attributes.normal) g.computeVertexNormals();
+  const push = (g, fx) => {
     const n = g.attributes.position.count;
+    if (typeof fx === 'number') { const a = new Float32Array(n * 2); for (let i = 0; i < n; i++) a[i * 2] = fx; fx = a; }
+    g.setAttribute('aFx', new THREE.BufferAttribute(fx, 2));
+    g.deleteAttribute('uv');
+    parts.push(g);
+  };
+  {
+    const { n, pos, nor, ao, on } = body;
+    const P = new Float32Array(n * 3);
+    const C = new Float32Array(n * 3);
+    const fx = new Float32Array(n * 2);
+    for (let i = 0; i < n; i++) {
+      const o = i * 3;
+      const x = pos[o]; const y = pos[o + 1]; const z = pos[o + 2];
+      const nx = nor[o]; const ny = nor[o + 1]; const nz = nor[o + 2];
+      const hd = on.head[i]; const lo = on.lo[i]; const pw = on.paw[i];
+      const face = hd * sm(0.33, 0.41, z);
+      const long = (1 - pw * 0.92) * (1 - lo * (coat === 'fluffy' ? 0.35 : 0.6)) * (1 - face * 0.97);
+      // Los peludos tienen más en el pecho, el cuello, los cachetes y la panza.
+      const ruff = coat === 'fluffy' ? 1 + 0.9 * Math.max(on.neck[i], on.chest[i] * sm(0, 0.6, nz)) + 0.5 * sm(0.3, 0.8, -ny) : 1;
+      let off = puff * long * ruff;
+      if (coat === 'fluffy') off += (Math.sin(x * 58 + Math.sin(y * 23 + seed) * 1.6) * Math.sin(y * 36 + z * 22 + Math.sin(x * 30)) * 0.0075) * long * ruff;
+      if (coat === 'curly') off += (Math.sin(x * 78 + seed) * Math.sin(y * 78 + 1.3) * Math.sin(z * 78) * 0.0105) * Math.max(long, 0.25 * hd);
+      P[o] = (x + nx * off) * s;
+      P[o + 1] = (y + ny * off * (y < 0.05 ? 0 : 1)) * s;
+      P[o + 2] = (warpZ(y, z) + nz * off) * s;
+      paint(c0, x, y, z, nx, ny, nz, hd, lo, pw).multiplyScalar(0.4 + 0.6 * ao[i]).toArray(C, o);
+      fx[i * 2 + 1] = furLen * long * (0.8 + 0.2 * ruff) * s;
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(P, 3));
+    g.setAttribute('normal', new THREE.BufferAttribute(body.nor.slice(), 3));
+    g.setAttribute('color', new THREE.BufferAttribute(C, 3));
+    g.setAttribute('skinIndex', new THREE.BufferAttribute(body.skin.slice(), 4));
+    g.setAttribute('skinWeight', new THREE.BufferAttribute(body.weight.slice(), 4));
+    g.setIndex(new THREE.BufferAttribute(body.index, 1));
+    if (coat === 'fluffy' || coat === 'curly' || L !== 1) g.computeVertexNormals();
+    push(g, fx);
+  }
+
+  // Piezas sueltas (ojos, orejas, nariz, abrigo), en medidas de tamaño 1 y pegadas a un hueso.
+  const Cw = new THREE.Color();
+  const add = (g, b, color, glow = 0, fur = 0) => {
     const p = g.attributes.position;
     const nr = g.attributes.normal;
+    const n = p.count;
     const col = new Float32Array(n * 3);
     const si = new Uint16Array(n * 4);
     const sw = new Float32Array(n * 4);
-    const gl = new Float32Array(n);
-    const bi = bones.indexOf(b);
-    const c = new THREE.Color();
+    const fx = new Float32Array(n * 2);
     for (let i = 0; i < n; i++) {
-      if (typeof color === 'function') c.copy(color(p.getX(i), p.getY(i), p.getZ(i), nr.getX(i), nr.getY(i), nr.getZ(i)));
-      else c.copy(color);
-      c.toArray(col, i * 3);
-      si[i * 4] = bi;
+      let gl = glow;
+      if (typeof color === 'function') { const r = color(Cw, p.getX(i), p.getY(i), p.getZ(i), nr.getX(i), nr.getY(i), nr.getZ(i)); if (typeof r === 'number') gl = r; } else Cw.copy(color);
+      Cw.toArray(col, i * 3);
+      si[i * 4] = typeof b === 'number' ? b : 0;
       sw[i * 4] = 1;
-      gl[i] = glow;
+      if (typeof b === 'function') b(p.getZ(i), si, sw, i * 4);
+      fx[i * 2] = gl;
+      fx[i * 2 + 1] = (typeof fur === 'function' ? fur(p.getX(i), p.getY(i), p.getZ(i)) : fur) * s;
     }
+    g.scale(s, s, s);
     g.setAttribute('color', new THREE.BufferAttribute(col, 3));
-    g.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(si, 4));
-    g.setAttribute('skinWeight', new THREE.Float32BufferAttribute(sw, 4));
-    g.setAttribute('aGlow', new THREE.BufferAttribute(gl, 1));
-    parts.push(g);
+    g.setAttribute('skinIndex', new THREE.BufferAttribute(si, 4));
+    g.setAttribute('skinWeight', new THREE.BufferAttribute(sw, 4));
+    push(g, fx);
   };
-  // Más segmentos: el espíritu se ve suave de cerca (cuando lo paseás, la cámara está a 3 m).
-  const sphere = (r, sx = 1, sy = 1, sz = 1, seg = 14) => new THREE.SphereGeometry(r * s, Math.round(seg * 1.45), Math.max(8, Math.round((seg - 4) * 1.45))).scale(sx, sy, sz);
-  const capsule = (r, len, seg = 10) => new THREE.CapsuleGeometry(r * s, len * s, 6, Math.round(seg * 1.5));
-  const place = (g, v, rx = 0, ry = 0, rz = 0) => { g.rotateX(rx); g.rotateY(ry); g.rotateZ(rz); g.translate(v.x, v.y, v.z); return g; };
-  const bellyShade = (x, y, z, nx, ny, nz) => {
-    const b = ny < -0.25 ? belly : F.clone().lerp(belly, clamp01((-ny - 0.05) * 2.5));
-    return coatColor(x, y, z, nx, ny, nz, b);
-  };
-  const chestShade = (x, y, z, nx, ny, nz) => {
-    if ((pat === 'tuxedo' || pat === 'bicolor' || pat === 'calico') && nz > 0.32 && ny < 0.52) return pat === 'calico' ? white : S2;
-    return bellyShade(x, y, z, nx, ny, nz);
-  };
+  const ball = (r, seg = 10) => new THREE.SphereGeometry(r, seg, Math.max(5, Math.round(seg * 0.7)));
 
-  // Torso: cadera y pecho se superponen para que la columna pueda doblarse sin costuras.
-  add(place(capsule(torsoR, bodyL * 0.55), at(hips, 0, 0, bodyL * 0.22), Math.PI / 2), hips, bellyShade);
-  add(place(sphere(torsoR * 1.12, 1, 1.05, 1.18), at(chest, 0, 0, -0.03)), chest, chestShade);
-  if (bunny) add(place(sphere(0.16, 1.05, 1, 1.1), at(hips, 0, 0.01, 0.02)), hips, bellyShade);
-  // Cuello y cabeza.
-  add(place(capsule((cat ? 0.06 : 0.075) * coatK, 0.1), at(neck, 0, 0.06, 0.02), 0.65), neck, chestShade);
-  const headR = cat ? 0.105 : bunny ? 0.11 : 0.12;
-  const headPos = at(head);
-  const headShade = (x, y, z, nx, ny, nz) => {
-    const lx = (x - headPos.x) / s;
-    const ly = (y - headPos.y) / s;
-    const lz = (z - headPos.z) / s;
-    if (pat === 'eye' && Math.hypot(lx - 0.052, ly - 0.02, lz - 0.08) < 0.065) return S2;
-    if (pat === 'mask' && lz > 0.03 && ly < 0.065) return S2;
-    if (pat === 'bicolor' && (ly < -0.02 || Math.abs(lx) < 0.024)) return S2;
-    return coatColor(x, y, z, nx, ny, nz, ny < -0.5 ? light : F);
-  };
-  add(place(sphere(headR, 1, 0.95, 1.02, 18), headPos), head, headShade);
-  if (!bunny) {
-    // Hocico: un óvalo que se afina hacia la nariz (no un tubo).
-    const sl = cat ? 0.02 : 0.085 * look.snout;
-    const sr = cat ? 0.05 : 0.064;
-    const muzzleCol = pat === 'mask' ? S2 : (pat === 'tuxedo' || pat === 'bicolor') ? S2 : light;
-    const muzzle = (x, y, z, nx, ny) => ( pat === 'mask' ? S2 : ny < 0.15 ? muzzleCol : F.clone().lerp(muzzleCol, 0.35));
-    add(place(sphere(sr, 0.92, 0.78, 1 + sl / sr * 0.9, 14), at(head, 0, -0.04, headR * 0.62 + sl * 0.55)), head, muzzle);
-    if (!cat) add(place(sphere(0.05, 1.05, 0.5, 1.1, 10), at(head, 0, -0.075, headR * 0.55 + sl * 0.45)), head, muzzleCol);
-    add(place(sphere(cat ? 0.016 : 0.026, 1.25, 0.8, 0.9, 10), at(head, 0, -0.02 + (cat ? 0.005 : 0), headR * 0.62 + sl * 1.05 + sr * 0.82)), head, cat ? pink : dark, 0.05);
-    // Brillito en la nariz húmeda.
-    if (!cat) add(place(sphere(0.008, 1.4, 0.7, 1, 6), at(head, 0.006, -0.008, headR * 0.62 + sl * 1.05 + sr * 0.82 + 0.018)), head, white, 0.9);
-  } else {
-    add(place(sphere(0.05, 1.2, 0.9, 1), at(head, 0, -0.03, 0.085)), head, light);
-    add(place(sphere(0.014), at(head, 0, -0.01, 0.13)), head, pink, 0.1);
-  }
-  const isFluffy = look.coat === 'fluffy' || look.coat === 'curly' || (look.coat !== 'short' && look.tail === 'fluffy');
-  // Mejillas esponjosas (peludos o gatos de pelo normal/largo).
-  if (isFluffy || (cat && look.coat !== 'short')) {
-    const chR = look.coat === 'fluffy' ? 0.058 : 0.05;
-    for (const sd of [-1, 1]) add(place(sphere(chR, 1.1, 0.82, 1), at(head, sd * 0.074, -0.048, 0.03)), head, pat === 'mask' ? S2 : light);
-  }
-  // Rulitos en la coronilla (estilo caniche / bichón).
-  if (look.coat === 'curly') {
-    for (const [ox, oy, oz, rr] of [[0, 0.095, 0.01, 0.048], [-0.042, 0.085, 0.0, 0.04], [0.042, 0.085, 0.0, 0.04], [0, 0.08, -0.035, 0.042]]) {
-      add(place(sphere(rr, 1.05, 0.95, 1.05, 10), at(head, ox, oy, oz)), head, F);
-    }
-  }
-  // Ojos grandes y vivos: color a elección (miel, oscuros, ámbar, verdes, celestes o uno y uno).
-  const eyeR = cat ? 0.028 : 0.029;
-  const EYE_HEX = {
-    honey: '#8a5224',
-    dark: '#261a16',
-    amber: '#d9a13a',
-    green: '#489e5a',
-    blue: '#46a0e6',
-  };
+  // Ojos: grandes y húmedos, hundidos en la cara (se ve sólo el frente), con iris, pupila y dos brillos.
+  const EYE_HEX = { honey: '#8f5a28', dark: '#3a2418', amber: '#d9a13a', green: '#5aa860', blue: '#5aa9e0' };
   for (const sd of [-1, 1]) {
-    const irisHex = bunny ? '#3a2a2a' : look.eyes === 'odd' ? (sd > 0 ? '#46a0e6' : '#d9a13a') : (EYE_HEX[look.eyes] || (cat ? '#d9a13a' : '#8a5224'));
-    const iris = new THREE.Color(irisHex);
-    add(place(sphere(eyeR, 1, 1.1, 0.7, 12), at(eyes, sd * 0.052, 0, headR * 0.15)), eyes, iris, 0.16);
-    add(place(sphere(eyeR * 0.68, cat ? 0.42 : 1, 1.1, 0.6, 10), at(eyes, sd * 0.052, 0, headR * 0.15 + 0.008)), eyes, dark, 0.02);
-    add(place(sphere(0.0095, 1, 1, 1, 6), at(eyes, sd * 0.052 + 0.009, 0.012, headR * 0.15 + 0.019)), eyes, white, 1.6);
-    add(place(sphere(0.0045, 1, 1, 1, 6), at(eyes, sd * 0.052 - 0.008, -0.009, headR * 0.15 + 0.02)), eyes, white, 1.2);
-    // Cejas expresivas: le dan mirada tierna y viva de cerca.
-    const browCol = pat === 'tuxedo' || pat === 'bicolor' || pat === 'spots' ? S2 : light;
-    add(place(sphere(0.014, 1.45, 0.55, 0.7, 8), at(head, sd * 0.048, 0.066, headR * 0.72), 0.1, 0, -sd * 0.18), head, browCol, 0.08);
+    const hex = bunny ? '#4a2c22' : look.eyes === 'odd' ? (sd > 0 ? EYE_HEX.blue : EYE_HEX.amber) : (EYE_HEX[look.eyes] || (cat ? EYE_HEX.amber : EYE_HEX.honey));
+    const iris = new THREE.Color(hex);
+    const ex = sd * eyeAt[0];
+    const ez = front(ex, eyeAt[1]) - eyeR * (cat ? 0.5 : 0.56);
+    const yaw = sd * (bunny ? 0.75 : cat ? 0.3 : 0.34);
+    const g = ball(eyeR, 22);
+    g.scale(1, cat ? 0.98 : 1.06, 0.86);
+    // La pupila de los perros es enorme; la de los gatos, un óvalo parado.
+    add(g.rotateX(Math.PI / 2 * 0), BI.eyes, (c, x, y, z) => {
+      const X = (x / eyeR) - Math.sin(yaw) * 0.55;
+      const Y = y / eyeR;
+      if (z < 0) { c.copy(dark); return 0; }
+      const r = Math.hypot(X, Y);
+      const pr = cat ? Math.hypot(X / 0.62, Y / 1.05) : r;
+      c.copy(iris).multiplyScalar(0.75 + 0.75 * clamp01(0.5 - Y * 0.9));
+      c.lerp(dark, sm(0.6, 0.76, r));
+      c.lerp(dark, 1 - sm(cat ? 0.4 : 0.42, cat ? 0.5 : 0.54, pr));
+      return 0.22 * (1 - sm(0.6, 0.8, r));
+    });
+    g.translate(ex * s, eyeAt[1] * s, ez * s);
+    // Párpado de arriba: le da una mirada mansa.
+    const lid = new THREE.SphereGeometry(eyeR * 1.09, 18, 6, 0, TAU, 0, Math.PI * 0.5);
+    lid.scale(1, cat ? 0.98 : 1.05, 0.9).rotateX(cat ? -0.7 : -0.86).rotateZ(-sd * (cat ? -0.2 : 0.08));
+    lid.translate(ex, eyeAt[1], ez);
+    add(lid, BI.head, (c, x, y, z) => { paint(c, x, y, 0.42, 0, 0.2, 0.2, 1, 0, 0).multiplyScalar(0.8); }, 0, 0.002);
+    const shine = (dx, dy, r, k) => { const b = ball(r, 7); b.translate(ex + dx, eyeAt[1] + dy, ez + Math.sqrt(Math.max(0, (eyeR * 0.88) ** 2 - dx * dx - dy * dy)) * 0.94); add(b, BI.eyes, white, k); };
+    shine(sd * 0.002 - 0.009, 0.0125, 0.0062, 0.35);
+    shine(sd * 0.002 + 0.0085, -0.0095, 0.003, 0.1);
   }
-  // Bigotes de gato: tres de cada lado.
-  if (cat) {
+  // Nariz: triangulito redondeado, húmedo.
+  const noseY = cat ? 0.608 : bunny ? 0.488 : 0.678;
+  const noseZ = front(0, noseY);
+  {
+    const [w, h, d] = cat ? [0.0135, 0.0095, 0.009] : bunny ? [0.012, 0.0085, 0.008] : [0.0275, 0.0205, 0.019];
+    const g = ball(1, 14);
+    const p = g.attributes.position;
+    for (let i = 0; i < p.count; i++) p.setXYZ(i, p.getX(i) * w * (1 + 0.32 * p.getY(i)), p.getY(i) * h, p.getZ(i) * d);
+    g.computeVertexNormals();
+    g.translate(0, noseY, noseZ + d * 0.15);
+    const noseCol = cat || bunny ? pink.clone().lerp(F, hsl.l < 0.3 ? 0.35 : 0.08) : dark.clone().lerp(F, 0.06);
+    add(g, BI.head, noseCol, 0.06);
+    if (!cat && !bunny) {
+      const b = ball(0.0055, 6);
+      b.scale(1.7, 0.7, 0.6);
+      b.translate(-0.006, noseY + 0.011, noseZ + d * 0.98);
+      add(b, BI.head, white, 0.7);
+    }
+  }
+  // Boca: una línea que baja de la nariz y se abre en una sonrisa chiquita.
+  {
+    const w = cat || bunny ? 0.024 : 0.04;
+    const yc = noseY - (cat || bunny ? 0.021 : 0.045);
+    const on = (x, y) => new THREE.Vector3(x, y, front(x, y) + 0.0002);
+    const line = [on(0, noseY - 0.012), on(0, (noseY + yc) / 2 - 0.004), on(0, yc)];
+    const col = dark.clone().lerp(F, hsl.l < 0.25 ? 0 : 0.18);
+    add(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(line), 5, 0.0021, 5), BI.head, col);
+    for (const sd of [-1, 1]) {
+      const pts = [0, 0.3, 0.62, 1].map((t) => on(sd * w * t, yc - Math.sin(t * Math.PI * 0.8) * w * 0.28 + t * t * w * 0.22));
+      add(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 9, 0.0023, 5), BI.head, col);
+    }
+  }
+  // Bigotes.
+  if (cat || bunny) {
     for (const sd of [-1, 1]) for (let k = 0; k < 3; k++) {
-      const w = capsule(0.0018, 0.075, 4);
-      w.rotateZ(Math.PI / 2 + sd * (0.12 - k * 0.12));
-      w.rotateY(sd * 0.35);
-      add(place(w, at(head, sd * 0.075, -0.045 - k * 0.006, headR * 0.72)), head, white, 0.6);
+      const y = mouthY + 0.024 - k * 0.0085;
+      const a = new THREE.Vector3(sd * 0.036, y, front(sd * 0.036, y) - 0.002);
+      const b = a.clone().add(new THREE.Vector3(sd * 0.05, 0.007 - k * 0.006, 0.012));
+      const c = a.clone().add(new THREE.Vector3(sd * 0.1, 0.004 - k * 0.016, -0.004));
+      add(new THREE.TubeGeometry(new THREE.CatmullRomCurve3([a, b, c]), 6, 0.0011, 4), BI.head, white, 0.35);
     }
   }
-  // Pechera esponjosa en los peludos o con rulitos.
-  if (isFluffy || (cat && look.coat !== 'short')) {
-    const ruffCol = ['tuxedo', 'bicolor', 'calico'].includes(pat) ? (pat === 'calico' ? white : S2) : light;
-    const ruffR = look.coat === 'fluffy' ? 0.054 : 0.045;
-    for (let k = 0; k < 4; k++) add(place(sphere(ruffR, 1, 1.1, 0.75, 10), at(chest, (k - 1.5) * 0.032, -0.03 - Math.abs(k - 1.5) * 0.015, 0.105)), chest, ruffCol);
-  }
-  // Orejas.
-  for (const [eb, sd] of [[earL, 1], [earR, -1]]) {
-    const earOuter = (pat === 'mask' || (pat === 'eye' && sd > 0) || (pat === 'patches' && sd < 0) || (pat === 'calico' && sd > 0))
-      ? (pat === 'calico' ? C3 : S2)
-      : F;
-    const innerEar = (x, y, z, nx, ny, nz) => (nz > 0.2 ? pink.clone().lerp(earOuter, 0.35) : earOuter);
-    if (bunny) add(place(sphere(0.045, 0.5, 2.6, 0.32), at(eb, sd * 0.0, 0.1, 0), 0, 0, -sd * 0.12), eb, innerEar);
-    else if (look.ears === 'down') {
-      const ew = look.coat === 'fluffy' || look.coat === 'curly' ? 0.062 : 0.052;
-      add(place(sphere(ew, 0.36, 1.58, 0.88), at(eb, sd * 0.02, -0.062, -0.005), 0.12, 0, sd * 0.14), eb, earOuter.clone().multiplyScalar(0.86));
-    } else {
-      const big = cat ? 1.05 : look.ears === 'big' ? 1.55 : 1;
-      const g = new THREE.ConeGeometry(0.048 * s * big, 0.12 * s * big, 4, 1);
-      g.scale(1, 1, 0.45);
-      add(place(g, at(eb, 0, 0.05, 0), look.ears === 'tip' ? 0.5 : 0, Math.PI / 4, -sd * 0.22), eb, innerEar);
+  // Hasta dónde llega la cabeza de costado, en (y, z). Más abajo del cachete sigue derecho.
+  const headPrims = prims.filter((q) => q.bone === 'head');
+  const sideX = (y, z) => { let x = 0.3; for (let q = 0; q < 30; q++) { const d = field(headPrims, x, Math.max(y, headY - 0.045), Math.min(z, headZ + 0.05)); if (d < 0.0006) break; x -= d * 0.9; if (x < 0.1) return 0.1; } return x; };
+  const puffHead = Math.max(0, puff) * 1.25 + (coat === 'fluffy' ? 0.006 : 0);
+  // Orejas: una hojita con volumen, hueca adelante; paradas, dobladas o caídas.
+  for (const [eb, sd, bi] of [[earL, 1, BI.earL], [earR, -1, BI.earR]]) {
+    const outer = (pat === 'mask' || (pat === 'eye' && sd > 0) || (pat === 'patches' && sd < 0)) ? S2
+      : pat === 'calico' ? (sd > 0 ? calicoDark : calicoOrange)
+        : pat === 'solid' && look.fur2 ? F.clone().lerp(S2, 0.65) : earDown ? F.clone().multiplyScalar(0.8) : F.clone().lerp(shade, 0.5);
+    const inner = pink.clone().lerp(outer, hsl.l < 0.3 ? 0.55 : 0.3);
+    const big = look.ears === 'big' ? 1.42 : 1;
+    const [h, w] = bunny ? [0.27, 0.036] : cat ? [0.112, 0.053] : earDown ? [0.172, 0.064] : [0.118 * big, 0.05 * (big > 1 ? 1.2 : 1)];
+    const g = new THREE.SphereGeometry(1, 16, 14);
+    const p = g.attributes.position;
+    const cup = new Float32Array(p.count);
+    for (let i = 0; i < p.count; i++) {
+      const Y = p.getY(i);
+      const t = (Y + 1) / 2; // 0 en la base, 1 en la punta
+      const r = Math.sqrt(Math.max(1e-6, 1 - Y * Y));
+      const cx = p.getX(i) / r;
+      const cz = p.getZ(i) / r;
+      const cap = Math.min(1, Math.sqrt(Math.max(0, 1 - t)) * (earDown ? 1.45 : 2.6)) * Math.min(1, Math.sqrt(t) * 5);
+      const W = w * (earDown ? 0.62 + 0.52 * Math.sin(Math.min(1, t * 1.25) * Math.PI * 0.62) : bunny ? 0.6 + 0.55 * Math.sin(t * Math.PI * 0.85) : (1 - t ** 1.5) * 0.98 + 0.1) * cap;
+      const D = (bunny || cat ? 0.011 : earDown ? 0.017 : 0.013) * cap * (1 - t * 0.45);
+      const hollow = earDown ? 0 : (1 - cx * cx) * W * (cz > 0 ? 0.62 : 0.36);
+      let x = cx * W;
+      let y = t * h;
+      let z = cz * D - hollow + (earDown ? 0 : W * 0.3);
+      if (earDown) {
+        // Cuelga: nace arriba, se dobla y cae apoyada en el cachete (sobre el pelo que tenga), con la punta apenas suelta.
+        const yy = EAR[1] + 0.006 + Math.sin(Math.min(1, t * 4) * Math.PI) * 0.01 - t * h;
+        const zz = EAR[2] + x * 1.05 + 0.012 - Math.max(0, t - 0.1) * 0.01;
+        const lay = sideX(headY + yy, headZ + zz) + puffHead + 0.012 + 0.016 * t * t;
+        x = sd * (lay * Math.min(1, 0.62 + t * 3.2) + z) - sd * EAR[0];
+        y = yy - EAR[1];
+        z = zz - EAR[2];
+      } else if (look.ears === 'tip' && !cat && !bunny && t > 0.52) {
+        const a = Math.min(1, (t - 0.52) / 0.16) * 2.15;
+        const L0 = (t - 0.52) * h;
+        y = 0.52 * h + Math.cos(a) * L0 + Math.sin(Math.min(a, 1.57)) * 0.012;
+        z += Math.sin(a) * L0 + 0.004;
+      }
+      cup[i] = !earDown && cz > 0.15 ? sm(0.95, 0.55, Math.abs(cx)) * (1 - sm(0.72, 0.95, t)) * (look.ears === 'tip' && t > 0.55 && !cat && !bunny ? 0 : 1) : 0;
+      if (!earDown && cz > 0.15) cup[i] = (1 - sm(0.5, 0.92, Math.abs(cx))) * (1 - sm(0.7, 0.95, t)) * (look.ears === 'tip' && !cat && !bunny && t > 0.5 ? 0 : 1);
+      p.setXYZ(i, x, y, z);
     }
+    g.computeVertexNormals();
+    if (!earDown) { g.rotateY(sd * (bunny ? 0.25 : 0.42)); g.rotateZ(-sd * (bunny ? 0.12 : cat ? 0.3 : 0.24)); g.rotateX(bunny ? -0.18 : -0.05); }
+    const e = eb.getWorldPosition(new THREE.Vector3()).divideScalar(s);
+    g.translate(e.x, e.y, e.z);
+    let i = 0;
+    add(g, bi, (c, x, y) => { c.copy(outer).lerp(inner, cup[i]).multiplyScalar(0.92 + 0.16 * noise3(x * 40, y * 40, i * 0.01) - cup[i] * 0.12); i++; }, 0, coat === 'fluffy' && earDown ? 0.022 : coat === 'short' ? 0.003 : 0.007);
   }
   // Lengua (se ve al jadear).
-  add(place(capsule(0.024, 0.04, 8).scale(1, 1, 0.45), at(tongue, 0, -0.03, 0.01), -0.3), tongue, pink, 0.15);
-  // Cola.
-  tail.forEach((b, i) => {
-    const bob = bunny || look.tail === 'bob';
-    let r = bob ? (i === 0 ? 0.058 : 0.001) : cat ? 0.024 - i * 0.002 : (look.tail === 'fluffy' || look.coat === 'fluffy') ? 0.064 - i * 0.003 : 0.04 - i * 0.004;
-    if (look.coat === 'short' && !bob && look.tail !== 'fluffy') r *= 0.78;
-    const g = i === 0 && bob ? sphere(r) : capsule(Math.max(0.004, r), tailLen * 0.8, 8);
-    if (!(i === 0 && bob)) g.rotateX(Math.PI / 2);
-    const tailCol = pat === 'mask' ? S2
-      : (pat === 'tabby' && i % 2 === 1) ? S2
-      : (i === 4 && ['socks', 'tuxedo', 'bicolor', 'patches', 'eye'].includes(pat)) ? S2
-      : bob ? (pat !== 'solid' ? S2 : F.clone().lerp(light, 0.35))
-      : F.clone().lerp(light, i / 8);
-    add(place(g, at(b, 0, 0, -tailLen * 0.5)), b, tailCol);
-  });
-  // Patas.
-  for (const L of legs) {
-    const sock = ['socks', 'tuxedo', 'bicolor', 'calico', 'patches', 'eye'].includes(pat);
-    const pawCol = pat === 'mask' ? S2 : pat === 'calico' ? white : sock ? S2 : F.clone().lerp(dark, 0.15);
-    const loCol = pat === 'mask' ? F.clone().lerp(S2, 0.7) : sock ? F.clone().lerp(pawCol, 0.55) : coatColor;
-    const thick = (L.front ? (cat ? 0.034 : 0.044) : cat ? 0.05 : 0.06) * coatK;
-    if (L.front) add(place(capsule(thick, legU * 0.75), at(L.up, 0, -legU / 2, 0)), L.up, bellyShade);
-    else add(place(sphere(thick * 1.25, 0.9, 1.6, 1.05), at(L.up, 0, -legU * 0.38, 0.0)), L.up, bellyShade);
-    add(place(capsule(thick * 0.72, legL * 0.85), at(L.lo, 0, -legL / 2, 0)), L.lo, loCol);
-    const pawR = 0.042 * (cat ? 0.85 : 1) * (look.coat === 'curly' ? 1.15 : 1);
-    add(place(sphere(pawR, 1, 0.55, 1.35, 10), at(L.paw, 0, 0.012, 0.016)), L.paw, pawCol, 0.12);
-    // Deditos esculpidos adelante de cada patita.
-    for (const td of [-1, 0, 1]) {
-      add(place(sphere(pawR * 0.34, 0.85, 0.65, 1.15, 7), at(L.paw, td * pawR * 0.52, 0.008, pawR * 1.12 - Math.abs(td) * 0.005)), L.paw, pawCol, 0.15);
+  {
+    const g = new THREE.CapsuleGeometry(0.021, 0.034, 5, 12).scale(1, 1, 0.36).rotateX(-0.38);
+    const e = tongue.getWorldPosition(new THREE.Vector3()).divideScalar(s);
+    g.translate(e.x, e.y - 0.02, e.z + 0.016);
+    add(g, BI.tongue, pink, 0.12);
+  }
+  // Cola: un tubo continuo que se dobla entero, con la forma según cómo era.
+  {
+    const e = tail[0].getWorldPosition(new THREE.Vector3()).divideScalar(s);
+    const plume = look.tail === 'fluffy' || coat === 'fluffy';
+    const total = tailLen * 5;
+    const R = (t) => {
+      const tip = Math.sqrt(Math.max(0, 1 - t ** (bob ? 2 : 7)));
+      if (bob) return (bunny ? 0.056 : 0.044) * Math.sqrt(Math.max(0, 1 - (t * 2 - 1) ** 2)) + 0.004;
+      if (cat) return (plume ? 0.03 + 0.03 * Math.sin(t * Math.PI * 0.8) : 0.026 - t * 0.006) * tip;
+      if (plume) return (0.03 + 0.043 * Math.sin(Math.min(1, t * 1.1) * Math.PI * 0.86)) * tip;
+      return (look.tail === 'curl' ? 0.038 - t * 0.012 : 0.034 - t * 0.019) * tip * (coat === 'short' ? 0.85 : 1);
+    };
+    const rings = bob ? 9 : 20;
+    const g = new THREE.CylinderGeometry(1, 1, 1, 12, rings, true);
+    const p = g.attributes.position;
+    for (let i = 0; i < p.count; i++) {
+      const t = 0.5 - p.getY(i);
+      const r = Math.max(0.0008, R(t));
+      const wave = plume ? 1 + 0.05 * Math.sin(t * 26 + Math.atan2(p.getX(i), p.getZ(i)) * 3) : 1;
+      p.setXYZ(i, p.getX(i) * r * wave, p.getZ(i) * r * wave - (plume && !cat ? r * 0.35 : 0), -t * total + 0.012);
+    }
+    g.computeVertexNormals();
+    g.translate(e.x, e.y, e.z);
+    const tipW = ['socks', 'tuxedo', 'bicolor', 'patches', 'eye'].includes(pat);
+    add(g, (z, si, sw, o) => {
+      const dd = clamp01((e.z - z) / total) * 5;
+      let q = 0;
+      for (let k = 0; k < 5; k++) { const w = Math.max(0, 1 - Math.abs(Math.max(0.5, Math.min(4.5, dd)) - (k + 0.5))); if (w > 0) { si[o + q] = BI.tail0 + k; sw[o + q] = w; q++; } }
+    }, (c, x, y, z, nx, ny) => {
+      const t = clamp01((e.z - z) / total);
+      c.copy(F).lerp(shade, 0.35 * clamp01(ny)).lerp(light, 0.4 * clamp01(-ny));
+      if (pat === 'mask') c.lerp(S2, sm(0.05, 0.4, t));
+      else if (pat === 'solid' && look.fur2) c.lerp(S2, Math.max(sm(0.55, 0.9, t) * 0.85, 0.6 * clamp01(ny)));
+      else if (pat === 'tabby') c.lerp(S2, sm(0, 0.5, Math.sin(t * 34)) * 0.75);
+      else if (pat === 'calico') c.copy(calicoOrange).lerp(calicoDark, sm(0.45, 0.5, t));
+      else if (bob && bunny) c.lerp(white, 0.6);
+      if (tipW) c.lerp(S2, sm(0.72, 0.84, t));
+      c.multiplyScalar(0.93 + 0.14 * noise3(x * 34, y * 34, z * 34));
+    }, 0, plume ? 0.03 : bob ? 0.022 : coat === 'short' ? 0.004 : 0.009);
+  }
+
+  // ---------- abrigo ----------
+  // Algo chiquito y tejido o bordado a mano, sin tapar cómo era: bufanda de lana (en Navidad), collar de cempasúchil o
+  // pañuelo de papel picado. Fuera de temporada, muchos llevan su collar con la medallita.
+  const wear = look.wear || (() => { const k = look.dress ?? h3(look.seed * 91, 3.1, 7.7); return xmasPets ? (k < 0.5 ? 'bufanda' : k < 0.75 ? 'flores' : 'panuelo') : (k < 0.45 ? 'collar' : k < 0.75 ? 'flores' : 'panuelo'); })();
+  {
+    // Justo a la altura del cuello, perpendicular a él y apenas más ancho (que abrace, no que flote).
+    const nk = prims.find((q) => q.bone === 'neck');
+    const at = new THREE.Vector3(...nk.a).lerp(new THREE.Vector3(...nk.b), cat ? 0.42 : 0.46);
+    const tiltA = Math.atan2(nk.b[2] - nk.a[2], nk.b[1] - nk.a[1]);
+    const nr = lerp(nk.ra, nk.rb, 0.46) + 0.003 + Math.max(0, puff) * (coat === 'fluffy' ? 2.5 : 1);
+    const palettes = [['#b3202c', '#f3e6d2'], ['#1f6b45', '#f3e6d2'], ['#c4551c', '#4b1f5c'], ['#234a7c', '#f3d08a'], ['#8c1f4f', '#f6c06a']];
+    const [w1, w2] = palettes[Math.floor(h3(look.seed * 53, 1.7, 2.9) * palettes.length)].map((h) => new THREE.Color(h));
+    // Apoya un punto de la tela sobre el pecho: entra desde adelante hasta tocar.
+    const front0 = prims.filter((q) => q.bone === 'chest' || q.bone === 'neck' || q.bone.startsWith('upF'));
+    const drape = (x, y, out) => { const z = frontZ(front0, x, y, 0.4); return [x, y, (z ?? at.z) + out]; };
+    const seat = (g) => { g.rotateX(tiltA); g.translate(at.x, at.y, at.z); return g; };
+    if (wear === 'bufanda') {
+      // Dos vueltas de lana gorda con punto en relieve y una punta que cae con flecos.
+      const knit = (g, us, vs) => { const p = g.attributes.position; const n = g.attributes.normal; const uv = g.attributes.uv; for (let i = 0; i < p.count; i++) { const k = 0.0032 * Math.cos(uv.getX(i) * us) * Math.cos(uv.getY(i) * vs + (Math.floor(uv.getX(i) * us / Math.PI) % 2) * Math.PI); p.setXYZ(i, p.getX(i) + n.getX(i) * k, p.getY(i) + n.getY(i) * k, p.getZ(i) + n.getZ(i) * k); } g.computeVertexNormals(); return g; };
+      const stripe = (u) => (Math.floor(u * 14 + 0.25) % 3 === 0 ? w2 : w1);
+      for (const [dy, r, tube] of [[-0.012, nr + 0.012, 0.025], [0.018, nr + 0.002, 0.021]]) {
+        const g = knit(new THREE.TorusGeometry(r, tube, 9, 60), Math.PI * 60, Math.PI * 8);
+        g.rotateX(Math.PI / 2).scale(1, 1, 0.94).translate(0, dy, 0);
+        add(seat(g), BI.neck, (c, x, y, z) => { c.copy(stripe(Math.atan2(x, z - at.z) / TAU + 0.5)); });
+      }
+      const g = new THREE.BoxGeometry(1, 1, 1, 7, 18, 1);
+      const p = g.attributes.position;
+      const out0 = 0.012 + (coat === 'fluffy' ? 0.04 : Math.max(0, puff) * 1.7);
+      const end = (u, v, d) => { // u: a lo ancho, v: 0 arriba a 1 abajo, d: grosor
+        const y = at.y - 0.04 - v * 0.135;
+        return drape(nr * 0.42 + v * 0.008 + u * 0.021, y, out0 * lerp(0.3, 1, sm(0, 0.4, v)) + d * 0.013 * (1 - u ** 4 * 0.6) + (d > 0 ? 0.0022 * Math.cos(u * 14) * Math.cos(v * 52) : 0));
+      };
+      for (let i = 0; i < p.count; i++) p.setXYZ(i, ...end(p.getX(i) * 2, 0.5 - p.getY(i), p.getZ(i) * 2));
+      g.computeVertexNormals();
+      add(g, BI.chest, (c, x, y) => { const t = (at.y - 0.04 - y) / 0.135; c.copy(Math.floor(t * 7) % 3 === 1 ? w2 : w1); });
+      for (let k = 0; k < 6; k++) { const u = (k - 2.5) / 3; const a = end(u, 1, 0); const b = end(u * 1.12, 1.17, 0); add(new THREE.TubeGeometry(new THREE.LineCurve3(new THREE.Vector3(...a), new THREE.Vector3(...b)), 1, 0.0034, 5), BI.chest, w2); }
+    } else if (wear === 'flores') {
+      // Collar de cempasúchil: pompones de pétalos, con alguna flor roja en Navidad.
+      const N = 13;
+      for (let k = 0; k < N; k++) {
+        const a = (k / N) * TAU;
+        const g = new THREE.SphereGeometry(1, 18, 8);
+        const p = g.attributes.position;
+        const r = 0.025 + 0.004 * h3(k, look.seed * 9, 1);
+        const shades = new Float32Array(p.count);
+        for (let i = 0; i < p.count; i++) {
+          const x = p.getX(i); const y = p.getY(i); const z = p.getZ(i);
+          // Un pétalo sí y uno no, corridos de una vuelta a la otra: pompón enrulado.
+          const pet = (i % 19) % 18 % 2 === Math.floor(i / 19) % 2 ? 1 : 0;
+          shades[i] = pet * 0.8 + Math.abs(y) * 0.25;
+          p.setXYZ(i, x * r * (0.72 + 0.36 * pet), y * r * (0.72 + 0.14 * pet), z * r * (0.72 + 0.36 * pet));
+        }
+        g.computeVertexNormals();
+        g.rotateX(Math.PI / 2).rotateY(a).translate(Math.sin(a) * (nr + 0.012), 0, Math.cos(a) * (nr + 0.01) * 0.94);
+        const c1 = new THREE.Color(xmasPets && k % 4 === 0 ? '#b81f2c' : k % 3 === 1 ? '#f7a51c' : '#ee7412');
+        let i = 0;
+        add(seat(g), BI.neck, (c) => { c.copy(c1).multiplyScalar(0.5 + 0.62 * shades[i++]); }, 0.1);
+      }
+    } else if (wear === 'panuelo') {
+      // Pañuelo triangular calado como papel picado, atado atrás.
+      const roll = new THREE.TorusGeometry(nr + 0.004, 0.013, 7, 32).rotateX(Math.PI / 2).scale(1, 1, 0.94);
+      add(seat(roll), BI.neck, w1);
+      const g = new THREE.PlaneGeometry(1, 1, 26, 20);
+      const p = g.attributes.position;
+      const motif = [];
+      const drop = cat ? 0.125 : bunny ? 0.1 : 0.145;
+      for (let i = 0; i < p.count; i++) {
+        const u = p.getX(i) * 2; const v = 0.5 - p.getY(i); // v: 0 arriba, 1 en la punta
+        const x = u * (1 - v) * (cat ? 0.074 : 0.092);
+        p.setXYZ(i, ...drape(x, at.y - 0.02 - v * drop, 0.009 + (coat === 'fluffy' ? 0.056 : Math.max(0, puff) * 1.9) + 0.003 * Math.sin(x * 90)));
+        // Calado: guarda en el borde, un rombo con su puntito y dos hojitas a los costados.
+        const X = Math.abs(x); const Y = Math.abs(v - 0.36) * drop;
+        const rombo = X + Y;
+        const hoja = Math.hypot((X - 0.045) * 0.6, Y);
+        motif.push(1 - Math.abs(u) < 0.13 || (rombo < 0.024 && rombo > 0.013) || rombo < 0.006 || hoja < 0.007 || (v > 0.7 && v < 0.76) ? 1 : 0);
+      }
+      g.computeVertexNormals();
+      let i = 0;
+      add(g, BI.chest, (c) => { c.copy(w1).lerp(w2, motif[i++]); }, 0.03);
+    } else {
+      const collar = new THREE.TorusGeometry(nr - 0.002, 0.012, 8, 30).rotateX(Math.PI / 2).scale(1, 1, 0.94);
+      add(seat(collar), BI.neck, w1);
+      const tag = new THREE.CylinderGeometry(0.02, 0.02, 0.006, 16).rotateX(Math.PI / 2).translate(at.x, at.y - 0.075, at.z + nr * 0.86);
+      add(tag, BI.neck, new THREE.Color('#e9b448'), 0.35);
     }
   }
 
-  // Collar de cuero con medallita dorada (los perros; para engancharle la correa).
-  if (!bunny) {
-    const nk = at(neck, 0, 0.035, 0.02);
-    const collar = new THREE.TorusGeometry((cat ? 0.066 : 0.084) * s, 0.016 * s, 8, 24);
-    collar.rotateX(Math.PI / 2 - 0.65);
-    collar.translate(nk.x, nk.y, nk.z);
-    add(collar, neck, new THREE.Color(cat ? '#d6246e' : '#b5302a'), 0.05);
-    const tag = new THREE.CylinderGeometry(0.022 * s, 0.022 * s, 0.006 * s, 14);
-    tag.rotateX(Math.PI / 2 - 0.4);
-    tag.translate(nk.x, nk.y - 0.07 * s, nk.z + 0.07 * s);
-    add(tag, neck, new THREE.Color('#f4c55a'), 0.9);
-  }
   const geo = mergeGeometries(parts);
   const mat = spiritMaterial(look.rim);
   const mesh = new THREE.SkinnedMesh(geo, mat);
@@ -409,32 +690,40 @@ export function createPet(look) {
   mesh.add(root);
   mesh.bind(new THREE.Skeleton(bones));
   mesh.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 0.3 * s, 0), 1.1 * s);
+  const headR = cat ? 0.118 : bunny ? 0.12 : 0.13;
 
   const group = new THREE.Group();
   group.add(mesh);
-  // Ultra: tres capas de pelo (la misma malla y el mismo esqueleto, inflada a lo largo de la normal).
+  // Capas de pelo: el mismo cuerpo y el mismo esqueleto, cada una un poco más afuera y con menos hebras.
+  // Comparten un solo programa (cambia un uniform) y sólo se dibujan cerca de la cámara (setFur).
   const shells = [];
   let furOn = true;
   let vis = true;
-  if (ultraPets) {
-    for (let k = 1; k <= 3; k++) {
-      const sm = spiritMaterial(look.rim, k, mat.userData.u, 0.011 * s);
-      const sh = new THREE.SkinnedMesh(geo, sm);
-      sh.bind(mesh.skeleton, mesh.bindMatrix);
-      sh.boundingSphere = mesh.boundingSphere;
-      sh.castShadow = false;
-      group.add(sh);
-      shells.push(sh);
-    }
+  for (let k = 1; k <= furLayers; k++) {
+    const sm0 = spiritMaterial(look.rim, true, mat.userData.u);
+    const t = k / furLayers;
+    sm0.userData.shell.value.set(t, 0.24 + t * 0.36);
+    const sh = new THREE.SkinnedMesh(geo, sm0);
+    sh.bind(mesh.skeleton, mesh.bindMatrix);
+    sh.boundingSphere = mesh.boundingSphere;
+    group.add(sh);
+    shells.push(sh);
   }
   // Aura y luz en el piso (en vez de sombra: es un espíritu).
   const rim = new THREE.Color(look.rim);
   const aura = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTexture(), color: rim.clone().multiplyScalar(0.7), blending: THREE.AdditiveBlending, transparent: true, depthWrite: false, opacity: 0.22 }));
   aura.scale.setScalar(1.25 * s);
   aura.position.y = 0.4 * s;
-  const pool = new THREE.Mesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: glowTexture(), color: rim.clone().multiplyScalar(0.3), blending: THREE.AdditiveBlending, transparent: true, depthWrite: false }));
+  // Siempre detrás del cuerpo, se mire de donde se mire (si no, el plano del halo lo cortaba en dos tonos).
+  aura.onBeforeRender = (r, sc, cam) => {
+    const e = aura.matrixWorld.elements;
+    auraAt.set(0, 0.4 * s, 0).applyMatrix4(group.matrixWorld);
+    auraCam.setFromMatrixPosition(cam.matrixWorld).sub(auraAt).normalize().multiplyScalar(-0.75 * s * group.scale.x);
+    e[12] = auraAt.x + auraCam.x; e[13] = auraAt.y + auraCam.y; e[14] = auraAt.z + auraCam.z;
+  };
+  const pool = new THREE.Mesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: glowTexture(), color: rim.clone().multiplyScalar(0.3), blending: THREE.AdditiveBlending, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -8 }));
   pool.scale.set(0.8 * s, 1, 1.05 * s);
-  pool.position.y = 0.025;
+  pool.position.y = 0.01;
   pool.renderOrder = 2;
   const hit = new THREE.Mesh(new THREE.SphereGeometry(0.6 * s, 8, 6), new THREE.MeshBasicMaterial({ visible: false }));
   hit.position.y = 0.4 * s;
@@ -517,6 +806,9 @@ function createAnimator(pet) {
   let t = 0;
   let fatigue = 0;
   let blinkT = 1 + Math.random() * 3;
+  let blinkD = 1; // cuánto más lento parpadea
+  let slow = false;
+  let flickT = 1 + Math.random() * 5;
   let glanceT = 2;
   const glance = { yaw: 0, pitch: 0 };
   const ears = [{ a: 0, v: 0 }, { a: 0, v: 0 }];
@@ -817,11 +1109,16 @@ function createAnimator(pet) {
     const down = look.ears === 'down';
     B.earL.rotation.set(down ? 0 : -0.25 * P.earPerk, 0, (down ? 0.18 - P.earPerk * 0.12 : -0.05) + ears[0].a * (down ? 1 : 0.35));
     B.earR.rotation.set(down ? 0 : -0.25 * P.earPerk, 0, (down ? -0.18 + P.earPerk * 0.12 : 0.05) - ears[1].a * (down ? 1 : 0.35));
-    // Parpadeo.
-    blinkT -= st.dt;
+    // De vez en cuando sacude una oreja, como si escuchara algo.
+    flickT -= st.dt;
+    if (flickT < 0) { flickT = 2.5 + Math.random() * 6; ears[Math.random() < 0.5 ? 0 : 1].v += (Math.random() < 0.5 ? -1 : 1) * 5; }
+    // Parpadeo (y el parpadeo lento de los gatos, que es su manera de decir que te quieren).
+    blinkT -= st.dt / blinkD;
     let eye = 1;
     if (blinkT < 0.12) eye = Math.abs(blinkT - 0.06) / 0.06;
-    if (blinkT < 0) blinkT = 2 + Math.random() * 4;
+    if (blinkT < 0) { blinkT = 2 + Math.random() * 4; blinkD = 1; }
+    if (blinkT < 0.13 && blinkD === 1 && look.kind === 'gato' && P.tailAmp < 0.3 && !slow) { blinkD = Math.random() < 0.4 ? 9 : 1; slow = true; }
+    if (blinkT > 0.13) { slow = false; }
     if (P.tailAmp > 0.7) eye = Math.min(eye, 0.55);
     B.eyes.scale.set(1, Math.max(0.08, eye), 1);
     const tg = P.tongue;

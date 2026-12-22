@@ -4,6 +4,13 @@ Lista para quien siga el proyecto (persona o IA). Leé primero [`AGENTS.md`](AGE
 Prioridad: **P0** = verificar/arreglar antes de mostrarlo a más gente, **P1** = lo que más suma,
 **P2** = completa el relevamiento del sitio de referencia, **P3** = deuda técnica y mejoras.
 
+## 🐾 22/12/2026: el personaje, los perros y los gatos
+
+- [x] Personaje nuevo: cara de calaverita con ojos que parpadean, pelo con volumen, lana tejida, bordados de cempasúchil, calaveritas y
+      papel picado, bufanda, mitones, botas y gorro. Mascotas con cuerpo continuo, pelaje, ojos y orejas nuevos, y algo abrigado o florido.
+- [ ] Sacar las piezas `char_*` de `blender/bake_models.py` y de `public/ultra/models.bin` (ya no se usan; al volver a hornear).
+- [ ] Mirarlo en un teléfono real: cada personaje tiene ~17.000 vértices (los demás visitantes, ~9.000).
+
 ## ⚡ 22/12/2026: que cargue más rápido
 
 - [x] Pedidos desde el primer instante, paquete de Navidad 2,5 veces más liviano, armado sin esperas y programa guardado en el

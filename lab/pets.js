@@ -5,8 +5,9 @@ import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
-import { createPet, lookFor } from '../src/scene/petRig.js';
+import { createPet, loadPetKit, lookFor } from '../src/scene/petRig.js';
 
+await loadPetKit();
 const q = new URLSearchParams(location.search);
 const canvas = document.getElementById('c');
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
@@ -34,7 +35,7 @@ composer.addPass(new OutputPass());
 const POSES = ['idle', 'walk', 'trot', 'gallop', 'sit', 'lie', 'bow', 'rear', 'sniff', 'roll', 'shake', 'jump'];
 const pick = q.get('pose');
 const kinds = [
-  { id: 'luca', species: 'perro', look: { fur: 'caramelo', ears: 'down', size: 'l', snout: 'mid', pattern: 'solid' } }, // Luca
+  { id: 'luca', species: 'perro', look: { fur: 'dorado', fur2: 'marron', coat: 'fluffy', ears: 'down', tail: 'fluffy', eyes: 'honey', size: 'l', snout: 'mid', pattern: 'solid' } }, // Luca
   { id: 'a', species: 'perro', look: { fur: 'dorado', ears: 'tip', size: 'm' } },
   { id: 'b', species: 'perro', look: { fur: 'negro', ears: 'down', size: 'l' } },
   { id: 'c', species: 'perro', look: { fur: 'blanco', ears: 'up', size: 's' } },

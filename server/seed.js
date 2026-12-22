@@ -20,8 +20,9 @@ export const FEATURED = [
     birthYear: 2012,
     passedYear: 2026,
     message: 'Siempre en nuestro corazón.',
-    // Cómo es su espíritu en el Prado (ver server/looks.js): caramelo como en su foto, orejas caídas, grande.
-    look: { fur: 'caramelo', ears: 'down', size: 'l', snout: 'mid', pattern: 'solid' },
+    // Cómo es su espíritu en el Prado (ver server/looks.js): como en su foto, dorado con sombras marrones en el
+    // lomo, la melena y el hocico, peludo, cola tupida, orejas caídas, grande.
+    look: { fur: 'dorado', fur2: 'marron', coat: 'fluffy', ears: 'down', tail: 'fluffy', eyes: 'honey', size: 'l', snout: 'mid', pattern: 'solid' },
     featured: true,
   },
 ];
