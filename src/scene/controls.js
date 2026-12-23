@@ -105,6 +105,7 @@ export function createControls(camera, dom, colliders, { reduced = false } = {})
   let pinch = null;
   let enabled = true;
   const joy = { x: 0, y: 0 };
+  const jmOf = () => Math.min(1, Math.hypot(joy.x, joy.y));
   const listeners = { tap: [], hover: [], move: [], leave: [], stick: [], swipe: [] };
   // Palanca invisible (celular): aparece donde apoyás el pulgar dentro de `stickZone` y se va al
   // soltar. Si sólo tocás (sin arrastrar), cuenta como un toque normal (caminar hasta ahí, abrir un marco).
@@ -119,6 +120,8 @@ export function createControls(camera, dom, colliders, { reduced = false } = {})
   let skating = false;
   let spinT = 0;
   const iceV = new THREE.Vector2();
+  // Montado (mount.js): { speed, body, up, back }. La misma palanca, pero con el peso y las curvas de un animal grande.
+  let mount = null;
   // Planeando (pisos del cielo): salto, y después cae despacio hacia adelante con los brazos abiertos.
   let air = null;
   const landFns = [];
@@ -139,11 +142,11 @@ export function createControls(camera, dom, colliders, { reduced = false } = {})
 
   const portrait = () => camera.aspect < 0.8;
   // Vista estilo GTA: más atrás y con el personaje en el tercio inferior para ver bien el horizonte.
-  const defaultDist = () => mine ?? (portrait() ? 6.3 : 5.4); // cerquita: un paseo, no un juego de autos
+  const defaultDist = () => (mine ?? (portrait() ? 6.3 : 5.4)) + (mount ? mount.back : 0); // cerquita: un paseo, no un juego de autos
   distTarget = dist = camDist = defaultDist();
 
   // Se puede vadear el arroyo y el estanque (chapoteando en el agua luminosa).
-  const stop = (x, z) => blocked(x, z);
+  const stop = (x, z) => blocked(x, z, mount ? mount.body : BODY);
   function tryMove(dx, dz) {
     const p = player.pos;
     // Si ya quedaste adentro de algo (te bajaron encima de un reno, de un árbol...), se puede salir caminando:
@@ -310,14 +313,16 @@ export function createControls(camera, dom, colliders, { reduced = false } = {})
     if (leap.pre > 0) {
       leap.pre -= dt;
       if (leap.pre > 0) return;
-      leap.vy = 4.7 + Math.min(1, player.speed / 7) * 0.7; // con carrera, más alto
+      leap.vy = mount ? 7.6 + Math.min(1, player.speed / mount.speed) * 1.8 : 4.7 + Math.min(1, player.speed / 7) * 0.7; // con carrera, más alto
       jumpFns.forEach((fn) => fn(player.speed));
     }
     // Pasos cortos: con pocos cuadros por segundo el salto tiene la misma altura.
     for (let left = Math.min(dt, 0.2); left > 0; left -= 1 / 90) {
       const h = Math.min(left, 1 / 90);
       const g = leap.vy > 0 ? (keys.has(' ') ? 10.5 : 15) : 14; // arriba flota un instante
-      leap.vy -= (Math.abs(leap.vy) < 1.1 ? g * 0.6 : g) * h;
+      // Montado, las alas lo sostienen: sube con ganas y baja planeando.
+      if (mount) leap.vy += leap.vy > 0 ? -9 * h : (-2.6 - leap.vy) * Math.min(1, h * 2.2) - 1.4 * h;
+      else leap.vy -= (Math.abs(leap.vy) < 1.1 ? g * 0.6 : g) * h;
       leap.h += leap.vy * h;
       leap.top = Math.max(leap.top, leap.h);
       if (leap.h <= 0) {
@@ -340,7 +345,7 @@ export function createControls(camera, dom, colliders, { reduced = false } = {})
 
   function zoomTo(d) {
     if (mode === 'focus') distTarget = THREE.MathUtils.clamp(d, 1.2, 7);
-    else { distTarget = THREE.MathUtils.clamp(d, DIST_MIN, DIST_MAX); if (mode === 'follow' && !colliders.inside) mine = distTarget; }
+    else { distTarget = THREE.MathUtils.clamp(d, DIST_MIN, DIST_MAX); if (mode === 'follow' && !colliders.inside) mine = Math.max(DIST_MIN, distTarget - (mount ? mount.back : 0)); }
   }
   function clampPitch(p) {
     if (colliders.inside) return THREE.MathUtils.clamp(p, 0.16, 1.1);
@@ -444,6 +449,9 @@ export function createControls(camera, dom, colliders, { reduced = false } = {})
     set freeStick(v) { freeStick = !!v; if (!v && stick) { stick = null; setJoy(0, 0); listeners.stick.forEach((fn) => fn({ type: 'end' })); } },
     get sticking() { return !!stick?.moved; },
     get held() { return held; },
+    get mount() { return mount; },
+    // Subirse o bajarse: la cámara se aleja (o vuelve) de a poco.
+    set mount(m) { mount = m; distTarget = defaultDist(); if (!m && leap.on) Object.assign(leap, { on: false, h: 0, vy: 0 }); },
     get walking() { return !!walkTarget; },
     set iceAt(fn) { iceAt = fn; },
     get skating() { return skating; },
@@ -633,7 +641,7 @@ export function createControls(camera, dom, colliders, { reduced = false } = {})
       let dirX = 0;
       let dirZ = 0;
       if (mx || mz) {
-        want = 3.1 * run;
+        want = mount ? (jmOf() > 0.12 ? 2.2 + jmOf() * (mount.speed - 2.2) : rush ? mount.speed : mount.speed * 0.6) : 3.1 * run;
         dirX = mx;
         dirZ = mz;
       } else if (walkTarget) {
@@ -642,7 +650,7 @@ export function createControls(camera, dom, colliders, { reduced = false } = {})
         const d = Math.hypot(dx, dz);
         if (legs.length && d < 0.4) { const q = legs.shift(); walkTarget.set(q.x, 0, q.z); }
         if (d < 0.08) { walkTarget = null; marker.visible = false; } else {
-          const top = rush ? 7 : 3.9;
+          const top = mount ? mount.speed * 0.6 : rush ? 7 : 3.9;
           want = legs.length ? top : Math.min(top, d * 2.4 + 0.35);
           dirX = dx / d;
           dirZ = dz / d;
@@ -650,8 +658,8 @@ export function createControls(camera, dom, colliders, { reduced = false } = {})
       }
       // Con el agua a las rodillas no se corre.
       const wade = !colliders.up && !colliders.inside && leap.h < 0.05 ? wadeDepth(player.pos.x, player.pos.z) : 0;
-      if (wade > 0.05) want *= 1 - 0.5 * Math.min(1, wade / 0.35);
-      const icy = !!(iceAt && iceAt(player.pos.x, player.pos.z));
+      if (wade > 0.05 && !mount) want *= 1 - 0.5 * Math.min(1, wade / 0.35);
+      const icy = !mount && !!(iceAt && iceAt(player.pos.x, player.pos.z));
       if (icy !== skating) {
         skating = icy;
         // Al pisar el hielo se conserva el impulso con que venías.
@@ -688,13 +696,21 @@ export function createControls(camera, dom, colliders, { reduced = false } = {})
         player.moving = moving && player.speed > 0.15;
         walkTarget = walkTarget && want > 0 ? walkTarget : null;
       } else {
-        const acc = (want > player.speed ? 9 : 12) * (leap.on ? 0.25 : 1); // en el aire se sigue con el envión
+        if (mount && want > 0 && player.speed > 3.5) {
+          // No se lleva puestos los árboles: si adelante hay algo, dobla solo para el lado libre.
+          const L = 1.2 + player.speed * 0.32;
+          const h = player.heading;
+          const open = (a) => !stop(player.pos.x + Math.sin(a) * L, player.pos.z + Math.cos(a) * L);
+          if (!open(h)) for (const a of [0.35, -0.35, 0.7, -0.7, 1.1, -1.1]) if (open(h + a)) { dirX = Math.sin(h + a * 1.6); dirZ = Math.cos(h + a * 1.6); break; }
+        }
+        const acc = (want > player.speed ? (mount ? 7 : 9) : 12) * (leap.on ? 0.25 : 1); // en el aire se sigue con el envión
         player.speed += THREE.MathUtils.clamp(want - player.speed, -acc * dt, acc * dt);
         let turned = 0;
         if (want > 0) {
           const target = Math.atan2(dirX, dirZ);
           const dh = Math.atan2(Math.sin(target - player.heading), Math.cos(target - player.heading));
-          turned = THREE.MathUtils.clamp(dh, -11 * dt, 11 * dt);
+          const spin = mount ? 4.6 - Math.min(2.4, player.speed * 0.16) : 11; // un animal grande dobla con todo el cuerpo
+          turned = THREE.MathUtils.clamp(dh, -spin * dt, spin * dt);
           player.heading += turned;
         }
         player.turn = THREE.MathUtils.lerp(player.turn, turned / Math.max(dt, 1e-3), Math.min(1, dt * 8));
@@ -702,8 +718,8 @@ export function createControls(camera, dom, colliders, { reduced = false } = {})
         if (player.speed > 0.02) {
           const st = player.speed * dt;
           // Se mueve hacia donde quiere ir (no hacia donde mira) para que sea responsivo.
-          const hx = want > 0 ? dirX : Math.sin(player.heading);
-          const hz = want > 0 ? dirZ : Math.cos(player.heading);
+          const hx = want > 0 && !mount ? dirX : Math.sin(player.heading);
+          const hz = want > 0 && !mount ? dirZ : Math.cos(player.heading);
           moving = tryMove(hx * st, hz * st);
           if (!moving && walkTarget) {
             // Algo se cruzó (o el toque fue sobre algo sólido): se busca otro camino una vez, y si no, hasta acá.
@@ -749,7 +765,7 @@ export function createControls(camera, dom, colliders, { reduced = false } = {})
         // Al saltar, la cámara acompaña a medias (se ve el salto) y al caer se hunde un poquito.
         dipV += (-120 * dip - 15 * dipV) * Math.min(dt, 0.04);
         dip += dipV * Math.min(dt, 0.04);
-        pivot.y = HEAD + player.pos.y - leap.h * 0.55 + (reduced ? 0 : dip) + Math.min(0.25, Math.max(0, (camDist - 4) * 0.05));
+        pivot.y = HEAD + (mount ? mount.up * 0.8 : 0) + player.pos.y - leap.h * (mount ? 0.25 : 0.55) + (reduced ? 0 : dip) + Math.min(0.25, Math.max(0, (camDist - 4) * 0.05));
       } else if (mode === 'focus') {
         pivot.copy(focus.target);
         const dy = Math.atan2(Math.sin(yaw - focus.yaw0), Math.cos(yaw - focus.yaw0));

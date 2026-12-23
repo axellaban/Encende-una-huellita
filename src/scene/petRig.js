@@ -836,7 +836,7 @@ export function createPet(look) {
     const front0 = prims.filter((q) => q.bone === 'chest' || q.bone === 'neck' || q.bone.startsWith('upF'));
     const drape = (x, y, out) => { const z = frontZ(front0, x, y, 0.4); return [x, y, (z ?? at.z) + out]; };
     const seat = (g) => { g.rotateX(tiltA); g.translate(at.x, at.y, at.z); return g; };
-    if (wear === 'bufanda') {
+    if (wear === 'nada') { /* los alebrijes no llevan abrigo */ } else if (wear === 'bufanda') {
       // Dos vueltas de lana gorda con punto en relieve y una punta que cae con flecos.
       const knit = (g, us, vs) => { const p = g.attributes.position; const n = g.attributes.normal; const uv = g.attributes.uv; for (let i = 0; i < p.count; i++) { const k = 0.0032 * Math.cos(uv.getX(i) * us) * Math.cos(uv.getY(i) * vs + (Math.floor(uv.getX(i) * us / Math.PI) % 2) * Math.PI); p.setXYZ(i, p.getX(i) + n.getX(i) * k, p.getY(i) + n.getY(i) * k, p.getZ(i) + n.getZ(i) * k); } g.computeVertexNormals(); return g; };
       const stripe = (u) => (Math.floor(u * 14 + 0.25) % 3 === 0 ? w2 : w1);

@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="es">
+  <head><meta charset="UTF-8" /><title>Los alebrijes de luz</title><style>html,body{margin:0;height:100%;background:#1a1230}canvas{display:block;width:100%;height:100%}</style></head>
+  <body><canvas id="c"></canvas>
+    <script type="module">
+      // Los tres alebrijes de scene/alebrijes.js (npm run dev → /lab/alebrijes.html?v=0&open=0&giro=0.8&dia).
+      import * as THREE from 'three';
+      import { KINDS, createAlebrije } from '../src/scene/alebrijes.js';
+      import { loadPetKit } from '../src/scene/petRig.js';
+      import { createCharacter } from '../src/scene/character.js';
+      import { DAY_U } from '../src/scene/daylight.js';
+      const Q = new URLSearchParams(location.search);
+      await loadPetKit();
+      const r = new THREE.WebGLRenderer({ canvas: document.querySelector('#c'), antialias: true, preserveDrawingBuffer: true });
+      r.toneMapping = THREE.ACESFilmicToneMapping;
+      r.setPixelRatio(devicePixelRatio);
+      r.setSize(innerWidth, innerHeight, false);
+      const s = new THREE.Scene();
+      s.background = new THREE.Color(Q.has('dia') ? '#9fc0dd' : '#151a3c');
+      if (Q.has('dia')) DAY_U.uDay.value = 1;
+      s.add(new THREE.HemisphereLight('#cfd6ff', '#6a4a3a', 1.6));
+      const d = new THREE.DirectionalLight('#ffe2b8', 2);
+      d.position.set(2, 4, 5);
+      s.add(d);
+      s.add(new THREE.Mesh(new THREE.CircleGeometry(30, 40).rotateX(-Math.PI / 2), new THREE.MeshLambertMaterial({ color: Q.has('dia') ? '#e8ecf4' : '#5a6494' })));
+      const cam = new THREE.PerspectiveCamera(32, innerWidth / innerHeight, 0.1, 80);
+      const giro = +(Q.get('giro') ?? 0.75);
+      const list = Q.has('solo') ? [KINDS[+Q.get('solo')]] : KINDS;
+      const D = Q.has('solo') ? 6.6 : 12;
+      cam.position.set(0, +(Q.get('alto') ?? 2), D);
+      cam.lookAt(0, 1.2, 0);
+      const v = +(Q.get('v') ?? 0);
+      const open = +(Q.get('open') ?? 0);
+      const want = Q.get('pose') ? { [Q.get('pose')]: true } : {};
+      const all = list.map((k, i) => { const a = createAlebrije(k); a.group.position.x = (i - (list.length - 1) / 2) * 3.9; a.group.rotation.y = giro; a.u.uShow.value = +(Q.get('show') ?? 1); s.add(a.group); return a; });
+      const rider = Q.has('gente') ? createCharacter({ hue: 130 }) : null;
+      if (rider) { s.add(rider.group); rider.sitting = true; }
+      const T = +(Q.get('t') ?? 2);
+      for (let t = 0; t < T; t += 1 / 60) for (const a of all) { a.update(1 / 60, t, { speed: v, open, flap: open * 0.6, want }); if (rider) rider.update(1 / 60, { speed: 0, turn: 0 }); }
+      s.updateMatrixWorld(true);
+      if (rider) { all[0].seat(rider.group.position); rider.group.rotation.y = giro; }
+      r.render(s, cam);
+      window.ready = true;
+    </script></body>
+</html>
