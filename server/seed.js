@@ -23,6 +23,28 @@ export const FEATURED = [
     // Cómo es su espíritu en el Prado (ver server/looks.js): como en sus fotos. Un perrazo peludo, dorado, con manto, melena y
     // orejas oscuras con flecos, cejas claras, canas en el hocico, la lengua afuera y su collar con el huesito.
     look: { fur: 'canela', fur2: 'chocolate', coat: 'fluffy', ears: 'down', tail: 'fluffy', eyes: 'dark', size: 'l', snout: 'mid', pattern: 'sable', wear: 'hueso', smile: true, grey: 0.55 },
+    pal: 'alf', // su compañero: juegan, pasean y duermen la siesta juntos (src/scene/spirits.js), y cada ficha lleva a la del otro
+    nap: 'belly', // en la siesta: panza arriba, como en su foto
+    featured: true,
+  },
+  {
+    // Alf es el perro negro que duerme al lado de Luca en su foto principal. Va enfrente suyo en el mismo pasillo (79), cara a cara.
+    // Faltan sus fechas y las palabras de su familia: no inventarlas; cuando lleguen, van acá con los mismos campos que Luca.
+    id: 'alf',
+    slot: 79,
+    name: 'Alf',
+    species: 'perro',
+    photo: '/huellitas/alf.jpg',
+    extraPhotos: ['/huellitas/luca.jpg'], // los dos juntos: de ahí sale su retrato
+    og: '/huellitas/alf-og.jpg?v=1',
+    hue: 268,
+    message: '',
+    // Como se lo ve en la foto: negro, de pelo corto y brilloso, delgado, hocico largo y las orejas con la punta doblada.
+    look: { fur: 'negro', coat: 'short', ears: 'tip', tail: 'thin', eyes: 'dark', size: 'm', snout: 1.3, pattern: 'solid', adult: true, even: 0.8, flop: 1 },
+    pal: 'luca',
+    nap: 'curl', // enroscado al lado
+    // Mientras no sepamos si ya partió, su tarjeta y su vista previa dicen esto en vez de "En memoria de Alf". Sin este campo, dicen lo de siempre.
+    intro: 'compañero de Luca',
     featured: true,
   },
 ];

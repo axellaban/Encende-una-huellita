@@ -483,6 +483,8 @@ export const POND = { x: -14.2, z: 28, r: 2.7 };
 export const BEDS = [[-8.2, 27.2, 1.7], [8.2, 31.4, 1.6], [8.4, 12.8, 1.8], [-14.5, 21.6, 1.7], [11.5, 33.5, 1.5]];
 // Navidad: la laguna congelada para patinar (setIceLake antes de armar el jardín deja ese claro libre).
 export const ICE_LAKE = { x: -35, z: 17, r: 8 }; // lejos del ahuehuete (-24, 8)
+// La mantita donde Luca y Alf duermen la siesta (napspot.js), en el césped al costado de la entrada del salón.
+export const NAP_SPOT = { x: -5.6, z: 6.7, yaw: 0.5, r: 1 };
 // Fuera de Navidad: el círculo de cempasúchil donde te esperan las alas de monarca (wingspot.js).
 export const WING_RING = { x: -9.6, z: 17.4, r: 1.5 };
 // Lugares del mundo abierto reservados (el pueblito de Navidad): ahí no se plantan árboles, faroles ni fogatas.
@@ -508,6 +510,7 @@ function onPondIce(x, z) {
 export const inFeature = (x, z, pad = 0) => Math.hypot(x - POND.x, z - POND.z) < POND.r + 0.5 + pad
   || (iceLakeOn && Math.hypot(x - ICE_LAKE.x, z - ICE_LAKE.z) < ICE_LAKE.r + 1.2 + pad)
   || (uFrost.value < 0.5 && Math.hypot(x - WING_RING.x, z - WING_RING.z) < WING_RING.r + 0.35 + pad)
+  || Math.hypot(x - NAP_SPOT.x, z - NAP_SPOT.z) < NAP_SPOT.r + pad
   || Math.hypot(x - PLAZA.x, z - PLAZA.z) < PLAZA.r + 0.35 + pad
   || BEDS.some(([bx, bz, br]) => Math.hypot(x - bx, z - bz) < br + 0.25 + pad);
 // Adentro del salón, de un pasillo o de la cabina del ascensor (lo que tiene piso de madera).

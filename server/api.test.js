@@ -1,10 +1,12 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
+import { existsSync } from 'node:fs';
 import { createApp } from './index.js';
 import { parseDataUrl, validateMemorial } from './core.js';
 import { createMemoryKv } from './kv/memory.js';
 import { createStore } from './store.js';
+import { FEATURED } from './seed.js';
 import { demoRecords } from '../src/migrate.js';
 
 // JPG de 1x1.
@@ -93,6 +95,12 @@ for (const name of ['local', 'vercel']) {
     assert.ok(luca, 'Luca tiene que estar');
     assert.equal(luca.slot, 82);
     assert.equal(luca.featured, true);
+    // Alf, su compañero: enfrente en el mismo pasillo, y cada uno lleva al otro.
+    const alf = j.memorials.find((m) => m.id === 'alf');
+    assert.equal(alf.slot, 79);
+    assert.equal(alf.featured, true);
+    assert.deepEqual([luca.pal, alf.pal], ['alf', 'luca']);
+    assert.equal(j.memorials.filter((m) => m.slot === 79).length, 1, 'nadie más en su lugar');
     assert.ok(j.memorials.every((m) => !('tokenHash' in m)));
   });
 
@@ -194,6 +202,12 @@ for (const name of ['local', 'vercel']) {
     const p = j.others.find((o) => o.name === 'Con Toby');
     assert.equal(p.fl, 0, 'sin piso: el jardín');
     assert.deepEqual(p.pet, { n: 'Toby', sp: 'perro', fur: 'dorado', ears: 'down', size: 'm' });
+    // Quien pasea a una destacada manda su id (los demás la ven tal cual es); un id cualquiera no pasa.
+    await post('/api/now', { sid: 'p4', visitor: 'Con Alf', pet: { n: 'Alf', sp: 'perro', id: 'alf', fur: 'negro', smile: true } });
+    await post('/api/now', { sid: 'p5', visitor: 'Con otro', pet: { n: 'Otro', sp: 'perro', id: '<x>' } });
+    const s = await (await post('/api/now', { sid: 'p2', visitor: 'Otra', pet: { n: '', sp: 'perro' } })).json();
+    assert.deepEqual(s.others.find((o) => o.name === 'Con Alf').pet, { n: 'Alf', sp: 'perro', id: 'alf', fur: 'negro' });
+    assert.deepEqual(s.others.find((o) => o.name === 'Con otro').pet, { n: 'Otro', sp: 'perro' });
     const k = await (await post('/api/now', { sid: 'p3', visitor: 'X' })).json();
     assert.equal(k.others.find((o) => o.name === 'Otra').pet, null, 'sin nombre no hay espíritu');
   });
@@ -513,6 +527,11 @@ test('la vista previa de Luca no depende de la base de datos', async () => {
   const meta = await pageMeta(null, 'luca', { origin: 'https://x.test', de: 'Axel' });
   assert.match(meta.image, /^https:\/\/x\.test\/huellitas\/luca-og\.jpg(\?v=\d+)?$/);
   assert.match(meta.description, /Axel encendió una vela por Luca/);
+  // Alf: mientras no tengamos sus fechas, no dice "En memoria de".
+  const alf = await pageMeta(null, 'alf', { origin: 'https://x.test' });
+  assert.equal(alf.title, 'Alf, compañero de Luca 🕯️');
+  assert.match(alf.image, /\/huellitas\/alf-og\.jpg\?v=\d+$/);
+  assert.ok(FEATURED.every((f) => [f.photo, f.og, ...f.extraPhotos].every((s) => existsSync(`public${s.split('?')[0]}`))), 'todas las imágenes de las destacadas existen');
   assert.equal(await pageMeta(null, 'otra', { origin: 'https://x.test' }), null);
   const html = injectMeta('<head><meta charset="UTF-8" /><title>x</title><meta property="og:title" content="y" /></head>', meta);
   assert.match(html, /<title>En memoria de Luca · Encendé una huellita<\/title>/);

@@ -317,7 +317,7 @@ export function createSkyLake(root, U0, { petTexture, reduced = false }) {
     if (!region) return;
     const day = Math.floor(Date.now() / 864e5);
     const rank = (m) => (m.featured ? 0 : mineOf(m) ? 1 : 2);
-    const all = [...raw].sort((a, b) => rank(a) - rank(b) || hash(a.id + day) - hash(b.id + day)).slice(0, CAP - 1);
+    const all = [...raw].sort((a, b) => rank(a) - rank(b) || (a.featured ? 0 : hash(a.id + day) - hash(b.id + day))).slice(0, CAP - 1);
     const hasOwn = all.some((m) => !m.featured && mineOf(m));
     const k2 = `${region.key}|${all.map((m) => m.id).join()}|${hasOwn}`;
     if (k2 === key) return;

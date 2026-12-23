@@ -36,7 +36,7 @@ export function lookFor(m) {
   const fur = FURS.find((f) => f.id === l.fur)?.hex || FURS[Math.floor(r() * FURS.length)].hex;
   const AUTO_PATTERNS = ['solid', 'tuxedo', 'socks', 'spots', 'patches', 'bicolor', 'calico', 'tabby', 'mask', 'eye'];
   // Los perros grandes tienen cuerpo de adulto (los demás, de cachorro).
-  const grande = kind === 'perro' && ['l', 'xl'].includes(l.size) && l.snout !== 'flat';
+  const grande = kind === 'perro' && (l.adult || (['l', 'xl'].includes(l.size) && l.snout !== 'flat'));
   const pattern = l.pattern || (l.fur === 'atigrado' ? 'tabby' : r() < 0.32 ? 'solid' : AUTO_PATTERNS[Math.floor(r() * AUTO_PATTERNS.length)]);
   const fur2 = FURS.find((f) => f.id === l.fur2)?.hex || (pattern !== 'solid' && r() < 0.5 ? FURS[Math.floor(r() * FURS.length)].hex : null);
   const coat = ['short', 'normal', 'fluffy', 'curly'].includes(l.coat) ? l.coat : ['normal', 'normal', 'fluffy', 'short', 'curly'][Math.floor(r() * 5)];
@@ -59,6 +59,10 @@ export function lookFor(m) {
     build: grande ? 'grande' : kind,
     smile: !!l.smile, // la lengua afuera, contento
     grey: l.grey || 0, // canas en el hocico
+    // Sólo para destacadas (server/seed.js): `adult` = cuerpo de adulto aunque no sea grandote; `even` = de un solo color, sin
+    // panza ni hocico claros; `flop` = orejas dobladas que se abren para los costados.
+    even: l.even || 0,
+    flop: l.flop || 0,
     fur,
     fur2,
     coat,
@@ -68,7 +72,7 @@ export function lookFor(m) {
     tail: ['thin', 'fluffy', 'curl', 'bob'].includes(l.tail) ? l.tail : defTail,
     pattern,
     eyes: ['honey', 'dark', 'amber', 'green', 'blue', 'odd'].includes(l.eyes) ? l.eyes : (kind === 'gato' ? 'amber' : 'honey'),
-    snout: kind === 'perro' ? ({ long: 1.45, mid: 1.0, flat: 0.45 }[l.snout] ?? 0.85 + r() * 0.45) : 0.4,
+    snout: kind === 'perro' ? ({ long: 1.45, mid: 1.0, flat: 0.45 }[l.snout] ?? (typeof l.snout === 'number' ? l.snout : null) ?? 0.85 + r() * 0.45) : 0.4,
     rim: RIMS[Math.floor(r() * RIMS.length)],
     seed: r(),
   };
@@ -229,7 +233,7 @@ export function createPet(look) {
     return b;
   };
   const earDown = !cat && !bunny && look.ears === 'down';
-  const EAR = cat ? [0.076, 0.112, -0.012] : bunny ? [0.04, 0.112, -0.015] : earDown ? (big ? [0.072, 0.1, -0.028] : [0.108, 0.098, -0.02]) : [0.078, 0.112, -0.015];
+  const EAR = cat ? [0.076, 0.112, -0.012] : bunny ? [0.04, 0.112, -0.015] : earDown ? (big ? [0.072, 0.1, -0.028] : [0.108, 0.098, -0.02]) : big ? [0.06 + 0.012 * look.flop, 0.07 - 0.012 * look.flop, -0.022] : [0.078, 0.112, -0.015];
 
   const root = bone('root', null, 0, 0, 0);
   const hips = bone('hips', root, 0, H, -bodyL / 2);
@@ -341,9 +345,9 @@ export function createPet(look) {
     out.copy(F);
     // Lomo más oscuro, panza, pecho y hocico más claros.
     out.lerp(shade, sm(0.25, 0.95, ny) * (0.55 - hd * 0.25));
-    out.lerp(light, sm(0.15, 0.85, -ny) * 0.75 * (1 - pw));
+    out.lerp(light, sm(0.15, 0.85, -ny) * 0.75 * (1 - pw) * (1 - look.even));
     const snoutK = bunny ? 0 : hd * sm(0.4 + FZ, 0.44 + FZ, z) * (1 - sm(headY + 0.012, headY + 0.04, y + wob * 0.4));
-    if (pat !== 'mask') out.lerp(light, snoutK * (pat === 'sable' ? 0.25 : 0.7));
+    if (pat !== 'mask') out.lerp(light, snoutK * (pat === 'sable' ? 0.25 : 0.7) * (1 - look.even));
     const bib = (1 - hd) * sm(0.1, 0.45, nz) * sm(0.1, 0.16, z) * (1 - sm(0.052, 0.085, ax + wob));
     const socks = Math.max(pw, lo * (1 - sm(0.1, 0.15, y + wob)));
     if (pat === 'solid' && look.fur2) {
@@ -704,7 +708,7 @@ export function createPet(look) {
         : pat === 'sable' ? S2.clone().multiplyScalar(0.62) : pat === 'solid' && look.fur2 ? F.clone().lerp(S2, 0.65) : earDown ? F.clone().multiplyScalar(0.8) : F.clone().lerp(shade, 0.5);
     const inner = pink.clone().lerp(outer, hsl.l < 0.3 ? 0.55 : 0.3);
     const xl = look.ears === 'big' ? 1.42 : 1;
-    const [h, w] = bunny ? [0.27, 0.036] : cat ? [0.112, 0.053] : earDown ? [0.172, 0.064] : [0.118 * xl, 0.05 * (xl > 1 ? 1.2 : 1)];
+    const [h, w] = bunny ? [0.27, 0.036] : cat ? [0.112, 0.053] : earDown ? [0.172, 0.064] : [0.118 * xl * (1 + 0.3 * look.flop), 0.05 * (xl > 1 ? 1.2 : 1) * (big ? 0.92 : 1)];
     if (earDown && big) { foldedEar(sd, bi, outer); continue; }
     const g = new THREE.SphereGeometry(1, 16, 14);
     const p = g.attributes.position;
@@ -741,7 +745,7 @@ export function createPet(look) {
       p.setXYZ(i, x, y, z);
     }
     g.computeVertexNormals();
-    if (!earDown) { g.rotateY(sd * (bunny ? 0.25 : 0.42)); g.rotateZ(-sd * (bunny ? 0.12 : cat ? 0.3 : 0.24)); g.rotateX(bunny ? -0.18 : -0.05); }
+    if (!earDown) { g.rotateY(sd * (bunny ? 0.25 : 0.42)); g.rotateZ(-sd * (bunny ? 0.12 : cat ? 0.3 : 0.24 + 0.72 * look.flop)); g.rotateX(bunny ? -0.18 : -0.05 + 0.6 * look.flop); }
     const e = eb.getWorldPosition(new THREE.Vector3()).divideScalar(s);
     g.translate(e.x, e.y, e.z);
     let i = 0;
@@ -1016,7 +1020,7 @@ const GAITS = {
 
 // Pose: números que se mezclan entre locomoción y acciones.
 const POSE_KEYS = ['hipsY', 'hipsPitch', 'hipsRoll', 'chestPitch', 'chestRoll', 'neckPitch', 'neckYaw', 'headPitch', 'headYaw', 'headRoll',
-  'tailCarry', 'tailCurl', 'tailAmp', 'tailFreq', 'rootY', 'rootPitch', 'earPerk', 'tongue', 'bend'];
+  'tailCarry', 'tailCurl', 'tailAmp', 'tailFreq', 'rootY', 'rootPitch', 'earPerk', 'tongue', 'bend', 'tailSide'];
 function newPose() {
   const p = { legs: new Float32Array(12) };
   for (const k of POSE_KEYS) p[k] = 0;
@@ -1067,7 +1071,8 @@ function createAnimator(pet) {
   let tipT = 2; // la puntita de la cola del gato
   let lastHeadY = null;
   let lastHeadVy = 0;
-  const w = { sit: 0, lie: 0, bow: 0, rear: 0, sniff: 0, carry: 0, tilt: 0 };
+  const w = { sit: 0, lie: 0, bow: 0, rear: 0, sniff: 0, carry: 0, tilt: 0, belly: 0, curl: 0 };
+  let napSide = look.seed > 0.5 ? 1 : -1; // para qué lado se da vuelta o se enrosca
   const shot = { shake: -1, roll: -1, jump: -1, jumpH: 0.5, jumpD: 0.6, spinDir: 1, paw: -1, stretch: -1, scratch: -1, give: -1, hand: 0, pre: 0 };
   const P = newPose();
   const Q = newPose();
@@ -1153,6 +1158,7 @@ function createAnimator(pet) {
     P.headRoll = 0;
     P.rootY = 0;
     P.rootPitch = 0;
+    P.tailSide = 0;
     const ex = st.excite ?? 0.4;
     P.tailCarry = cat ? 0.9 + ex * 0.3 : bunny ? 0.4 : 0.35 + ex * 0.55 + (wg.gallop * -0.25);
     P.tailCurl = look.tail === 'curl' ? 0.35 : cat ? -0.12 : -0.1;
@@ -1233,6 +1239,54 @@ function createAnimator(pet) {
       Q.tailCurl = 0.02;
       Q.tailAmp = P.tailAmp * 0.4;
       Q.tailFreq = P.tailFreq * 0.5;
+    } else if (name === 'belly') {
+      // Panza arriba, en plena siesta: el lomo en el piso, una pata trasera al cielo y la cabeza vencida para un costado.
+      const doze = Math.sin(t * 0.9 + look.seed * 6);
+      const run = smooth(clamp01((Math.sin(t * 0.37 + look.seed * 9) - 0.82) * 9)); // de a ratos corre en sueños
+      const kick = (i) => Math.sin(t * 9 + i * 1.9) * 0.16 * run;
+      Q.hipsY = 0.158 * s;
+      Q.hipsPitch = 0.04;
+      Q.chestPitch = 0;
+      Q.hipsRoll = (2.72 + doze * 0.03) * napSide;
+      Q.chestRoll = -0.32 * napSide;
+      Q.bend = 0.12 * napSide;
+      const [a, b] = napSide > 0 ? [0, 1] : [1, 0];
+      set(a, -0.5 + kick(0), 1.55 + kick(1), 0.75);
+      set(b, -0.95 + kick(2), 1.05 + kick(0), 0.8);
+      set(2 + a, 0.12 + doze * 0.04 + kick(1), 0.35, 0.25);
+      set(2 + b, -0.85 + kick(3), 1.7, 0.1);
+      Q.neckPitch = 1.05;
+      Q.neckYaw = 0;
+      Q.headPitch = -0.55;
+      Q.headYaw = 0;
+      Q.headRoll = -0.75 * napSide;
+      Q.tailCarry = -0.1;
+      Q.tailCurl = 0;
+      Q.tailAmp = 0.1 + 0.25 * run;
+      Q.tailFreq = 3;
+      Q.earPerk = 0;
+    } else if (name === 'curl') {
+      // Enroscado, con las patas recogidas, el hocico cerca de la cola y la cola alrededor.
+      const k = napSide;
+      Q.hipsY = 0.158 * s;
+      Q.hipsPitch = 0.03;
+      Q.chestPitch = 0.05;
+      Q.hipsRoll = 0.3 * k;
+      Q.chestRoll = -0.24 * k;
+      Q.bend = 0.8 * k;
+      for (const i of [0, 1]) set(i, -1.0 - 0.25 * (i ? k : -k), 2.3, -1.05);
+      for (const i of [2, 3]) set(i, -1.35, 2.42, -1.0);
+      Q.neckPitch = 0.98 + P.neckPitch * 0.15;
+      Q.neckYaw = 0.85 * k + P.neckYaw * 0.3;
+      Q.headPitch = -0.12 + P.headPitch * 0.3;
+      Q.headYaw = 0.65 * k + P.headYaw * 0.3;
+      Q.headRoll = 0;
+      Q.tailCarry = -0.85;
+      Q.tailCurl = 0.05;
+      Q.tailSide = -0.5 * k;
+      Q.tailAmp = 0.04;
+      Q.tailFreq = 2;
+      Q.earPerk = 0.1;
     } else if (name === 'bow') {
       const hp = 0.55;
       Q.hipsY = (H + 0.02) * s + Math.sin(t * 11) * 0.012 * s;
@@ -1302,7 +1356,7 @@ function createAnimator(pet) {
     scratchK = 0;
     const quiet = st.speed < 0.05 && shot.jump < 0 && shot.roll < 0 && shot.shake < 0 && !bunny;
     const want = st.want || {};
-    const busy = want.lie || want.bow || want.rear || want.sniff || want.carry || want.tilt || want.hush;
+    const busy = want.lie || want.belly || want.curl || want.bow || want.rear || want.sniff || want.carry || want.tilt || want.hush;
     idleT -= st.dt;
     if (idleT < 0) {
       idleT = 6 + Math.random() * 10;
@@ -1346,7 +1400,8 @@ function createAnimator(pet) {
     if (shot.scratch >= 0) return 'mimo';
     if (shot.stretch >= 0) return 'sueno';
     if (st.face) return st.face;
-    if (want.lie) return st.look ? 'ternura' : 'sueno';
+    if (want.belly) return st.look ? 'mimo' : 'sueno';
+    if (want.lie || want.curl) return st.look ? 'ternura' : 'sueno';
     if (want.sniff) return 'busca';
     if (want.bow || want.rear) return 'picara';
     if (want.carry) return 'orgullo';
@@ -1371,7 +1426,7 @@ function createAnimator(pet) {
     const low = S.susp.to(clampN(Math.abs(acc) * 0.004, 0.035), st.dt);
     idles(st);
     if (shot.pre > 0) shot.pre = Math.max(0, shot.pre - st.dt);
-    if (w.lie < 0.3 && w.sit < 0.5 && w.rear < 0.3 && shot.roll < 0) crouch(clampN(low, 0.09) * s + 0.07 * s * Math.sin(Math.PI * clamp01(shot.pre / 0.14)));
+    if (w.lie + w.belly + w.curl < 0.3 && w.sit < 0.5 && w.rear < 0.3 && shot.roll < 0) crouch(clampN(low, 0.09) * s + 0.07 * s * Math.sin(Math.PI * clamp01(shot.pre / 0.14)));
     // Acciones de un solo golpe.
     if (shot.jump >= 0 && shot.pre <= 0) {
       const k = clamp01(shot.jump / shot.jumpD);
@@ -1422,7 +1477,7 @@ function createAnimator(pet) {
     }
     // A los huesos.
     B.root.position.y = P.rootY;
-    B.root.rotation.x = P.rootPitch + heave * (1 - w.lie);
+    B.root.rotation.x = P.rootPitch + heave * (1 - Math.min(1, w.lie + w.belly + w.curl));
     B.root.rotation.z = st.bank || 0;
     B.hips.position.y = P.hipsY;
     // La cola contenta mueve toda la cadera, y el pecho compensa.
@@ -1457,7 +1512,7 @@ function createAnimator(pet) {
       const y = S.tail[i].to(clampN((st.turn || 0) * -0.13, 0.5) * far, st.dt);
       const x = S.tailX[i].to(clampN(acc * -0.02, 0.3) * far, st.dt, clampN(vy, 2) * -0.05 * far);
       b.rotation.x = (i === 0 ? P.tailCarry : P.tailCurl) + Math.cos(t * P.tailFreq * 0.5 - i * 0.5) * 0.04 * P.tailAmp + x;
-      b.rotation.y = wave * a + y + tip * far * far;
+      b.rotation.y = wave * a + y + tip * far * far + P.tailSide;
       b.rotation.z = wave * a * 0.22;
     });
     // Parpadeo (y el parpadeo lento de los gatos, que es su manera de decir que te quieren).
@@ -1504,19 +1559,20 @@ function createAnimator(pet) {
       if (name === 'paw' || name === 'stretch' || name === 'scratch') shot[name] = 0;
       if (name === 'give') { shot.give = 0; shot.hand = o.hand ? 1 : 0; shot.scratch = -1; } // la patita, a quien se la pide
     },
-    // `st`: { speed, turn, look, excite, bank, want: { sit, lie, bow, rear, sniff, carry, tilt } }
+    // `st`: { speed, turn, look, excite, bank, want: { sit, lie, bow, rear, sniff, carry, tilt, belly, curl, side } }
     update(dt, st) {
       t += dt;
       st.dt = dt;
       base(dt, st);
       const want = st.want || {};
+      if (want.side && w.belly + w.curl < 0.05) napSide = want.side; // (la siesta de a dos: uno mirando al otro)
       for (const k in w) {
         // A ritmo parejo; la curva suave de `smooth` le pone el arranque y la llegada.
-        const rate = k === 'lie' ? 1.7 : k === 'sit' ? 2.3 : 4;
+        const rate = k === 'lie' || k === 'curl' ? 1.7 : k === 'belly' ? 1.1 : k === 'sit' ? 2.3 : 4;
         const to = want[k] ? 1 : 0;
         const b4 = w[k];
         w[k] = to > b4 ? Math.min(1, b4 + dt * rate) : Math.max(0, b4 - dt * rate);
-        if ((k === 'sit' || k === 'lie') && b4 < 0.9 && w[k] >= 0.9) S.susp.v += 0.35; // se deja caer
+        if ((k === 'sit' || k === 'lie' || k === 'curl') && b4 < 0.9 && w[k] >= 0.9) S.susp.v += 0.35; // se deja caer
         if (w[k] > 0.002) mixPose(P, actionPose(k), smooth(w[k]));
       }
       if (shot.give >= 0) {

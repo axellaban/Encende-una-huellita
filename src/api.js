@@ -104,6 +104,15 @@ function makeLocal() {
   // Las destacadas siempre vienen del código; acá sólo guardamos sus contadores.
   const featured = () => FEATURED.map((f) => ({ ...f, candles: 0, flowers: 0, gifts: 0, glow: 0, lastGifts: [], createdAt: 0, ...(db.counters[f.id] || {}) }));
   const all = () => [...featured(), ...db.memorials];
+  // Los lugares de las destacadas son suyos: si acá había otra huellita (se sumó una destacada nueva), pasa al primero libre.
+  const starSlots = new Set(FEATURED.map((f) => f.slot));
+  const freeSlot = (want = 0) => {
+    const used = new Set([...starSlots, ...db.memorials.map((m) => m.slot)]);
+    let s = used.has(want) ? 0 : want;
+    while (used.has(s)) s++;
+    return s;
+  };
+  for (const m of db.memorials) if (starSlots.has(m.slot)) m.slot = freeSlot();
   let warned = false;
   const persist = () => {
     try { localStorage.setItem(LS_KEY, JSON.stringify(db)); } catch {
@@ -140,9 +149,7 @@ function makeLocal() {
       };
     },
     async create(data) {
-      const used = new Set(db.memorials.map((m) => m.slot));
-      let slot = Number.isInteger(data.slot) && data.slot >= 0 && !used.has(data.slot) ? data.slot : 0;
-      while (used.has(slot)) slot++;
+      const slot = freeSlot(Number.isInteger(data.slot) && data.slot >= 0 ? data.slot : 0);
       const m = {
         id: Math.random().toString(36).slice(2, 10), slot, name: data.name.trim().slice(0, 30), species: data.species,
         message: (data.message || '').slice(0, 200), birthday: data.birthday || null, passedDay: data.passedDay || null,

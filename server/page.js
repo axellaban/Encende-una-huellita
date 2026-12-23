@@ -26,7 +26,8 @@ export async function pageMeta(store, id, { origin, de = '' } = {}) {
   const name = clean(m.name, 30) || 'una huellita';
   const who = clean(de, 40);
   const candles = Number(m.candles) || 0;
-  const title = `En memoria de ${name} 🕯️`;
+  const intro = f?.intro ? `${name}, ${f.intro}` : `En memoria de ${name}`;
+  const title = `${intro} 🕯️`;
   const description = who
     ? `${who} encendió una vela por ${name} y te invita a encender la tuya 🕯️ Es gratis y lleva un segundo.`
     : candles > 1
@@ -34,7 +35,7 @@ export async function pageMeta(store, id, { origin, de = '' } = {}) {
       : `Encendé una vela por ${name} 🕯️ Un jardín de luz para recordar a las mascotas que amamos 🐾`;
   return {
     title,
-    pageTitle: `En memoria de ${name} · ${SITE}`,
+    pageTitle: `${intro} · ${SITE}`,
     description,
     image: abs(image),
     // Medidas y tipo sólo si los sabemos de verdad (con la foto, que la red la mida sola).

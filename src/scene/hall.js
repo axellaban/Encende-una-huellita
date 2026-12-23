@@ -430,7 +430,7 @@ function blanketGeometry() {
   g.computeVertexNormals();
   return g;
 }
-function sarapeBlanketTexture() {
+export function sarapeBlanketTexture() {
   return canvasTex(256, 512, (g) => {
     g.clearRect(0, 0, 256, 512);
     const cols = ['#b3203f', '#e8a02c', '#f4e6cb', '#1f8f8a', '#6a2f86', '#d9532c', '#f4e6cb', '#23508a'];
@@ -2368,9 +2368,9 @@ export function buildHall(scene, colliders, tier, kit = null) {
       s.name.material.needsUpdate = true;
       // La plaquita de adentro lleva sus años (el nombre ya está en la placa dorada de abajo).
       const years = [m.birthYear, m.passedYear].filter(Boolean);
-      s.yearsText = years.length === 2 ? `${years[0]} – ${years[1]}` : years.length ? `🌈 ${years[0]}` : '';
-      if (s.innerName && s.yearsText) {
-        const ilt = labelTexture(s.yearsText, { w: 460, h: 96, font: '400 54px "Young Serif", Georgia, serif', bg: 'rgba(245,235,214,0.98)', fg: '#2b1b10' });
+      s.yearsText = years.length === 2 ? `${years[0]} – ${years[1]}` : years.length ? `🌈 ${years[0]}` : m.intro ? m.intro[0].toUpperCase() + m.intro.slice(1) : '🐾'; // (sin años: que la plaquita no quede en blanco)
+      if (s.innerName) {
+        const ilt = labelTexture(s.yearsText, { w: 460, h: 96, font: `400 ${s.yearsText.length > 14 ? 42 : 54}px "Young Serif", Georgia, serif`, bg: 'rgba(245,235,214,0.98)', fg: '#2b1b10' });
         s.textures.push(ilt);
         s.innerName.material.map = ilt;
         s.innerName.material.needsUpdate = true;

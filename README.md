@@ -33,6 +33,8 @@ ofrenda, encendé una vela, dejá flores y firmá su libro de visitas.
   huellitas del muro (Luca incluido): zoomies, se persiguen, se invitan a jugar con una reverencia,
   luchan parados en dos patas, se sacan la pelota, ruedan panza arriba, descansan y vienen a saludarte.
   Cada uno se parece a su mascota (pelaje, orejas y tamaño que eligió la familia).
+- **Luca y Alf, juntos**: los compañeros de siempre duermen la siesta en una mantita al costado de la entrada, juegan entre ellos
+  y, si sacás a pasear a uno, el otro se suma.
 - **Sacar a pasear**: desde la ficha de tu mascota (o la de Luca) su espíritu sale del marco como una
   lucecita y te acompaña: trota a tu lado, se adelanta a olfatear, se sienta cuando parás, se echa si
   te quedás mucho y se va a jugar al Prado. Tirale la pelota (te la trae), llamalo o acaricialo.
@@ -220,7 +222,7 @@ La base conserva el historial de diarios, mensajes, regalitos, notas y gestos si
 anteriores cuando llegan nuevos. La interfaz muestra los más recientes; consultar los anteriores
 con paginación sigue pendiente. La presencia se actualiza cada 5–12 segundos.
 
-## Cambiar los datos de Luca
+## Cambiar los datos de Luca y Alf
 
 Están en [`server/seed.js`](server/seed.js): nombre, foto, cumpleaños, día que partió y mensaje.
 Para la foto, poné el archivo en `public/huellitas/luca.jpg` y escribí `photo: '/huellitas/luca.jpg'`.
@@ -291,7 +293,7 @@ src/scene/textures.js   Texturas dibujadas en canvas
 server/core.js          La API (independiente del servidor)
 server/store.js         Datos sobre Redis (Upstash o emulador local)
 server/kv/              Cliente REST de Upstash y emulador de Redis
-server/seed.js          Huellitas destacadas (Luca)
+server/seed.js          Huellitas destacadas (Luca y Alf)
 server/glow.js          Reglas del Glow, regalitos, frases y gestos
 server/plans.js         Funciones que serán pagas (hoy gratis) y fondos
 server/looks.js         Pelajes, orejas y tamaños (formulario, 3D y validación)

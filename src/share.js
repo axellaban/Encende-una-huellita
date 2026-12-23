@@ -46,6 +46,9 @@ export function shareUrl(id, { invite = false, name = '' } = {}) {
   return u.toString();
 }
 
+// Lo que va arriba del nombre en las tarjetas (`intro`: server/seed.js).
+export const introOf = (m) => (m.intro ? m.intro[0].toUpperCase() + m.intro.slice(1) : 'En memoria de');
+
 const loadImg = (src) => new Promise((res) => {
   const i = new Image();
   i.crossOrigin = 'anonymous';
@@ -125,7 +128,7 @@ export async function drawOgCard(m, photoSrc) {
   g.textAlign = 'left';
   g.fillStyle = '#ffd9a8';
   g.font = '700 46px Caveat, cursive';
-  g.fillText('En memoria de', x, 196);
+  g.fillText(introOf(m), x, 196);
   g.fillStyle = '#ffffff';
   let size = 128;
   const nameFont = () => `italic 600 ${size}px "Cormorant Garamond", Georgia, serif`;
@@ -411,7 +414,7 @@ export async function drawKeepsake(m, photoSrc, { dates = '', years = '', link =
   g.textAlign = 'center';
   g.fillStyle = '#8a4b22';
   g.font = '700 46px Caveat, cursive';
-  g.fillText('En memoria de', ax, top + ah + 96);
+  g.fillText(introOf(m), ax, top + ah + 96);
   let size = 120;
   g.font = `italic 600 ${size}px "Cormorant Garamond", Georgia, serif`;
   while (g.measureText(m.name).width > W - 160 && size > 60) { size -= 6; g.font = `italic 600 ${size}px "Cormorant Garamond", Georgia, serif`; }

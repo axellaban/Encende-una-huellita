@@ -189,6 +189,12 @@ async function full(b, tag, dev) {
   await p.evaluate(() => document.querySelector('#sheet-x').click());
   await wait(p, 900);
   check(tag, 'cerrar la ficha vuelve al obituario', await p.evaluate(() => !document.querySelector('#obit').hidden));
+  // Nada tapa el nombre ni las palabras (el cartel de «Agregar a inicio» espera a que vuelvas al jardín).
+  check(tag, 'nada tapa el obituario', await p.evaluate(() => ['#obit-name', '#obit-msg', '#obit-pal'].every((s) => { const r = document.querySelector(s).getBoundingClientRect(); return document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)?.closest('#obit'); })));
+  // Alf, el compañero de Luca: un botón lleva de uno al otro.
+  await tap(p, tag, '#obit-pal', 'a Alf');
+  check(tag, 'de Luca a Alf, su compañero', await p.waitForFunction(() => document.querySelector('#obit-name').textContent === 'Alf' && /Con Luca/.test(document.querySelector('#obit-pal').textContent), null, { timeout: 15000 * SLOW }).then(() => true, () => false), await text(p, '#obit-name'));
+  await wait(p, 1500);
   await p.evaluate(() => document.querySelector('#obit-back').click());
   await wait(p, 2500);
   check(tag, '"‹" vuelve al jardín', await p.evaluate(() => document.querySelector('#obit').hidden && !document.body.classList.contains('sheet-open')));
@@ -196,6 +202,16 @@ async function full(b, tag, dev) {
   const taught = await p.waitForFunction(() => !document.querySelector('#hint').classList.contains('gone') && /camin/i.test(document.querySelector('#hint-text').textContent), null, { timeout: 20000 * SLOW }).then(() => true, () => false);
   check(tag, 'primeros pasos: enseña a caminar', taught, await p.evaluate(() => document.querySelector('#hint-text').textContent));
   await p.evaluate(() => window.__huellita.firstSteps.known());
+
+  // Luca y Alf duermen la siesta en su mantita, al costado de la entrada: se los acaricia sin despertarlos.
+  await p.evaluate(() => { const H = window.__huellita; H.spirits.startNap(true); H.controls.placePlayer(new H.THREE.Vector3(-4, 0, 8), new H.THREE.Vector3(-5.6, 0, 6.7)); H.controls.snapFollow(); });
+  const napBtn = await p.waitForFunction(() => /Acariciar a Luca y Alf/.test(document.querySelector('#act-lbl').textContent), null, { timeout: 15000 * SLOW }).then(() => true, () => false);
+  check(tag, 'Luca y Alf duermen la siesta juntos', napBtn, await text(p, '#act-lbl'));
+  if (napBtn) {
+    await p.evaluate(() => document.querySelector('#act-btn').click());
+    await wait(p, 1200);
+    check(tag, 'se los acaricia sin despertarlos', await p.evaluate(() => { const q = window.__huellita.spirits.pack.filter((a) => a.pal); return q.length === 2 && q.every((a) => a.state === 'siesta' && [a.pos.x, a.pos.y, a.pos.z].every(Number.isFinite)); }));
+  }
 
   // Sumar una mascota con foto y "cómo era".
   await hub(p, tag, '[data-then="add"]', 'Sumar mascota');

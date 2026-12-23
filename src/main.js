@@ -57,7 +57,7 @@ import { createAir } from './scene/air.js';
 import { createMist } from './scene/mist.js';
 import { FURS, PATTERNS, COATS, EARS, TAILS, EYES, SIZES, SNOUTS, PERSONALITIES } from '../server/looks.js';
 import { createFirstSteps } from './firststeps.js';
-import { arrival, viaRef, myRef, shareUrl, uploadOgCard, drawOgCard, drawKeepsake, OG_VERSION } from './share.js';
+import { arrival, viaRef, myRef, shareUrl, uploadOgCard, drawOgCard, drawKeepsake, introOf, OG_VERSION } from './share.js';
 import { contentRect, drawCover } from './photoTrim.js';
 import { createTome } from './scene/tome.js';
 import { canvasBlob, saveImage, shareImage, copyText, whatsappUrl, isIOS } from './saveimg.js';
@@ -1191,7 +1191,8 @@ async function refresh(pending = null) {
   const r = await (pending || api.list());
   lastFull = Date.now();
   const hid = hiddenSet('m');
-  memorials = r.memorials.filter((m) => m.featured || !hid.has(m.id));
+  // Las destacadas, primero y en el orden de seed.js: así «la destacada» es siempre Luca.
+  memorials = [...FEATURED.map((f) => r.memorials.find((m) => m.id === f.id)).filter(Boolean), ...r.memorials.filter((m) => !m.featured && !hid.has(m.id))];
   if (walking) {
     const w = memorials.find((m) => m.id === walking.id);
     if (!w) stopWalk();
@@ -1226,7 +1227,7 @@ function treeList() {
   const day = Math.floor(Date.now() / 86400000);
   const turn = (m) => { let h = day; for (const ch of m.id) h = (Math.imul(h, 31) + ch.charCodeAt(0)) >>> 0; return h; };
   const rank = (m) => (m.featured ? 0 : isMine(m) ? 1 : 2);
-  return memorials.filter((m) => m.photo).sort((a, b) => rank(a) - rank(b) || turn(a) - turn(b));
+  return memorials.filter((m) => m.photo).sort((a, b) => rank(a) - rank(b) || (a.featured ? 0 : turn(a) - turn(b)));
 }
 
 function renderStats(s) {
@@ -1805,11 +1806,17 @@ function setObit(on, m = current, fresh = false) {
     obitHintT = setTimeout(() => { hint.hidden = true; }, 7000);
   }
 }
+// El compañero de siempre de una huellita (Luca y Alf): un botón lleva de una a la otra.
+const palOf = (m) => (m?.pal && memorials.find((x) => x.id === m.pal)) || null;
+const visitPal = () => { const p = palOf(current); if (p) { haptic(8); visit(p); } };
 function fillObit(m) {
   $('#obit-name').textContent = m.name || '';
   const y = [m.birthYear, m.passedYear].filter(Boolean);
   $('#obit-years').textContent = y.length === 2 ? `${y[0]} – ${y[1]}` : y.length ? `🌈 ${y[0]}` : '';
   $('#obit-msg').textContent = m.message ? `“${m.message}”` : '';
+  const pal = palOf(m);
+  $('#obit-pal').hidden = !pal;
+  if (pal) $('#obit-pal').textContent = `🐾 Con ${pal.name}, su compañero ›`;
   // Quiénes le encendieron una vela (los últimos nombres y cuántos más).
   const lit = $('#obit-lit');
   const names = [];
@@ -1882,6 +1889,8 @@ $('#obit-back').onclick = () => { haptic(6); closeSheet(); };
 $('#obit-prev').onclick = () => obitStep(-1);
 $('#obit-next').onclick = () => obitStep(1);
 $('#obit-lit').onclick = () => obitExpand('#s-candles-who');
+$('#obit-pal').onclick = visitPal;
+$('#s-pal').onclick = visitPal;
 $('#obit-photo').onclick = () => { closeSheet(); photoMode(); };
 $('#obit-dock').onclick = (e) => {
   const b = e.target.closest('button[data-do]');
@@ -1983,6 +1992,9 @@ function fillSheet(m) {
   if (m.birthYear && m.passedYear) bits.push(`${m.passedYear - m.birthYear} años de amor`);
   $('#s-meta').textContent = bits.filter(Boolean).join(' · ');
   $('#s-msg').textContent = m.message ? `“${m.message}”` : '';
+  const pal = palOf(m);
+  $('#s-pal').hidden = !pal;
+  if (pal) $('#s-pal').textContent = `🐾 Con ${pal.name}, su compañero`;
   const tag = isBirthday(m) ? '🎂 Hoy es su cumpleaños' : m.slot >= 0 ? `Piso ${floorOf(m) + 1}` : m.featured ? 'Huellita destacada' : '';
   $('#s-tag').textContent = tag;
   $('#s-tag').hidden = !tag;
@@ -2377,7 +2389,7 @@ async function shareLinkNow() {
   const url = shareUrl(current.id, { invite: true, name: shareName() });
   const text = inviteText(current);
   if (navigator.share && (coarse || isIOS)) {
-    try { await navigator.share({ title: `En memoria de ${current.name}`, text, url }); } catch { /* cancelado */ }
+    try { await navigator.share({ title: current.intro ? `${current.name}, ${current.intro}` : `En memoria de ${current.name}`, text, url }); } catch { /* cancelado */ }
     return;
   }
   if (await copyText(`${text}\n👉 ${url}`)) toast('💌 Link copiado. Pegalo en WhatsApp o donde quieras.');
@@ -3066,7 +3078,7 @@ async function heartbeat() {
       const r = await api.heartbeat({
         sid: visitor.sid, visitor: visitor.name, hue: visitorHue,
         x: pos.x, z: pos.z, ry: controls?.player.heading ?? 0, fl: currentFloor(), ...(g || {}),
-        ...(walking ? { pet: { n: walking.name, sp: walking.species, ...(walking.look || {}) } } : {}),
+        ...(walking ? { pet: { n: walking.name, sp: walking.species, ...(walking.look || {}), ...(walking.featured ? { id: walking.id } : {}) } } : {}),
         since: seq,
       });
       $('#here').textContent = Math.max(1, r.here);
@@ -3205,7 +3217,13 @@ function maybeInstallCard() {
   if (!installPrompt && !ios) return;
   $('#install-hint').textContent = ios && !installPrompt ? 'Tocá Compartir (el cuadrado con la flechita) y después “Agregar a inicio”.' : 'Abrila con un toque, como una app, y volvé a visitarlos cuando quieras.';
   $('#install-yes').hidden = !installPrompt;
-  setTimeout(() => { $('#install-card').hidden = false; }, 3500);
+  // Recién cuando volvés al jardín: arriba de una huellita le tapaba el nombre y las palabras de su familia.
+  const show = () => {
+    const c = document.body.classList;
+    if (document.querySelector('dialog[open]') || ['sheet-open', 'obit-mode', 'sleighing', 'escena', 'en-tren', 'story'].some((k) => c.contains(k))) return setTimeout(show, 1500);
+    $('#install-card').hidden = false;
+  };
+  setTimeout(show, 3500);
 }
 $('#install-yes').onclick = async () => {
   $('#install-card').hidden = true;
@@ -3722,6 +3740,9 @@ function computeAction() {
     if (m) return { kind: 'visit', ic: '🕯️', lbl: m.name, key: `v:${m.id}`, run: () => visitHere(m, cell.photo) };
     if (!cell.id) return { kind: 'add', ic: '＋', lbl: 'Sumar a tu mascota', key: `va:${cell.corridor ?? ''}`, run: () => addFromCell(cell.corridor) };
   }
+  // Luca y Alf en la mantita: se los puede acariciar sin despertarlos.
+  const nap = currentFloor() === 0 && !P.moving && spirits?.napping(P.pos);
+  if (nap) return { kind: 'pet', ic: '🐾', lbl: `Acariciar a ${nap.map((a) => a.name).sort((a, b) => b.localeCompare(a)).join(' y ')}`, key: 'nap', run: () => petNap(nap) };
   // La ofrenda central del salón: se la ofrece desde la entrada si la mirás.
   const fd = Math.hypot(EASEL_POS.x - P.pos.x, EASEL_POS.z - P.pos.z);
   const ff = ((EASEL_POS.x - P.pos.x) * Math.sin(P.heading) + (EASEL_POS.z - P.pos.z) * Math.cos(P.heading)) / Math.max(fd, 1e-3);
@@ -4264,7 +4285,7 @@ async function drawShareCard(m) {
   // Fuentes que la página ya carga (antes usaba Lobster, que no se carga, y salía en letra genérica).
   await document.fonts?.load('italic 600 150px "Cormorant Garamond"').catch(() => {});
   g.font = 'italic 600 70px "Cormorant Garamond", Georgia, serif';
-  g.fillText('En memoria de', W / 2, 1290);
+  g.fillText(introOf(m), W / 2, 1290);
   g.fillStyle = '#ffffff';
   g.font = 'italic 600 160px "Cormorant Garamond", Georgia, serif';
   g.fillText(m.name, W / 2, 1450, W - 120);
@@ -5724,7 +5745,7 @@ function lightEve() {
   const c = xmas.ornaments.center;
   // Luca, las tuyas y después las demás: hasta 24 para que se lean y no pesen.
   const rank = (m) => (m.featured ? 0 : isMine(m) ? 1 : 2);
-  const list = [...memorials].sort((a, b) => rank(a) - rank(b) || (b.candles || 0) - (a.candles || 0)).slice(0, 24);
+  const list = [...memorials].sort((a, b) => rank(a) - rank(b) || (a.featured ? 0 : (b.candles || 0) - (a.candles || 0))).slice(0, 24);
   bells(7);
   haptic([10, 60, 10, 60, 20]);
   me?.offer();
@@ -6292,7 +6313,8 @@ function tapSpirit(a) {
   if (petting) spirits.cuddle(a); else spirits.poke(a);
   haptic([8, 30, 8]);
   avatars?.floatAt('🤍', a.pos.clone().setY(0.9 * a.s + 0.3));
-  const line = pick(VIBE_LINES[a.vibe] || SPIRIT_LINES);
+  const napper = a.state === 'siesta' && a.want.lie === undefined && a.want[a.nap];
+  const line = napper ? 'suspira dormido y sigue soñando 💤' : pick(VIBE_LINES[a.vibe] || SPIRIT_LINES);
   if (a === spirits.companion) {
     // Si está cerca, tu personaje se agacha a acariciarlo.
     const P = controls.player;
@@ -6310,6 +6332,18 @@ function tapSpirit(a) {
   else toast(a.kind === 'gato' ? `🐱 Un gatito de luz ${line}` : `🐶 Un perrito de luz ${line}`);
 }
 
+function petNap(two) {
+  const P = controls.player;
+  const [a, b] = two;
+  P.heading = Math.atan2((a.pos.x + b.pos.x) / 2 - P.pos.x, (a.pos.z + b.pos.z) / 2 - P.pos.z);
+  me.pet();
+  me.feel('ternura', 5);
+  haptic([8, 30, 8]);
+  for (const q of two) { spirits.poke(q); avatars?.floatAt('🤍', q.pos.clone().setY(0.75)); }
+  petVoice(a.kind);
+  toast(`💤 ${two.map((q) => q.name).sort((x, y) => y.localeCompare(x)).join(' y ')} duermen la siesta juntos`, null, true);
+}
+
 function wireSpirits() {
   const told = new Set();
   const once = (k, fn) => { if (!told.has(k)) { told.add(k); fn(); } };
@@ -6325,6 +6359,8 @@ function wireSpirits() {
     if (type === 'scent') { petVoice(a.kind); once('scent', () => toast(`🐾 ${a.name} olfateó algo…`, null, true)); return; }
     if (type === 'found') { sparkle(); return; }
     if (type === 'gave') return gotFind(a);
+    if (type === 'pal') { petVoice(a.kind); once('pal', () => toast(`🐾 ${a.name} se suma al paseo`, null, true)); return; }
+    if (type === 'palplay') { petVoice(a.kind); return; }
     if (type === 'snowhunt') { if (a.role === 'companion') once('snowhunt', () => toast(`❄️ ${a.name} busca la bola de nieve… ¿dónde está?`, null, true)); return; }
     if (type === 'reunion') {
       // Te das vuelta hacia tu mascota, la abrazás y sale el corazón.

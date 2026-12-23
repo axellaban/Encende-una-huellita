@@ -1,5 +1,5 @@
 // Laboratorio: personajes y mascotas de cerca, con la luz y el bloom del jardín.
-// npm run dev → /lab/cerca.html?que=perros|gatos|otros|gente  (&pose=sit &t=1.5 congela &ultra &navidad &giro=0.6 &d=1)
+// npm run dev → /lab/cerca.html?que=perros|gatos|otros|gente  (&pose=sit &poses=belly,curl &t=1.5 congela &ultra &navidad &giro=0.6 &d=1)
 import * as THREE from 'three';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
@@ -50,8 +50,11 @@ const SETS = {
   ].map((look) => ({ species: 'gato', look: { size: 'l', ...look } })),
 };
 SETS.otros = [{ species: 'otro', look: { fur: 'crema' } }, { species: 'otro', look: { fur: 'marron', pattern: 'bicolor' } }, { species: 'otro', look: { fur: 'blanco' } }];
-SETS.luca = [];
-{ const { FEATURED } = await import('../server/seed.js').catch(() => ({})); const f = (Array.isArray(FEATURED) ? FEATURED : Object.values(FEATURED || {}))[0]; if (f) SETS.luca = [f, f, f]; }
+// Las destacadas, por su id (que=luca, que=alf): con &solo, una sola; que=juntos, todas en fila.
+const { FEATURED } = await import('../server/seed.js');
+for (const f of FEATURED) SETS[f.id] = q.has('solo') ? [f] : [f, f, f];
+SETS.juntos = FEATURED;
+if (q.get('look')) for (const k in SETS) SETS[k] = SETS[k].map((f) => ({ ...f, look: { ...f.look, ...JSON.parse(q.get('look')) } }));
 const items = [];
 if (que === 'gente') {
   [30, 150, 212, 364 + 40, 720 + 281, 1080 + 7].forEach((hue, i) => {
@@ -70,10 +73,10 @@ if (que === 'gente') {
   SETS[que].forEach((m, i) => {
     const pet = createPet({ ...lookFor({ id: `m${i}`, ...m }), ...(q.get('ropa') ? { wear: q.get('ropa').split(',')[i % q.get('ropa').split(',').length] } : {}) });
     pet.group.position.set(((i % 3) - 1) * 1.15, 0, Math.floor(i / 3) * -1.35);
-    pet.group.rotation.y = giro;
+    pet.group.rotation.y = q.get('giros') ? Number(q.get('giros').split(',')[i]) : giro;
     scene.add(pet.group);
     const V = { walk: 0.8, trot: 1.9, gallop: 4.2 };
-    items.push((dt) => pet.anim.update(dt, { speed: (V[pose] || 0) * pet.s, turn: 0, excite: q.has('feliz') ? 1 : 0.2, want: { [pose]: true } }));
+    items.push((dt) => pet.anim.update(dt, { speed: (V[pose] || 0) * pet.s, turn: 0, excite: q.has('feliz') ? 1 : 0.2, want: { [q.get('poses')?.split(',')[i] || pose]: true, side: Number(q.get('lado')) || 0 } }));
   });
 }
 const d = Number(q.get('d') || 1);

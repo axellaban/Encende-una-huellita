@@ -22,9 +22,9 @@ scene.add(dl);
 setTufts(1);
 await loadPetKit();
 const que = q.get('que') || 'luca';
-const F = Array.isArray(FEATURED) ? FEATURED[0] : Object.values(FEATURED)[0];
+const F = FEATURED.find((f) => f.id === que); // luca, alf
 const extra = q.get('look') ? JSON.parse(q.get('look')) : {};
-const m = que === 'luca' ? F : { id: 'cara', species: que, look: { fur: que === 'gato' ? 'naranja' : 'caramelo', size: 'm', ears: 'down', coat: 'normal', pattern: que === 'gato' ? 'tabby' : 'solid', eyes: que === 'gato' ? 'green' : 'honey', ...extra } };
+const m = F || { id: 'cara', species: que, look: { fur: que === 'gato' ? 'naranja' : 'caramelo', size: 'm', ears: 'down', coat: 'normal', pattern: que === 'gato' ? 'tabby' : 'solid', eyes: que === 'gato' ? 'green' : 'honey', ...extra } };
 const names = q.get('caras')?.split(',') || Object.keys(FACES);
 const cols = Number(q.get('cols')) || Math.ceil(Math.sqrt(names.length * 1.2));
 const rows = Math.ceil(names.length / cols);

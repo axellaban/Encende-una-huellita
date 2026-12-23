@@ -9,6 +9,7 @@ import { EASEL_POS, ALTAR_SCALE } from './hall.js';
 import { pawTexture, chalkboardTexture, glowTexture, labelTexture, woodTexture, twoSided } from './textures.js';
 import { picadoBanner, PALETTE, PICADO_COLORS, marigoldGeometry, marigoldMaterial } from './muertos.js';
 import { releaseAfterUpload } from './release.js';
+import { createNapSpot } from './napspot.js';
 import { buildRiver } from './river.js';
 import { paperLantern, flickerLantern } from './lanterns.js';
 
@@ -221,6 +222,8 @@ export function createCozy(scene, tier, colliders, ground = scene, kit = null) {
     g.add(bowl, water, base, ball);
     ground.add(g);
   }
+
+  createNapSpot(ground); // la mantita donde duermen la siesta Luca y Alf
 
   // ---------- pétalos que caen ----------
   {

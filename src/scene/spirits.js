@@ -7,8 +7,9 @@ import { createPet, lookFor } from './petRig.js';
 import { glowTexture, bubbleTexture } from './textures.js';
 import { createLeash } from './leash.js';
 import { DAY_U } from './daylight.js';
-import { HALL_CENTER, HALL_RADIUS, ROOM_R, GARDEN_RADIUS, MEADOW, MEADOW_R, BRIDGE, PLAZA, PATH_HALF, creekZ, onBridge, inWater, inWet, groundY, onIce, waterY, wadeDepth } from './world.js';
+import { HALL_CENTER, HALL_RADIUS, ROOM_R, GARDEN_RADIUS, MEADOW, MEADOW_R, BRIDGE, PLAZA, PATH_HALF, creekZ, onBridge, inWater, inWet, groundY, onIce, waterY, wadeDepth, NAP_SPOT } from './world.js';
 import { SLOTS_PER_FLOOR } from './hall.js';
+import { FEATURED } from '../../server/seed.js';
 
 export { MEADOW, MEADOW_R };
 
@@ -288,6 +289,8 @@ function makeAgent(look, info) {
     role: 'pack',
     name: info.name || '',
     memorialId: info.memorialId || null,
+    pal: info.pal || null, // su compañero de siempre (id de la otra huellita): juegan, pasean y duermen la siesta juntos
+    nap: info.nap || 'curl', // cómo se acuesta en la siesta: 'belly' (panza arriba) o 'curl' (enroscado)
     kind: look.kind,
     label: null,
     rim: new THREE.Color(look.rim),
@@ -480,7 +483,7 @@ export function createSpirits(scene, { blocked, tier }) {
       let vz = Math.cos(dHead);
       // Esquivar a los otros espíritus (los tímidos guardan un poquito más de distancia).
       for (const b of [...pack, companion, ...remotes.values()]) {
-        if (!b || b === a || b === a.d.partner) continue;
+        if (!b || b === a || b === a.d.partner || (a.state === 'siesta' && b === a.d.nap.pal)) continue;
         const ox = a.pos.x - b.pos.x;
         const oz = a.pos.z - b.pos.z;
         const od = Math.hypot(ox, oz);
@@ -488,7 +491,7 @@ export function createSpirits(scene, { blocked, tier }) {
         if (od < min && od > 1e-3) { vx += (ox / od) * (1 - od / min) * 1.6; vz += (oz / od) * (1 - od / min) * 1.6; }
       }
       // Límites según la zona donde juega cada espíritu.
-      if (isMeadowRole(a.role)) {
+      if (isMeadowRole(a.role) && a.state !== 'escort' && a.state !== 'siesta') {
         const hx = a.pos.x - HALL_CENTER.x;
         const hz = a.pos.z - HALL_CENTER.z;
         const hd = Math.hypot(hx, hz) || 1;
@@ -522,6 +525,8 @@ export function createSpirits(scene, { blocked, tier }) {
       const rd = Math.hypot(a.pos.x, a.pos.z);
       if (up && rd > GARDEN_RADIUS - 3 && a.pos.y < 2) { vx -= (a.pos.x / rd) * 1.2; vz -= (a.pos.z / rd) * 1.2; }
       dHead = Math.atan2(vx, vz);
+      // Si se topó con un poste o una pared, prueba un ratito por el costado.
+      if (a.d.dodgeT > 0) { a.d.dodgeT -= dt; dHead += a.d.dodge; }
     }
     const dh = wrap(dHead - a.heading);
     const maxTurn = lerp(6, 2.6, clamp(a.speed / (4 * a.s), 0, 1));
@@ -542,7 +547,10 @@ export function createSpirits(scene, { blocked, tier }) {
       const nz = a.pos.z + Math.cos(a.heading) * st;
       const body = 0.18 * a.s;
       // (Si quedó adentro de algo, que pueda salir caminando.)
-      if (!blocked(nx, nz, body) || blocked(a.pos.x, a.pos.z, body)) { a.pos.x = nx; a.pos.z = nz; }
+      const wall = blocked(nx, nz, body);
+      a.d.bump = wall ? (a.d.bump || 0) + dt : Math.max(0, (a.d.bump || 0) - dt);
+      if (a.d.bump > 0.3) { a.d.bump = 0; a.d.dodge = (R() < 0.5 ? -1 : 1) * (1 + R() * 0.7); a.d.dodgeT = 0.5 + R() * 0.7; }
+      if (!wall || blocked(a.pos.x, a.pos.z, body)) { a.pos.x = nx; a.pos.z = nz; }
       else if (!blocked(nx, a.pos.z, body)) a.pos.x = nx;
       else if (!blocked(a.pos.x, nz, body)) a.pos.z = nz;
       else a.speed *= 0.3;
@@ -614,6 +622,7 @@ export function createSpirits(scene, { blocked, tier }) {
     present: (a) => (a.d.pose ? 'alegria' : a.d.petted ? (a.t < 0.35 ? 'alegria' : a.t < 2.9 ? 'mimo' : 'ternura') : a.t < 1.2 ? 'alegria' : 'ternura'),
     poked: () => 'sorpresa',
     dance: () => 'alegria',
+    siesta: (a) => (a.d.nap?.petT > 0 ? 'mimo' : null),
     greet: (a) => (a.t < 0.6 ? 'sorpresa' : a.want.tilt ? 'curiosa' : 'alegria'),
     seek: (a) => (a.d.phase === 0 ? (a.d.pt < 0.6 ? 'sorpresa' : 'atenta') : a.d.phase === 1 ? 'busca' : a.d.phase === 2 ? 'orgullo' : 'ternura'),
     follow: (a) => {
@@ -891,6 +900,7 @@ export function createSpirits(scene, { blocked, tier }) {
         a.look = tmp.copy(L.pos).setY(0.4);
         if (!running) {
           if (dist2(a.pos, L.pos) < 2.6 && free(L) && L.kind === 'perro' && L.role !== 'companion' && R() < 0.7) { go(a, 'wrestle', L); go(L, 'wrestle', a); return null; }
+          if (a.pal && a.pal === L.memorialId && dist2(a.pos, L.pos) > 2.2) { a.goal = { x: L.pos.x, z: L.pos.z, speed: 2.6 * a.s, stop: 1.1 }; return a.t > a.dur; }
           return true;
         }
         const lead = clamp(dist2(a.pos, L.pos) / 6, 0.1, 0.6);
@@ -944,6 +954,10 @@ export function createSpirits(scene, { blocked, tier }) {
         if (a.t > a.dur) {
           a.want = {};
           a.d.partner = null;
+          if (a.pal && a.pal === p.memorialId && (a === companion || p === companion)) {
+            for (const q of [a, p]) { q.d.partner = null; q.want = {}; q.pet.anim.trigger('shake'); go(q, q === companion ? 'follow' : 'escort'); }
+            return null;
+          }
           if (p.state === 'wrestle') { p.d.partner = null; go(p, 'chase', a); }
           go(a, R() < 0.25 ? 'roll' : 'zoomies');
           return null;
@@ -1073,6 +1087,108 @@ export function createSpirits(scene, { blocked, tier }) {
         return false;
       },
     },
+    // ---------- los que siempre están juntos ----------
+    // La siesta de a dos en la mantita (napspot.js): van, se acomodan uno al lado del otro y duermen. Si uno se levanta, el otro también.
+    siesta: {
+      enter(a, n) { a.d.nap = { ph: 0, pt: 0, petT: 0, peek: 5 + R() * 5, ...n }; a.look = null; a.excite = 0.4; a.want = {}; a.dur = 1e9; },
+      tick(a, dt) {
+        const n = a.d.nap;
+        const p = n.pal;
+        const wake = () => {
+          a.want = {};
+          a.cool.nap = 60 + R() * 60;
+          if (n.ph >= 2) a.pet.anim.trigger('stretch');
+          return true;
+        };
+        if (!p.pet.group.parent || p.state !== 'siesta' || p.d.nap?.pal !== a) return a.t > 0.6 ? wake() : false;
+        n.pt += dt;
+        const next = (ph) => { n.ph = ph; n.pt = 0; };
+        if (n.ph === 0) {
+          const d = dist2(a.pos, n);
+          a.goal = { x: n.x, z: n.z, speed: (d > 5 ? 2.7 : 1.2) * a.s, stop: 0.05 };
+          if (arrived(a)) next(1);
+          else if (n.pt > 32) return wake();
+        } else if (n.ph === 1) {
+          // Se acomoda para su lado y espera al otro sentado.
+          a.goal = { x: a.pos.x, z: a.pos.z, stop: 1, face: { x: a.pos.x + Math.sin(n.yaw) * 4, z: a.pos.z + Math.cos(n.yaw) * 4 } };
+          const lined = Math.abs(wrap(n.yaw - a.heading)) < 0.2;
+          a.want = { sit: lined && p.d.nap.ph === 0 };
+          a.look = p.d.nap.ph === 0 ? tmp.copy(p.pos).setY(0.5) : null;
+          if (lined && p.d.nap.ph > 0) next(2);
+        } else {
+          a.goal = null;
+          a.excite = 0.1;
+          a.want = { [n.pt < 1.3 ? 'lie' : a.nap]: true, side: n.side };
+          // Si te arrimás despacito, cada tanto abre un ojo, te mira y sigue durmiendo.
+          n.petT = Math.max(0, n.petT - dt);
+          const close = dist2(player.pos, a.pos) < 2.8;
+          n.peek -= dt * (close ? 1 : 0);
+          if (n.peek < -1.6) n.peek = 7 + R() * 7;
+          a.look = n.petT > 0 || n.peek < 0 ? tmp.copy(player.pos).setY(1.2) : null;
+          if (n.pt > n.dur) return wake();
+        }
+        return false;
+      },
+    },
+    // Suelto, sin correa: si sacás a pasear a uno, el otro se suma y anda al lado.
+    escort: {
+      enter(a) { a.want = {}; a.look = null; a.excite = 0.9; a.dur = 1e9; a.d.side = a.d.side || (R() < 0.5 ? 1 : -1); a.d.lostT = 0; a.d.playT = 5 + R() * 5; },
+      tick(a, dt) {
+        const c = companion;
+        if (!c || c.memorialId !== a.pal) return true;
+        const away = c.state === 'ride' || c.state === 'hop';
+        const d = dist2(a.pos, c.pos);
+        if (away) {
+          // Se fueron volando (o en el tren): vuelve al jardín y los espera ahí.
+          a.goal = { x: a.pos.x, z: a.pos.z, stop: 1, face: c.pos };
+          a.look = c.pos;
+          a.want = { sit: true };
+          a.d.lostT += dt;
+          if (a.d.lostT < 3.5) return false;
+          fx.emit(tmp.copy(a.pos).setY(a.pos.y + 0.4), a.rim, 14, { up: 1 });
+          if (dist2(a.pos, zoneCenter(a)) > 26) {
+            const h = zonePoint(a);
+            a.pos.set(h.x, groundY(h.x, h.z, up), h.z);
+            a.fade = 0;
+          }
+          return true;
+        }
+        a.d.lostT = 0;
+        if (d > 24 || stranded(a, d, dt)) { reappear(a, player); return false; }
+        const told = c.state === 'led'; // en una historia, mira desde un poco más lejos
+        const hx = Math.sin(player.heading);
+        const hz = Math.cos(player.heading);
+        if (player.moving) {
+          a.want = {};
+          const lat = 0.95 * (c.d.side ? -c.d.side : a.d.side);
+          const tx = player.pos.x + hx * 0.75 + hz * lat;
+          const tz = player.pos.z + hz * 0.75 - hx * lat;
+          const far = Math.hypot(tx - a.pos.x, tz - a.pos.z);
+          a.goal = { x: tx, z: tz, speed: clamp(far * 2.4 + Math.min(player.vel.length(), 8) * 0.95, 0.6, 9) * Math.max(0.95, a.s), stop: 0.1 };
+          a.look = Math.sin(a.t * 0.7) > 0.5 ? tmp.copy(c.pos).setY(0.5) : null; // de a ratos lo mira de reojo
+          a.d.playT = Math.max(a.d.playT, 4);
+        } else {
+          const gap = told ? 2.6 : 1.05;
+          if (d > gap + 0.55 || d < 0.6) {
+            const k = Math.max(d, 0.05);
+            a.goal = { x: c.pos.x + ((a.pos.x - c.pos.x) / k) * gap, z: c.pos.z + ((a.pos.z - c.pos.z) / k) * gap, speed: 1.9 * a.s, stop: 0.12 };
+          } else a.goal = { x: a.pos.x, z: a.pos.z, stop: 1, face: player.pos };
+          a.look = tmp.copy(player.still % 9 < 5 ? player.pos : c.pos).setY(player.still % 9 < 5 ? 1.2 : 0.5);
+          a.want = { sit: player.still > 1.3 && player.still < 18, lie: player.still >= 18 };
+          a.excite = player.still < 10 ? 0.7 : 0.3;
+          // Un ratito de juego entre los dos, al lado tuyo.
+          a.d.playT -= dt;
+          if (a.d.playT < 0 && !told && c.role === 'companion' && c.state === 'follow' && !(c.d.hushT > 0) && player.still > 3 && player.still < 16 && d < 2.6) {
+            a.d.playT = 14 + R() * 12;
+            go(c, 'wrestle', a);
+            go(a, 'wrestle', c);
+            say('palplay', a);
+            return null;
+          }
+        }
+        return false;
+      },
+    },
     roll: {
       enter(a) { a.goal = null; a.want = {}; a.excite = 1; a.dur = 2.9; a.pet.anim.trigger('roll'); },
       tick(a) {
@@ -1187,7 +1303,7 @@ export function createSpirits(scene, { blocked, tier }) {
       tick(a, dt) {
         const o = companionOwner(a);
         const d = dist2(a.pos, o.pos);
-        if (d > 24 && (a.role === 'companion' || a.role === 'remote')) { reappear(a, o); return false; }
+        if ((d > 24 || stranded(a, d, dt)) && (a.role === 'companion' || a.role === 'remote')) { reappear(a, o); return false; }
         const fx2 = Math.sin(o.heading);
         const fz2 = Math.cos(o.heading);
         if (o.moving) {
@@ -1246,7 +1362,7 @@ export function createSpirits(scene, { blocked, tier }) {
           a.want = { sit: still > 1.1 && still < lieAt, lie: still >= lieAt, tilt: (a.vibe === 'curioso' || a.vibe === 'mimoso') ? still > 1.8 && still < 7 : still > 3 && still < 5 };
           a.excite = still < 8 ? 0.7 : 0.3;
           // Si estás quieto cerca de donde juega la manada, se va a jugar un rato con ellos (salvo el tímido o guardián).
-          const nearPack = pack.some((p) => dist2(o.pos, p.pos) < 12);
+          const nearPack = pack.some((p) => p.state !== 'escort' && dist2(o.pos, p.pos) < 12);
           if ((a.role === 'companion' || a.role === 'remote') && a.vibe !== 'timido' && a.vibe !== 'guardian' && still > 5 && nearPack && pack.length && (a.cool.join || 0) <= 0) {
             const wasRemote = a.role === 'remote';
             a.role = wasRemote ? 'remote-joined' : 'joined';
@@ -1454,6 +1570,15 @@ export function createSpirits(scene, { blocked, tier }) {
     ball.idle = 0;
   }
 
+  // Si quedó del otro lado de una pared (o de algo que no puede rodear), aparece al lado tuyo en vez de quedarse ahí.
+  function stranded(a, d, dt) {
+    const k = a.d.far || (a.d.far = { best: d, t: 0 });
+    if (d < 5 || d < k.best - 0.6) { k.best = d; k.t = 0; } else k.t += dt;
+    if (d > k.best + 3) k.best = d - 3; // (te estás alejando vos)
+    if (k.t < 6) return false;
+    a.d.far = null;
+    return true;
+  }
   function reappear(a, o) {
     fx.emit(tmp.copy(a.pos).setY(a.pos.y + 0.4), a.rim, 14, { up: 1 });
     a.pos.set(o.pos.x - Math.sin(o.heading) * 1.4, 0, o.pos.z - Math.cos(o.heading) * 1.4);
@@ -1467,6 +1592,43 @@ export function createSpirits(scene, { blocked, tier }) {
     fx.emit(tmp.copy(a.pos).setY(a.pos.y + 0.4), a.rim, 20, { up: 1 });
   }
 
+  // ---------- compañeros de siempre (Luca y Alf) ----------
+  const palOf = (a) => (a.pal && pack.find((b) => b.memorialId === a.pal)) || null;
+  // Los dos a la mantita. `now`: ya están durmiendo (así los encontrás al llegar).
+  function startNap(a, b, now = false) {
+    const dur = now ? 200 : 45 + R() * 35;
+    const c = Math.cos(NAP_SPOT.yaw);
+    const s = Math.sin(NAP_SPOT.yaw);
+    for (const [q, pal, first] of [[a, b, true], [b, a, false]]) {
+      // Uno al lado del otro, a lo largo de la mantita: (u, v) en la manta → el jardín.
+      const [u, v] = (q.nap === pal.nap ? first : q.nap === 'belly') ? [-0.1, 0.3] : [0.12, -0.36];
+      const spot = { side: -1, x: NAP_SPOT.x + u * c + v * s, z: NAP_SPOT.z - u * s + v * c, yaw: NAP_SPOT.yaw + Math.PI / 2 };
+      if (ball.held === q) dropBall(q, 0);
+      go(q, 'siesta', { pal, dur, ...spot });
+      if (now) {
+        q.pos.set(spot.x, groundY(spot.x, spot.z, up), spot.z);
+        q.heading = spot.yaw;
+        q.d.nap.ph = 2;
+        q.d.nap.pt = 2;
+      }
+    }
+  }
+  // Si paseás a uno, el otro lo ve y viene.
+  let tagT = 0;
+  function tagAlong(dt) {
+    tagT -= dt;
+    if (tagT > 0 || up) return;
+    tagT = 0.5;
+    const c = companion;
+    if (!c || c.role !== 'companion' || c.state !== 'follow' || c.d.orb || c.fade < 1) return;
+    const b = palOf(c);
+    if (!b || b.state === 'escort' || b.pet.anim.busy || ['carry', 'ball', 'tug', 'snowhunt', 'poked', 'present', 'butterfly'].includes(b.state) || dist2(b.pos, c.pos) > 60) return;
+    if (dist2(b.pos, c.pos) > 24 && player.pos.lengthSq() > (GARDEN_RADIUS + 14) ** 2) return;
+    go(b, 'escort');
+    if (dist2(b.pos, c.pos) > 24) reappear(b, player);
+    say('pal', b, c);
+  }
+
   // Qué hace un espíritu cuando termina lo que estaba haciendo, según su especie y personalidad.
   function chooseNext(a) {
     if ((a.role === 'joined' || a.role === 'remote-joined') && (a.d.joinT ?? 0) <= 0) {
@@ -1476,6 +1638,13 @@ export function createSpirits(scene, { blocked, tier }) {
     const cat = a.kind === 'gato';
     const bunny = a.kind === 'otro';
     const vb = a.vibe || 'jugueton';
+    const pal = !up && a.role === 'pack' ? palOf(a) : null;
+    if (pal && free(pal)) {
+      const d = dist2(a.pos, pal.pos);
+      if ((a.cool.nap || 0) <= 0 && R() < 0.3 && !exploringWild()) { startNap(a, pal); return ['siesta', a.d.nap]; }
+      if (d < 4.5 && R() < 0.4) { go(pal, 'wrestle', a); return ['wrestle', pal]; }
+      if (d > 5 && R() < 0.45) return ['chase', pal]; // va a buscarlo
+    }
     const near = dist2(player.pos, a.pos) < (vb === 'mimoso' ? 10 : 7) && player.still > 0.5;
     const zc = zoneCenter(a);
     if (!ball.held && !ball.inAir && ball.idle > 2.5 && dist2(ball.pos, zc) < 12 && !others(a).some((b) => b.state === 'ball')) {
@@ -1664,7 +1833,7 @@ export function createSpirits(scene, { blocked, tier }) {
       if (a) keep.delete(k);
       else {
         const make = () => {
-          const b = spawnAgent(lookFor(m), { name: m.name, memorialId: m.featured || m.candles !== undefined ? m.id : null, zone }, 'pack');
+          const b = spawnAgent(lookFor(m), { name: m.name, memorialId: m.featured || m.candles !== undefined ? m.id : null, zone, pal: m.pal, nap: m.nap }, 'pack');
           b.d.key = k;
           if (zone === 'field') b.d.home = fieldHomes[i % fieldHomes.length];
           b.pos.copy(zonePoint(b));
@@ -1680,6 +1849,11 @@ export function createSpirits(scene, { blocked, tier }) {
     for (const a of keep.values()) removeAgent(a);
     pack.length = 0;
     pack.push(...next);
+    // Al llegar al jardín, los compañeros están durmiendo la siesta en la mantita.
+    if (!up) {
+      const a = pack.find((q) => q.pal && !q.d.met && palOf(q));
+      if (a) { const b = palOf(a); if (!b.d.met) startNap(a, b, true); a.d.met = b.d.met = true; }
+    }
     if (!ball.held || ball.held.role === 'pack') {
       if (ball.held) dropBall(ball.held, 0);
       const bc = up ? SKY_TERRACE : MEADOW;
@@ -1693,7 +1867,7 @@ export function createSpirits(scene, { blocked, tier }) {
   function walk(m, from, { far = false } = {}) {
     if (companion) { removeAgent(companion); companion = null; }
     if (!m) return null;
-    const a = spawnAgent(lookFor(m), { name: m.name, memorialId: m.id }, 'companion');
+    const a = spawnAgent(lookFor(m), { name: m.name, memorialId: m.id, pal: m.pal, nap: m.nap }, 'companion');
     companion = a;
     a.owner = player;
     a.fade = 0;
@@ -1752,7 +1926,9 @@ export function createSpirits(scene, { blocked, tier }) {
       let a = remotes.get(o.sid);
       if (a && a.d.key !== key) { removeAgent(a); remotes.delete(o.sid); a = null; }
       if (!a) {
-        a = spawnAgent(lookFor({ id: `${o.sid}-${o.pet.n}`, name: o.pet.n, species: o.pet.sp, look: o.pet }), { name: o.pet.n }, 'remote');
+        // Si pasea a una destacada (Luca, Alf), se la ve tal cual es.
+        const star = o.pet.id && FEATURED.find((f) => f.id === o.pet.id);
+        a = spawnAgent(lookFor(star || { id: `${o.sid}-${o.pet.n}`, name: o.pet.n, species: o.pet.sp, look: o.pet }), { name: o.pet.n }, 'remote');
         a.d.key = key;
         a.owner = { pos: o.pos, heading: 0, moving: false, still: 0, vel: new THREE.Vector3(), last: o.pos.clone() };
         a.pos.set(o.pos.x + 1, 0, o.pos.z);
@@ -1821,8 +1997,20 @@ export function createSpirits(scene, { blocked, tier }) {
     poke(a) {
       if (!a || a.pet.anim.busy) return;
       if (a.state === 'carry' && ball.held === a) { dropBall(a, 0); }
+      if (a.state === 'siesta' && a.d.nap.ph === 2) {
+        // Dormidos se los acaricia sin despertarlos.
+        a.d.nap.petT = 3.4;
+        fx.emit(tmp.copy(a.pos).setY(0.35 * a.s), a.rim, 8, { spread: 0.3, up: 0.5, speed: 0.25 });
+        return;
+      }
       go(a, 'poked');
     },
+    // Los que duermen la siesta juntos a tu lado (o null).
+    napping(p, r = 2.2) {
+      const a = pack.find((q) => q.state === 'siesta' && q.d.nap.ph === 2 && q.d.nap.pal.d.nap?.ph === 2 && dist2(q.pos, p) < r);
+      return a ? [a, a.d.nap.pal] : null;
+    },
+    startNap(now) { const a = pack.find((q) => palOf(q)); if (a) startNap(a, palOf(a), now); return !!a; }, // (para probar)
     // Se sienta para que lo acaricies, te mira y mueve la cola.
     cuddle(a, pose = null) {
       if (!a) return;
@@ -2038,6 +2226,7 @@ export function createSpirits(scene, { blocked, tier }) {
         // En el trineo, gira con él (en la vuelta al mundo y la pirueta queda patas para arriba, bien sentadito).
         if (a.state === 'ride' && a.d.seat?.quat) a.pet.group.quaternion.copy(a.d.seat.quat).multiply(hopQ.setFromAxisAngle(UP_Y, a.d.sitYaw || 0));
       }
+      tagAlong(dt);
       updateBall(dt);
       updateLeash(dt);
       fx.update(dt);

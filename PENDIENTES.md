@@ -25,6 +25,9 @@ Prioridad: **P0** = verificar/arreglar antes de mostrarlo a más gente, **P1** =
 - [x] El Mercado de las Huellitas (puestos, quiosco, llevar algo a la ofrenda, atole, bailar), las aguas termales para meterse con tu mascota, bajar en las mesetas
       del piso 99 (caminar, patinar, entrar a la cabañita), tu mascota subida atrás tuyo en el alebrije y el menú «Salir a pasear» (AGENTS).
 - [x] Gestos de cuerpo entero con tu mascota: bailar, la patita, sentarse, mirar el cielo (con ángel de nieve) y un beso (AGENTS).
+- [x] **Alf**, el compañero de Luca: su ventanita enfrente, su espíritu según la foto, la siesta juntos y se suma cuando paseás a Luca (AGENTS).
+- [ ] Datos de Alf que tiene que contar su familia (no inventarlos): si ya partió, sus fechas, unas palabras y, si hay, una foto de él solo. Preguntar también si
+      «Alf siempre fue un perro» era para él. Con eso, completar `server/seed.js`, sacar `intro` y rehacer `alf-og.jpg`.
 - [ ] Más ideas para el mundo infinito, a elegir por el dueño: cueva de cristales, buzón, zorro blanco.
 
 ## 🏔️ 22/12/2026: que se sienta más real
@@ -564,7 +567,7 @@ quedó hecho en la tanda del 23/11; abajo, qué se hizo y qué se puede seguir m
 - [x] **Espíritus**: los que pasean otros visitantes juegan con la manada del Prado y con el tuyo (`others()` en `spirits.js` los incluye y se suman al Prado cuando su dueño está cerca); nuevas acciones (tirar de una soga entre dos, cavar con chispitas, perseguir mariposas de luz) y ladridos/maullidos suaves (`petVoice` en `audio.js`).
 
 - [x] **Palabras de Luca**: las escribió su familia (23/12, `server/seed.js`).
-- [ ] En la foto principal de Luca aparece otro perro, negro: preguntarle al dueño si quiere darle su lugar también.
+- [x] El perro negro de la foto de Luca es **Alf** y ya tiene su huellita (23/12, AGENTS → Luca y Alf, compañeros).
 - [ ] **Recordatorios** (email o push): cumpleaños, día que partió, 1 y 2 de noviembre, "alguien le
       encendió una vela". El original los tiene; acá sólo hay archivo `.ics` y avisos dentro de la app.
 - [ ] **No perder la huellita**: el permiso de edición vive sólo en localStorage. Falta recuperar por
