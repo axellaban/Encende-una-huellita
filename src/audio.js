@@ -239,7 +239,37 @@ function shaker(t, vel = 1) {
 // 'garden' (vals en menor con guitarra), 'hall' (más lento, con campanitas en la melodía)
 // o 'sky' (mayor, campanitas y guitarra suave, más lento).
 let mood = 'garden';
-export function setMood(m) { mood = m; }
+export function setMood(m) { if (m === 'market' && mood !== m) bar = 0; mood = m; }
+// El mercado: un son alegre en Re mayor, en 6/8 (composición propia): bajo y rasguido de guitarra, marimba en terceras y maracas.
+const RE = [62, 66, 69], LA = [61, 64, 67], SOL = [59, 62, 67], SIM = [59, 62, 66], MIM = [59, 64, 67];
+const MARKET_SON = [
+  [38, 45, RE, [[78, 0], [81, 2], [78, 3], [74, 5]]], [38, 45, RE, [[76, 0], [74, 2], [69, 3]]],
+  [45, 40, LA, [[73, 0], [76, 2], [79, 3], [76, 5]]], [45, 40, LA, [[78, 0], [76, 3]]],
+  [45, 40, LA, [[76, 0], [79, 2], [81, 3], [79, 5]]], [45, 40, LA, [[78, 0], [76, 2], [73, 3]]],
+  [38, 45, RE, [[74, 0], [78, 2], [81, 3], [86, 5]]], [38, 45, RE, [[81, 0]]],
+  [43, 38, SOL, [[83, 0], [83, 2], [81, 3], [79, 5]]], [43, 47, SOL, [[78, 0], [79, 2], [83, 3]]],
+  [38, 45, RE, [[81, 0], [78, 2], [74, 3], [78, 5]]], [47, 42, SIM, [[81, 0], [78, 3]]],
+  [40, 47, MIM, [[79, 0], [78, 2], [76, 3], [74, 5]]], [45, 40, LA, [[73, 0], [76, 2], [81, 3]]],
+  [38, 45, RE, [[78, 0], [76, 2], [73, 3], [76, 5]]], [38, 45, RE, [[74, 0]]],
+];
+// Barra de marimba: un seno con su armónico alto, que se apaga rápido.
+function marimba(midi, t, vel = 1) {
+  const f = 440 * 2 ** ((midi - 69) / 12);
+  for (const [m, k, len] of [[1, 1, 0.55], [3.93, 0.28, 0.12], [9.2, 0.07, 0.05]]) {
+    const o = ctx.createOscillator();
+    o.type = 'sine';
+    o.frequency.value = f * m;
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.linearRampToValueAtTime(0.085 * vel * k, t + 0.004);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + len);
+    o.connect(g).connect(music);
+    o.start(t);
+    o.stop(t + len + 0.02);
+  }
+}
+// Tercera de abajo dentro de Re mayor: casi siempre 4 semitonos; donde no, se corrige.
+const LOWER = { 2: 1, 4: 1, 7: 1, 9: 1, 6: 0, 11: 0, 1: 0 };
 let bar = 0;
 let nextT = 0;
 function scheduleChime() {
@@ -249,6 +279,22 @@ function scheduleChime() {
       const chords = mood === 'sky' ? SKY_CHORDS : CHORDS;
       const melody = mood === 'sky' ? SKY_MELODY : MELODY;
       if (nextT < ctx.currentTime) nextT = ctx.currentTime + 0.1;
+      while (mood === 'market' && nextT < ctx.currentTime + 1.2) {
+        const e = 60 / 84 / 3; // una corchea
+        const n = bar % (MARKET_SON.length * 2);
+        const [b1, b2, chord, mel] = MARKET_SON[n % MARKET_SON.length];
+        pluck(b1, nextT, 0.95);
+        pluck(b2, nextT + e * 3, 0.7);
+        for (const k of [2, 5]) chord.forEach((c, i) => pluck(c, nextT + e * k + i * 0.012, 0.34));
+        for (const [m, k] of mel) {
+          marimba(m, nextT + e * k, 0.9);
+          marimba(m - 4 + (LOWER[m % 12] ?? 0), nextT + e * k, 0.55);
+          if (n >= MARKET_SON.length) marimba(m, nextT + e * k + e * 0.5, 0.4); // en la segunda vuelta, repiquetea
+        }
+        for (let k = 0; k < 6; k++) shaker(nextT + e * k, k % 3 ? 0.34 : 0.75);
+        nextT += e * 6;
+        bar++;
+      }
       while (winter && mood === 'garden' && nextT < ctx.currentTime + 1.2) {
         const wb = 60 / 84;
         const [bass, chord, mel] = WINTER_WALTZ[bar % WINTER_WALTZ.length];

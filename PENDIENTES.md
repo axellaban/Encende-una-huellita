@@ -22,7 +22,9 @@ Prioridad: **P0** = verificar/arreglar antes de mostrarlo a más gente, **P1** =
 - [x] El mundo infinito vive todo el año: en Navidad, nevado; el resto, en verde (AGENTS → El mundo de afuera todo el año). Antes desaparecía el 6/1.
 - [x] Fuera de Navidad se vuela con las alas de monarca que esperan en un círculo de cempasúchil, al lado de la plazoleta (AGENTS → Alas de monarca).
 - [x] Las palabras de Luca las escribió su familia (`server/seed.js`: «Alf siempre fue un perro»). No tocarlas.
-- [ ] Más ideas para el mundo infinito, a elegir por el dueño: mercado de Día de Muertos en la nieve, aguas termales, cueva de cristales, buzón, zorro blanco.
+- [x] El Mercado de las Huellitas (puestos, quiosco, llevar algo a la ofrenda, atole, bailar), las aguas termales para meterse con tu mascota, bajar en las mesetas
+      del piso 99 (caminar, patinar, entrar a la cabañita), tu mascota subida atrás tuyo en el alebrije y el menú «Salir a pasear» (AGENTS).
+- [ ] Más ideas para el mundo infinito, a elegir por el dueño: cueva de cristales, buzón, zorro blanco.
 
 ## 🏔️ 22/12/2026: que se sienta más real
 

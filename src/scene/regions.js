@@ -6,6 +6,7 @@
 //   cordillera  la montaña más alta de la zona: un coloso de 240 a 300 m
 //   gigantes    árboles inmensos y viejos, llenos de luces
 //   aurora      arcos de hielo para atravesar volando
+//   termas      terrazas de piedra con agua caliente, para meterse con tu mascota (termasplan.js y termas.js)
 //   espejo      un espejo de agua finito como un dedo: cada constelación es una huellita (skylake.js)
 // Alrededor del jardín hay uno de cada tipo: para cualquier lado que salgas, a menos de un minuto cambia el paisaje.
 // Acá sólo está el mapa (sin three): lo leen las montañas, el pueblito y las maravillas (wonders.js).
@@ -45,6 +46,7 @@ export const TYPES = {
   cordillera: { ic: '🏔️', noun: ['Cumbre', 'Cordillera', 'Montaña'], line: 'La montaña más alta hasta donde se ve' },
   gigantes: { ic: '🌳', noun: ['Arboleda', 'Bosque Antiguo', 'Arboleda'], line: 'Árboles más viejos que el tiempo' },
   aurora: { ic: '🌌', noun: ['Arcos', 'Puertas', 'Arcos'], line: 'Pasá por adentro: son la entrada al cielo' },
+  termas: { ic: '♨️', noun: ['Termas', 'Terrazas', 'Aguas Tibias'], line: 'El agua sale calentita de la piedra: metete' },
   espejo: { ic: '💫', noun: ['Espejo', 'Laguna', 'Espejo'], line: 'Cada constelación, alguien que quisimos' },
 };
 // Fuera de la Navidad los lagos son de agua y los arcos, de cempasúchil.
@@ -55,8 +57,8 @@ export function greenPlaces() {
   TYPES.aurora.line = 'Pasá por adentro: es el camino por el que vuelven';
 }
 // Los que rodean al jardín (los ocho vecinos), en ronda: siempre hay variedad cerca.
-const AROUND = { '0,-1': 'cordillera', '1,-1': 'gigantes', '1,0': 'lago', '1,1': 'bosque', '0,1': 'aurora', '-1,1': 'farolitos', '-1,0': 'espejo', '-1,-1': 'lago' };
-const BAG = ['bosque', 'bosque', 'lago', 'espejo', 'farolitos', 'cordillera', 'cordillera', 'gigantes', 'aurora'];
+const AROUND = { '0,-1': 'cordillera', '1,-1': 'gigantes', '1,0': 'lago', '1,1': 'bosque', '0,1': 'aurora', '-1,1': 'farolitos', '-1,0': 'espejo', '-1,-1': 'termas' };
+const BAG = ['bosque', 'termas', 'lago', 'espejo', 'farolitos', 'cordillera', 'cordillera', 'gigantes', 'aurora'];
 const OF = [
   'los Susurros', 'la Luna Mansa', 'las Siestas al Sol', 'los Abrazos', 'las Huellas', 'el Último Copo', 'los Buenos Sueños',
   'la Primera Nieve', 'los Ladridos Lejanos', 'el Buen Descanso', 'las Estrellas Quietas', 'los Bigotes Blancos', 'la Vuelta a Casa',
@@ -136,7 +138,7 @@ export function lakeInside(x, z) {
 }
 export const mirrorNear = shoreNear('espejo'); // el lago de las constelaciones: se camina, no se patina
 // Cuánto lugar abierto pide el centro de cada región (radio sin montañas ni casas).
-export const clearing = (r) => (r.type === 'lago' || r.type === 'espejo' ? r.R * 1.25 + 20 : r.type === 'farolitos' ? 190 : r.type === 'gigantes' ? 150 : r.type === 'aurora' ? 210 : 0);
+export const clearing = (r) => (r.type === 'lago' || r.type === 'espejo' ? r.R * 1.25 + 20 : r.type === 'farolitos' ? 190 : r.type === 'gigantes' ? 150 : r.type === 'aurora' ? 210 : r.type === 'termas' ? 92 : 0);
 export function inClearing(x, z, pad = 0) {
   const r = regionAt(x, z);
   const c = clearing(r);

@@ -126,16 +126,20 @@ export function inOpenWater(x, z, wet = false) {
 // En el agua (arroyo, estanque o ríos y lagunitas del mundo abierto): al caminar por ahí el agua chapotea y brilla.
 const inGardenWater = (x, z) => (Math.abs(x) <= 70 && Math.abs(z - creekZ(x)) < CREEK_HALF + 0.08 && !onBridge(x, z, -0.05))
   || Math.hypot(x - -14.2, z - 28) < 2.55;
-export const inWater = (x, z) => inGardenWater(x, z) || inOpenWater(x, z);
+export const inWater = (x, z) => inGardenWater(x, z) || inOpenWater(x, z) || !!(thermal && thermal(x, z));
 // Donde de verdad se chapotea al pisar.
 const ICE_EDGE = 0.85; // cuánto entra el hielo desde la orilla del río del jardín, en Navidad
-export const inWet = (x, z) => (inGardenWater(x, z) && !(uFrost.value > 0.5 && POND_IN(x, z) < 0 && creekIn(x, z) < ICE_EDGE)) || inOpenWater(x, z, true) || !!(lakeWet && lakeWet(x, z) > 0.4);
+export const inWet = (x, z) => (thermal && thermal(x, z)?.k >= 0) || (inGardenWater(x, z) && !(uFrost.value > 0.5 && POND_IN(x, z) < 0 && creekIn(x, z) < ICE_EDGE)) || inOpenWater(x, z, true) || !!(lakeWet && lakeWet(x, z) > 0.4);
 // Alto de las lomas y montañas (mountains.js; sólo en Navidad): se camina por sus laderas.
 let terrainY = null;
 // Los lagos grandes de las regiones, fuera del invierno (wilds.js): `lakeWet(x, z)` = metros desde la orilla hacia adentro.
 // Son playos: se cruzan caminando, con el agua a la cintura, y las mascotas nadan.
 let lakeWet = null;
 export function setLakeWet(fn) { lakeWet = fn; }
+// Las aguas termales (termasplan.js): `thermal(x, z)` dice el piso y el agua de cada terraza; null afuera.
+let thermal = null;
+export function setThermal(fn) { thermal = fn; }
+export const thermalAt = (x, z) => (thermal ? thermal(x, z) : null);
 export function setTerrainY(fn) { terrainY = fn; }
 // ---------- la hondura del río ----------
 // El agua del río del jardín corre más abajo que el pasto: la orilla baja en barranca y el fondo se hunde hacia el medio.
@@ -153,6 +157,8 @@ export const riverBed = (e, x) => {
 const POND_IN = (x, z) => 2.55 - Math.hypot(x - -14.2, z - 28);
 // Metros de agua en un punto (0 si está seco o si hay hielo que te sostiene).
 export function wadeDepth(x, z) {
+  const th = thermal && thermal(x, z);
+  if (th) return th.depth;
   if (!inWet(x, z) || (terrainY && terrainY(x, z) > 0)) return 0;
   if (Math.abs(x) <= 70 && creekIn(x, z) > -0.1) return Math.max(0, riverLevel(x) - riverBed(creekIn(x, z), x));
   const p = POND_IN(x, z);
@@ -164,13 +170,15 @@ export function wadeDepth(x, z) {
   return inside > 0 ? 0.45 * ramp(-0.2, 1.8, inside) : 0.12;
 }
 // La superficie del agua en un punto mojado (para las salpicaduras y para nadar).
-export const waterY = (x, z) => (Math.abs(x) <= 70 && creekIn(x, z) > -0.7 ? riverLevel(x) : 0.045);
+export const waterY = (x, z) => (thermal && thermal(x, z)?.depth > 0.02 ? thermal(x, z).water : Math.abs(x) <= 70 && creekIn(x, z) > -0.7 ? riverLevel(x) : 0.045);
 // Altura del piso donde se camina: el arco del puente, el piso de madera del salón y el cauce bajo del agua.
 // Adentro de una casita del pueblito (indoors.js) el piso es uno solo, esté donde esté la casa.
 let roomFloor = null;
 export const setRoomFloor = (y) => { roomFloor = y; };
 let deck = null; // los andenes de las estaciones del tren (rails.js)
 export const setDeck = (fn) => { deck = fn; };
+let skyGround = null; // las mesetas del valle del cielo (skyland.js)
+export const setSkyGround = (fn) => { skyGround = fn; };
 export function groundY(x, z, up = false) {
   if (roomFloor !== null) return roomFloor;
   if (!up && onBridge(x, z, 0.15)) {
@@ -182,9 +190,11 @@ export function groundY(x, z, up = false) {
     if (ob) return Math.sin(Math.min(1, Math.max(0, ob.k)) * Math.PI) * 0.42 + 0.08;
   }
   if (insideHall(x, z)) return 0.16;
-  if (up) return 0;
+  if (up) return skyGround ? skyGround(x, z) : 0;
   const d = deck ? deck(x, z) : 0;
   if (d > 0) return d;
+  const th = thermal && thermal(x, z);
+  if (th) return th.ground;
   const h = terrainY ? terrainY(x, z) : 0;
   if (h > 0) return h;
   // La barranca del río del jardín: baja hasta el agua; en Navidad, el hielo de la orilla te sostiene.

@@ -31,8 +31,9 @@ export function createBlocker(colliders) {
       for (const s of I.segments) if (nearSeg(x, z, s) < body * 0.8 + 0.05) return true;
       return false;
     }
-    // En la planta baja el jardín es un mundo abierto infinito; arriba (las nubes) mantiene el radio de la terraza.
-    if (colliders.up && Math.hypot(x, z) > GARDEN_RADIUS - 0.6 - body) return true;
+    // En la planta baja el jardín es un mundo abierto infinito; arriba (las nubes) mantiene el radio de la terraza, salvo
+    // que hayas bajado en una meseta del valle (skyland.js).
+    if (colliders.up && Math.hypot(x, z) > GARDEN_RADIUS - 0.6 - body && !colliders.skyOk?.(x, z, body)) return true;
     for (const c of colliders.circles) {
       if (c.ground && colliders.up) continue; // en los pisos de arriba no hay árboles ni bancos
       if (Math.hypot(x - c.x, z - c.z) < c.r + body) return true;
@@ -370,23 +371,24 @@ export function createControls(camera, dom, colliders, { reduced = false } = {})
     const len = Math.hypot(o.x, o.z) || 1;
     const ux = o.x / len;
     const uz = o.z / len;
-    const allCircles = circles ? (colliders.up || !colliders.openCircles ? colliders.circles : [...colliders.circles, ...colliders.openCircles, ...(colliders.village || [])]) : [];
+    const allCircles = circles ? (colliders.up ? [...colliders.circles, ...(colliders.skySolids?.(from.x, from.z) || [])] : !colliders.openCircles ? colliders.circles : [...colliders.circles, ...colliders.openCircles, ...(colliders.village || [])]) : [];
     for (const c of allCircles) {
       // `low`: cosas bajitas (el trineo, renos, pingüinos): frenan al caminar pero no tapan la vista.
       if ((c.ground && colliders.up) || c.r <= 0 || c.low) continue;
       const cx = c.x - from.x;
       const cz = c.z - from.z;
       const along = cx * ux + cz * uz;
-      if (along < 0.4 || along > len + 0.5) continue;
+      if (along < 0.4) continue;
       const perp = Math.abs(cx * uz - cz * ux);
       // `cam`: lo que tapa la vista es más ancho que lo que frena al caminar (las ramas del árbol de Navidad).
       const rad = (c.cam ?? c.r) + 0.22;
+      if (along > len + Math.max(0.5, rad)) continue;
       if (perp < rad) {
         const hitAt = along - Math.sqrt(rad * rad - perp * perp);
         best = Math.min(best, Math.max(c.cam ? 2.6 : 1.0, (hitAt / len) * d - 0.1));
       }
     }
-    if (colliders.up) {
+    if (colliders.up && !colliders.skyAt?.(from.x, from.z)) {
       for (let k = 0; k < 6; k++) {
         const x = from.x + (o.x * best) / d;
         const z = from.z + (o.z * best) / d;

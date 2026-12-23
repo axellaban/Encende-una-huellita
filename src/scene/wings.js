@@ -12,7 +12,7 @@
 import * as THREE from 'three';
 import { monarchTexture, wingGeometry } from './monarch.js';
 import { uTime, rand, HALL_CENTER } from './world.js';
-import { valleyClearance, valleyNearest } from './valley.js';
+import { valleyClearance, valleyNearest, mesaAhead, perchOf } from './valley.js';
 import { DAY_U } from './daylight.js';
 
 const SWARMS = 12;
@@ -304,6 +304,7 @@ export function createWings(scene, { low = false, reduced = false, flutter = () 
       pets.pose(f.open, Math.sin(f.flapT * 1.35 + 1) * (0.28 + 0.4 * f.flapK));
     }
   }
+  let goal = null; // la meseta del valle donde estás por bajar
   function toHome() {
     f.mode = 'home';
     f.t = 0;
@@ -322,7 +323,7 @@ export function createWings(scene, { low = false, reduced = false, flutter = () 
   return {
     wings: true,
     get upper() { return !G; },
-    get away() { return !!G && home.distanceToSquared(base) > 900; },
+    get away() { return home.distanceToSquared(base) > 900; },
     danger: false,
     root,
     rig,
@@ -375,11 +376,20 @@ export function createWings(scene, { low = false, reduced = false, flutter = () 
       pose(0, 0);
       return true;
     },
-    goHome() { if (f.mode === 'fly' || f.mode === 'takeoff') { if (G) home.copy(base); toHome(); } },
+    goHome() { if (f.mode === 'fly' || f.mode === 'takeoff') { home.copy(base); goal = null; toHome(); } },
     // Bajar acá: el claro más cómodo que tengas adelante (o cerca).
     land() {
-      if (!G || f.mode !== 'fly') return false;
+      if (f.mode !== 'fly') return false;
       const P = rig.position;
+      // Arriba de las nubes se baja en las mesetas del valle, a la orilla del lago.
+      if (!G) {
+        goal = mesaAhead(P, heading);
+        if (!goal) return false;
+        const L = perchOf(goal);
+        home.set(L.x, L.y, L.z);
+        toHome();
+        return true;
+      }
       const D0 = 13 + Math.min(80, Math.max(0, P.y - G.ground(P.x, P.z))) * 1.05;
       for (let ring = 0; ring < 9; ring++) {
         const d = D0 + ring * (ring < 5 ? 9 : 30);
@@ -432,7 +442,7 @@ export function createWings(scene, { low = false, reduced = false, flutter = () 
           let yW = d > 60 ? Math.max(30, Math.min(70, d * 0.3)) : home.y + HOVER + 0.4 + d * 0.32;
           // Si hay un pico en el camino, lo pasa por arriba.
           if (G) yW = d > 60 ? Math.max(lo + 5, Math.min(110, 10 + d * 0.24)) : Math.max(lo + 0.3, yW);
-          else for (const a of [6, 16, 30, 48]) if (a < d) yW = Math.max(yW, valleyClearance(P.x + (tmp.x / d) * a, P.z + (tmp.z / d) * a, 3) + 3);
+          else for (const a of [6, 16, 30, 48]) if (a < d) yW = Math.max(yW, valleyClearance(P.x + (tmp.x / d) * a, P.z + (tmp.z / d) * a, 3, goal) + (goal ? 1.5 : 3));
           f.climb = Math.max(0, f.climb - dt);
           if (f.climb > 0) yW = P.y + 30;
           want = THREE.MathUtils.clamp((yW - P.y) * 0.06, -0.8, 0.95);

@@ -83,8 +83,22 @@ Node 22. Sin dependencias de servidor (sólo `three` y `vite`).
   - **Monte bajo** (`undergrowth.js`): helechos, crestas de gallo, nochebuenas, arbustos y piedras con musgo, un dibujo por especie. **Pilares** del arco: `pillar.js`.
   - **Alebrije de luz** (23/12, `src/scene/alebrijes.js` = el bicho; `src/mount.js` = el viaje; se baja recién a más de 84 m del jardín; se mira en `/lab/alebrijes.html`): a pie y
     lejos (más de 128 m) llega solo a los ~9 s y te espera. `state`: away → coming → wait → ridden → leaving. `controls.mount` (velocidad, planeo del salto, cámara más atrás) lo
-    maneja. Un camino de pétalos (`createPetalTrail`) lleva al próximo lugar sin descubrir. Tu mascota corre al lado. No entra al agua ni cerca del jardín
-    (`EDGE`). Diseño propio: no parecerse a ninguno de *Coco*.
+    maneja. Un camino de pétalos (`createPetalTrail`) lleva al próximo lugar sin descubrir. **Tu mascota va subida atrás tuyo** (`petSeat`, `rump()`; si la cambiás en el
+    camino, sube la nueva). Aparece donde tenga el camino despejado hasta vos (`clear`); si igual queda atrás de algo, prueba por otro lado (`stuck`). No entra al agua ni
+    cerca del jardín (`EDGE`). Diseño propio: no parecerse a ninguno de *Coco*.
+  - **El Mercado de las Huellitas** (23/12, todo el año; al este del camino de llegada, `MARKET` en `src/scene/marketplan.js` = las cuentas, `src/scene/market.js` = cómo se ve,
+    `src/market.js` = qué se puede hacer; se baja al acercarse a menos de 95 m o desde el menú). Ocho puestos con su calaca (ofrenda, flores, velas, dulces, pan, papel, juguetes y
+    `mesas`), un quiosco con músicos y guirnaldas. Elegís algo, **lo llevás en la mano** (`me.carry(objeto)`) y lo dejás en la ofrenda de todos; un atole, sentarse, algo para tu mascota
+    y bailar con ella (`me.dance()` + `spirits.dance(seg)`). Gratis, sin puntaje; lo que dejaste queda hasta mañana en `huellita.mercado`. `action()` va en `computeAction`. La luz del
+    piso es una foto (`bakePatch` en `gardenlight.js`), sin luces de three. Música: `setMood('market')`. `src/scene/build.js` (`builder()`, `plank`, `lights`, `swag`, `gift`) arma cosas
+    de madera y tela en una sola malla: usalo para lo próximo. El choque del quiosco lleva `cam` para que la cámara no se meta bajo el alero; `clearDistance` cuenta los círculos aunque
+    su centro esté atrás de la cámara.
+  - **Las aguas termales** (23/12, región `termas`, todo el año, la más cercana al noroeste; se bajan al acercarte). `src/scene/termasplan.js` son las cuentas: `edgeOf(k, ángulo,
+    semilla)` es el borde de cada terraza y `poolAt(x, z)` dice piso, agua y hondura; **se dibuja con lo mismo que se pisa** (`setThermal` en `world.js` → `groundY`, `wadeDepth`, `inWet`,
+    `inWater`). `src/scene/termas.js`: terrazas y agua en una malla y un shader, piso tibio (en invierno asoma el verde), humo, velitas que flotan, faroles; una sola pileta armada por
+    vez (`set`). De noche `mix(..., uDay)` las oscurece: sin eso parecían de día. `src/soak.js`: «Meterse al agua» te sienta con el agua al pecho y tu mascota se acomoda al lado con los
+    ojos cerrados (`spirits.direct` con `yaw`: hacia dónde mira). Se va el frío. Ni premio ni reloj.
+  - **Menú → «Salir a pasear»** (`#hub-trips`): Mercado, Casitas (`goHouses`) y Trencito, para llegar sin buscarlos.
   - **El lago de las constelaciones** (23/12, región `espejo`; `src/scene/skylake.js`, se baja al acercarte): cada huellita es una constelación bajo tus pies. Al pisarla se dibuja con
     notas, sale su medallón con la foto (el botón de acción abre su obituario ahí mismo) y una copia sube al cielo. Las tuyas y las destacadas van en
     el centro; si no sumaste a nadie, hay una libre que invita. No hay puntaje. Se camina, no se patina (`setIceOver(hielo, patinar)`).
@@ -410,6 +424,9 @@ Node 22. Sin dependencias de servidor (sólo `three` y `vite`).
     (`kit.snowman` instanciado; seis en Ahorro/Media), entre ellos una familia a la derecha de la entrada; choques en `upSnow`.
     **Al bajarse del trineo** (`leaveSleigh`): `controls.freeSpot` busca un lugar libre al costado y te deja mirando para
     afuera; y si alguna vez quedás adentro de un choque, `tryMove` te deja salir caminando (antes quedabas trabado).
+    **Se baja en las mesetas del cielo** (23/12, `src/scene/skyland.js`; piso 99, trineo o alas): sobrevolando una meseta aparece «Bajar acá» (`landingAt` busca el lugar). Se camina
+    con tu mascota sobre la nieve (`setSkyGround` → `groundY(x, z, true)`), se patina en su lago, se entra a la cabañita, y el borde no te deja caer (`edge`). «Volver al salón» te lleva y
+    trae el trineo a su lugar. Las formas salen de `valley.js` (`mesaAt`, `lakeOf`, `pinesOf`, `cabinOf`): si se toca un dibujo, tocar la cuenta. `uFeet[2]` es la sombra del trineo estacionado.
     **El valle del cielo es infinito y sembrado** (`valley.js`): el mundo se divide en celdas de `CELL` (92 m) y
     `cellItem(ix, iz)` decide con un hash qué hay en cada una (siempre lo mismo): un **pico** nevado (cono con crestas,
     50-98 m, nunca a menos de 150 m del salón), una **meseta** (con lago que se congela en Navidad, pinos nevados, a veces
@@ -490,7 +507,7 @@ Node 22. Sin dependencias de servidor (sólo `three` y `vite`).
     de tablas van 3,5 cm afuera (si no, los bordes de las tablas tapan el vidrio a rayas).
     **El mundo infinito y sus regiones** (22/12, Navidad; `src/scene/regions.js` + `wonders.js`): el mundo se divide en regiones de
     `RCELL` (680 m) y cada una tiene tipo y nombre propio, siempre los mismos (hash): `bosque`, `lago`, `farolitos`,
-    `cordillera`, `gigantes`, `aurora` (arcos de hielo). `AROUND` fija las 8 vecinas del jardín para que haya de todo cerca.
+    `cordillera`, `gigantes`, `aurora` (arcos de hielo), `espejo` y `termas`. `AROUND` fija las 8 vecinas del jardín para que haya de todo cerca.
     `regions.js` no usa three (lo leen también `mountains.js`, `village.js` y `world.js` para dejar los claros libres).
     `createWonders` dibuja: pinares instanciados, lagos helados de 100 m que reflejan aurora, luna y estrellas (se patina en
     ellos: `onIce`), el valle de farolitos, árboles gigantes con hilos de luz, arcos de hielo que se atraviesan, nubes entre los
@@ -665,7 +682,7 @@ Node 22. Sin dependencias de servidor (sólo `three` y `vite`).
     el resto (celulares, Media) un pase FXAA después de `OutputPass`. Nada de MSAA ni SMAA en el celular (se
     comen memoria gráfica y el iPhone cierra la pestaña: el 3/12 dejó de cargar en iPhone).
     **Sombras de contacto** (`src/scene/ao.js`, GTAO de three.js): sólo en la compu en Alta, justo después del
-    `RenderPass`. Vuelve a dibujar la escena para sacar profundidad y normales (no lee recortes: lo que lleva `alphaTest` con dibujo queda afuera,
+    `RenderPass`. Vuelve a dibujar la escena para sacar profundidad y normales (no lee recortes: lo que lleva `alphaTest` con dibujo queda afuera; un `ShaderMaterial` con `discard`, como los pinos de cerca, necesita `userData.noAO`,
     si no salen los cartones enteros; y el cielo de arriba va con `noAO`, si no los pilares se veían a través de las nubes); deja afuera lo transparente,
     lo aditivo, los sprites, puntos y líneas (si no, cada halo de luz deja una mancha), y su mezcla no oscurece
     lo que brilla (velas, faroles: si no, se apaga el bloom). Si la calidad baja a Media, se apaga (`aoPass.enabled`).

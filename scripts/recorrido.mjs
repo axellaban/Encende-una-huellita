@@ -506,6 +506,46 @@ async function full(b, tag, dev) {
     check(tag, 'el jardín amanece y anochece', d1 && d2, `día ${d1}, noche ${d2}`);
   }
 
+  // El mercado de Día de Muertos: desde el menú te deja en la entrada, llevás un ramo, lo dejás en la ofrenda y bailan.
+  if (await p.evaluate(() => !!window.__huellita.xmas?.wonders)) {
+    await hub(p, tag, '#market-item', 'El mercado');
+    const there = await p.waitForFunction(() => !!window.__huellita.marketKit, null, { timeout: 60000 * SLOW }).then(() => true, () => false);
+    check(tag, 'Mercado: se llega desde el menú', there);
+    if (there) {
+      const act = (re) => p.waitForFunction((x) => new RegExp(x).test(document.querySelector('#act-btn')?.textContent || ''), re, { timeout: 20000 * SLOW }).then(() => p.evaluate(() => { document.querySelector('#act-btn').click(); return true; }), () => false);
+      const at = (id, d) => p.evaluate(([id, d]) => { const H = window.__huellita; const M = H.marketKit; const f = M.front(id, d); H.controls.placePlayer(f, new H.THREE.Vector3(M.slots[id].x, 0, M.slots[id].z)); H.controls.snapFollow(); }, [id, d]);
+      await at('flores', 1.75);
+      const took = await act('ramo') && await p.waitForFunction(() => window.__huellita.market.hand === 'ramo' && !!window.__huellita.me.carrying, null, { timeout: 15000 * SLOW }).then(() => true, () => false);
+      await at('ofrenda', 1.6);
+      const gave = took && await act('ofrenda') && await p.waitForFunction(() => !window.__huellita.market.hand && window.__huellita.marketKit.left.length > 0 && (localStorage.getItem('huellita.mercado') || '').includes('ramo'), null, { timeout: 20000 * SLOW }).then(() => true, () => false);
+      check(tag, 'Mercado: llevar un ramo y dejarlo en la ofrenda', took && gave, `en la mano ${took}, en la ofrenda ${gave}`);
+      await p.waitForFunction(() => !window.__huellita.market.busy, null, { timeout: 20000 * SLOW }).catch(() => {});
+      await p.evaluate(() => { const H = window.__huellita; if (!H.spirits.companion) H.startWalk('luca'); H.controls.placePlayer(new H.THREE.Vector3(29.8, 0, 68.4), new H.THREE.Vector3(32, 0, 71)); H.controls.snapFollow(); });
+      // Si recién la sacaste a pasear, primero viene corriendo a encontrarte (`reunion`).
+      await p.waitForFunction(() => { const c = window.__huellita.spirits.companion; return c && !c.d.orb && c.fade > 0.6 && !['reunion', 'ride', 'hop', 'led'].includes(c.state); }, null, { timeout: 30000 * SLOW }).catch(() => {});
+      const before = await p.evaluate(() => { const H = window.__huellita; return `${H.spirits.companion?.state}, ${document.querySelector('#act-btn')?.textContent.trim()}`; });
+      const danced = await act('Bailar') && await p.waitForFunction(() => window.__huellita.spirits.companion?.state === 'dance', null, { timeout: 15000 * SLOW }).then(() => true, () => false);
+      check(tag, 'Mercado: bailar con tu mascota', danced, before);
+      // Las aguas termales: se arman al acercarse, te metés y tu mascota se mete al lado.
+      const pool = await p.evaluate(() => { const r = window.__huellita.regions(0, 0, 3000).find((x) => x.type === 'termas'); return r && [r.x, r.z]; });
+      if (pool) {
+        await p.evaluate(([x, z]) => { const H = window.__huellita; H.controls.placePlayer(new H.THREE.Vector3(x + 60, 0, z), new H.THREE.Vector3(x, 0, z)); H.controls.snapFollow(); }, pool);
+        const built = await p.waitForFunction(() => window.__huellita.termas?.root.visible, null, { timeout: 60000 * SLOW }).then(() => true, () => false);
+        let soaked = false;
+        let together = false;
+        if (built) {
+          await p.evaluate(() => { const H = window.__huellita; const c = H.termas.at; H.controls.placePlayer(new H.THREE.Vector3(c.x + 22.6, 0, c.z), new H.THREE.Vector3(c.x, 0, c.z)); H.controls.snapFollow(); });
+          soaked = await act('Meterse') && await p.waitForFunction(() => window.__huellita.soak.on, null, { timeout: 30000 * SLOW }).then(() => true, () => false);
+          together = soaked && await p.waitForFunction(() => { const H = window.__huellita; const c = H.spirits.companion; const s = H.soak.spot; return c && s && Math.hypot(c.pos.x - s.x, c.pos.z - s.z) < 1.5; }, null, { timeout: 30000 * SLOW }).then(() => true, () => false);
+          if (soaked) { await act('Salir'); await p.waitForFunction(() => !window.__huellita.soak.on && !window.__huellita.moves.on, null, { timeout: 20000 * SLOW }).catch(() => {}); }
+        }
+        check(tag, 'Termas: meterse al agua con tu mascota', built && soaked && together, `armadas ${built}, adentro ${soaked}, juntos ${together}`);
+      }
+    }
+    await p.evaluate(() => { const H = window.__huellita; H.controls.placePlayer(new H.THREE.Vector3(0, 0, 24), new H.THREE.Vector3(0, 0, 0)); H.controls.snapFollow(); });
+    await wait(p, 500);
+  }
+
   // Lejos del jardín: el lago de las constelaciones (se dibuja sola, sale la foto, abre su obituario, te reflejás) y el
   // alebrije (llega, te subís, galopa, salta planeando y te bajás).
   if (await p.evaluate(() => !!window.__huellita.xmas?.wonders)) {
@@ -525,8 +565,9 @@ async function full(b, tag, dev) {
     await p.waitForFunction(() => !!window.__huellita.mount, null, { timeout: 30000 * SLOW }).catch(() => {});
     const came = await p.evaluate(() => { const M = window.__huellita.mount; if (!M) return false; if (M.state === 'away') M.summon(); return true; })
       && await p.waitForFunction(() => window.__huellita.mount.state === 'wait', null, { timeout: 120000 * SLOW }).then(() => true, () => false);
-    if (came) await p.evaluate(() => window.__huellita.mount.climb());
+    if (came) await p.evaluate(() => { const H = window.__huellita; if (!H.spirits.companion) H.startWalk('luca'); H.mount.climb(); });
     const up = came && await p.waitForFunction(() => window.__huellita.mount.ridden && !window.__huellita.moves.on, null, { timeout: 40000 * SLOW }).then(() => true, () => false);
+    check(tag, 'Alebrije: tu mascota sube atrás tuyo', up && await p.waitForFunction(() => window.__huellita.spirits.companion?.state === 'ride', null, { timeout: 30000 * SLOW }).then(() => true, () => false));
     let ran = 0;
     let glide = 0;
     if (up) {
@@ -860,6 +901,26 @@ async function full(b, tag, dev) {
       const pg = await p.evaluate(() => { const ps = window.__huellita.xmas.penguins; return { active: ps.active, n: ps.birds.length, greet: ps.states().includes('greet') }; });
       check(tag, 'Navidad: pingüinos del piso 99 (saludar)', pgAct && pg.active && pg.n >= 9 && pg.greet, JSON.stringify(pg));
     }
+    // Bajar arriba de una meseta: se camina, el borde frena, el lago helado se patina y se vuelve al salón. (Sin dibujar.)
+    const sky = await p.evaluate(async (slow) => {
+      const H = window.__huellita; const R = H.xmas.rideUp; const draw = H.renderer.render; H.renderer.render = () => {};
+      const until = async (f, ms) => { const t = performance.now(); while (!f() && performance.now() - t < ms * slow) await new Promise((r) => setTimeout(r, 150)); return !!f(); };
+      const out = {};
+      try {
+        H.boardSleigh();
+        out.fly = await until(() => R.mode === 'fly', 45000);
+        R.rig.position.set(0, 40, 110); R.rig.rotation.y = 0;
+        out.offer = await until(() => R.landing && !document.querySelector('#sh-land').hidden, 15000);
+        document.querySelector('#sh-land').click();
+        out.down = await until(() => R.mode === 'parked' && !H.sleighing && !H.moves.on && !H.controls.held, 60000);
+        const q = H.controls.player.pos; const c = H.world.colliders; const it = c.skyAt(q.x, q.z);
+        out.high = !!it && q.y > 3; out.edge = !!it && !c.skyOk(it.x + it.r * 1.05, it.z);
+        document.querySelector('#return-hall').click();
+        out.back = await until(() => Math.hypot(q.x, q.z) < 12 && q.y < 1 && R.mode === 'parked', 20000);
+      } finally { H.renderer.render = draw; }
+      return out;
+    }, SLOW);
+    check(tag, 'Piso 99: bajar en una meseta y volver al salón', sky.fly && sky.offer && sky.down && sky.high && sky.edge && sky.back, JSON.stringify(sky));
   }
   await p.evaluate(() => window.__huellita.goFloor(0));
   await wait(p, 2500);

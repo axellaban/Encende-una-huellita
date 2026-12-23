@@ -36,7 +36,32 @@ export function createMount({ scene, controls, camera, colliders, spirits, moves
   const pos = new THREE.Vector3();
   const v = new THREE.Vector3();
   const head = new THREE.Vector3();
-  const petSeat = { pos: new THREE.Vector3(), heading: 0, run: 0.01 };
+  // El lugar de tu mascota: sentada atrás tuyo, sobre el anca. Va con el lomo (sube y baja con el galope, se inclina en las
+  // curvas), pero llega un poquito tarde: tiene su peso.
+  const petSeat = { pos: new THREE.Vector3(), heading: 0, quat: new THREE.Quaternion(), wind: 0 };
+  let aboard = false;
+  let stuck = 0;
+  const lift = { y: 0, v: 0 };
+  let tip = 0;
+  let sway = 0;
+  const eul = new THREE.Euler(0, 0, 0, 'YXZ');
+  const w = new THREE.Vector3();
+  function placePet(dt) {
+    A.rump(petSeat.pos);
+    A.seat(w);
+    // El lomo va inclinado: de la cruz al anca.
+    const slope = Math.atan2(petSeat.pos.y - w.y, Math.max(0.2, Math.hypot(petSeat.pos.x - w.x, petSeat.pos.z - w.z)));
+    const k = Math.min(1, dt * 9);
+    tip += (THREE.MathUtils.clamp(slope, -0.5, 0.5) * 0.7 - tip) * k;
+    sway += (THREE.MathUtils.clamp(-turn * speed * 0.016, -0.22, 0.22) - sway) * Math.min(1, dt * 6);
+    if (Math.abs(lift.y - petSeat.pos.y) > 1.2) { lift.y = petSeat.pos.y; lift.v = 0; }
+    lift.v += ((petSeat.pos.y - lift.y) * 420 - lift.v * 30) * Math.min(dt, 0.03);
+    lift.y += lift.v * Math.min(dt, 0.03);
+    petSeat.pos.y = Math.max(petSeat.pos.y - 0.02, Math.min(petSeat.pos.y + 0.16, lift.y));
+    petSeat.heading = yaw;
+    petSeat.quat.setFromEuler(eul.set(tip, yaw, sway));
+    petSeat.wind = Math.min(1, speed / 13) * (0.85 + 0.15 * Math.sin(t0 * 17));
+  }
   const go = (s) => { state = s; t0 = 0; };
   const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
   const free = (x, z) => !controls.blocked(x, z, MOUNT.body) && !(colliders.houseHit?.(x, z, 1, 1.2));
@@ -60,12 +85,15 @@ export function createMount({ scene, controls, camera, colliders, spirits, moves
     // Aparece a un costado de lo que estás mirando, a unos 30 m, en un lugar libre.
     camera.getWorldDirection(v);
     const a0 = Math.atan2(v.x, v.z);
-    for (let k = 0; k < 24; k++) {
-      const a = a0 + (k % 2 ? 1 : -1) * (0.12 + k * 0.05);
-      const d = 32 - k * 0.6;
+    // Primero, desde donde tenga el camino despejado hasta vos (para cualquier lado); si no hay, desde donde se pueda.
+    const clear = (x, z) => { for (let q = 0.1; q < 0.86; q += 0.05) if (!free(x + (P.pos.x - x) * q, z + (P.pos.z - z) * q)) return false; return true; };
+    for (let k = 0; k < 72; k++) {
+      const n = k % 48;
+      const a = a0 + (n % 2 ? 1 : -1) * (0.12 + n * 0.065);
+      const d = 32 - n * 0.35;
       const x = P.pos.x + Math.sin(a) * d;
       const z = P.pos.z + Math.cos(a) * d;
-      if (!free(x, z) || wet(x, z) || Math.hypot(x, z) < EDGE) continue;
+      if (!free(x, z) || wet(x, z) || Math.hypot(x, z) < EDGE || (k < 48 && !clear(x, z))) continue;
       pos.set(x, ground(x, z), z);
       yaw = Math.atan2(P.pos.x - x, P.pos.z - z);
       speed = 0;
@@ -144,6 +172,19 @@ export function createMount({ scene, controls, camera, colliders, spirits, moves
           if (k > 0.55) me.sitting = true;
         });
         haptic([8, 40, 14]);
+        me.sitting = true;
+        P.heading = yaw;
+        // Y atrás, de un salto, tu mascota (si se quedó curioseando, primero viene).
+        const c = spirits.companion;
+        if (c && !c.d.orb) {
+          const g = { x: pos.x + c0 * side * 1.35 - s0 * 0.75, z: pos.z - s0 * side * 1.35 - c0 * 0.75 };
+          if (c.pos.distanceTo(P.pos) > 1.2) await moves.petTo(g.x, g.z, 2.6);
+          placePet(0.016);
+          await new Promise((res) => { if (reduced || !spirits.hop({ to: () => petSeat.pos, seat: petSeat, dur: 0.56, h: 0.5, done: res })) { spirits.seat(petSeat); res(); } setTimeout(res, 1800); });
+          aboard = true;
+          haptic(8);
+          A.trigger('shake');
+        }
       });
       me.sitting = true;
       P.heading = yaw;
@@ -156,14 +197,12 @@ export function createMount({ scene, controls, camera, colliders, spirits, moves
       me.smile(6);
       sound.chime();
       targetT = 0;
-      petSeat.pos.copy(P.pos);
-      petSeat.run = 0.01;
-      const pet = spirits.companion && !spirits.companion.d.orb && spirits.seat(petSeat);
+      const pet = aboard = !!spirits.companion && !spirits.companion.d.orb && spirits.seat(petSeat);
       if (controls.mode !== 'follow') moves.back();
       if (!greeted) {
         greeted = true;
         say(coarse ? '🐾 Llevalo con la palanca y saltá con ↑: con las alas abiertas llega lejísimos. Los pétalos van hacia un lugar que no conocés.' : '🐾 Llevalo con W A S D o las flechas, Shift para galopar y espacio para saltar con las alas abiertas. Los pétalos van hacia un lugar que no conocés.');
-      } else if (pet) say(`🐾 ${spirits.companion.m?.name ?? 'Tu mascota'} corre a la par`);
+      } else if (pet) say(`🐾 ${spirits.companion.m?.name ?? 'Tu mascota'} va atrás tuyo, bien agarradito`);
     } finally { busyMount = false; kneel = 0; }
   }
   async function getOff({ bye = false } = {}) {
@@ -187,6 +226,11 @@ export function createMount({ scene, controls, camera, colliders, spirits, moves
         out.y = ground(out.x, out.z);
         await moves.arc(out, reduced ? 0.05 : 0.5, 0.35);
         haptic(9);
+        if (aboard && spirits.companion?.state === 'ride') {
+          petAt.y = ground(petAt.x, petAt.z);
+          await new Promise((res) => { if (reduced || !spirits.hop({ to: () => petAt, dur: 0.5, h: 0.4, done: res })) res(); setTimeout(res, 1500); });
+        }
+        aboard = false;
       });
     } finally {
       busyMount = false;
@@ -198,6 +242,7 @@ export function createMount({ scene, controls, camera, colliders, spirits, moves
   }
   // Se corta todo (te subís al trineo, cambiás de piso, entrás a una casita).
   function drop() {
+    aboard = false;
     if (state === 'ridden') {
       controls.mount = null;
       getMe().sitting = false;
@@ -252,7 +297,8 @@ export function createMount({ scene, controls, camera, colliders, spirits, moves
         run(dt, P.pos.x, P.pos.z, 9, 5.2);
         o.look = d < 14 ? head.copy(P.pos).setY(P.pos.y + 1.2) : null;
         o.excite = 0.9;
-        if ((d < 5.8 && !wet(pos.x, pos.z)) || d < 2.6 || t0 > 14) { go('wait'); sound.chime(); }
+        if ((d < 5.8 && !wet(pos.x, pos.z)) || d < 2.6 || (t0 > 14 && (d < 9 || stuck > 1))) { stuck = 0; go('wait'); sound.chime(); }
+        else if (t0 > 14) { stuck++; vanish(); calm = 1.5; } // quedó atrás de algo: prueba por otro lado
       } else if (state === 'wait') {
         if (d > 13 && !busyMount) { bored += dt; run(dt, P.pos.x, P.pos.z, Math.max(5, P.speed * 1.25), 6); if (bored > 26 || d > 90) { calm = 40; vanish(); } } else if (speed > 0.4 && d > 6.5) run(dt, P.pos.x, P.pos.z, 6, 5.4);
         else { face(dt); bored = Math.max(0, bored - dt * 0.5); }
@@ -274,12 +320,9 @@ export function createMount({ scene, controls, camera, colliders, spirits, moves
         o.flap = up ? (L.vy > 0 ? 1 : 0.25) : 0;
         if (up && !flapped) { flapped = true; pulse = 0.9; sound.flap(); }
         if (!up) flapped = false;
-        // Tu mascota galopa al lado.
-        const side = 1.75;
-        petSeat.pos.lerp(v.set(P.pos.x + Math.cos(yaw) * side - Math.sin(yaw) * 0.3, 0, P.pos.z - Math.sin(yaw) * side - Math.cos(yaw) * 0.3), Math.min(1, dt * 9));
-        petSeat.pos.y = ground(petSeat.pos.x, petSeat.pos.z) + L.h * 0.55;
-        petSeat.heading = yaw;
-        petSeat.run = speed > 0.3 ? Math.min(5.2, 0.8 + speed * 0.42) : 0;
+        // Si la sacaste a pasear estando arriba, sube con vos.
+        if (aboard && spirits.companion?.state !== 'ride') aboard = false; // cambiaste de mascota en el camino
+        if (!aboard && !busyMount && spirits.companion && !spirits.companion.d.orb && spirits.companion.fade > 0.5) aboard = spirits.seat(petSeat);
         if (far < EDGE - 4) { say('🐾 Hasta acá te acompaña: al jardín entrás vos. Cuando vuelvas a salir, te encuentra.'); getOff({ bye: true }); }
       }
       if (state !== 'ridden') {
@@ -296,6 +339,7 @@ export function createMount({ scene, controls, camera, colliders, spirits, moves
       A.group.rotation.y = yaw;
       A.update(dt, t, o);
       A.group.updateMatrixWorld(true);
+      if (state === 'ridden' || busyMount || aboard) placePet(dt);
       // Hacia dónde llevan los pétalos.
       if ((targetT -= dt) < 0) { targetT = 1; target = state === 'ridden' ? place(P.pos) : null; }
       trail.update(dt, t, P.pos, state === 'ridden' ? target : null);

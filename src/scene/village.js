@@ -15,6 +15,8 @@ import { GARDEN_RADIUS, inWater, openBridgeInfo, uTime, WIND_DIR, setOpenReserve
 import { terrainNear } from './mountains.js';
 import { inClearing, lakeNear, mirrorNear, regionAt, vnoise } from './regions.js';
 import { onRails } from './rails.js';
+import { inMarket } from './marketplan.js';
+import { poolsNear } from './termasplan.js';
 import { DAY_U } from './daylight.js';
 import { uFrost } from './flora.js';
 
@@ -39,6 +41,22 @@ export function doorOf(hs, out = 0.55) {
   const cs = Math.cos(hs.rot);
   const sn = Math.sin(hs.rot);
   return { x: hs.x + lx * cs + lz * sn, z: hs.z - lx * sn + lz * cs };
+}
+
+// Los choques de una casa: círculos a lo largo del lado más largo.
+export function houseCircles(hs) {
+  const [bx, bz, oz] = BODY[hs.type];
+  const cs = Math.cos(hs.rot);
+  const sn = Math.sin(hs.rot);
+  const r = Math.min(bx, bz) * hs.s;
+  const L = Math.max(bx, bz) * hs.s;
+  const steps = Math.max(1, Math.round((L - r) / (r * 0.8)) + 1);
+  return Array.from({ length: steps }, (_, k) => {
+    const u = steps === 1 ? 0 : -(L - r) + (2 * (L - r) * k) / (steps - 1);
+    const lx = bx >= bz ? u : 0;
+    const lz = (bx >= bz ? 0 : u) + oz * hs.s;
+    return { x: hs.x + lx * cs + lz * sn, z: hs.z - lx * sn + lz * cs, r: r * 1.02 };
+  });
 }
 
 function hash(a, b, s = 0) {
@@ -84,7 +102,7 @@ function ringHouses(two) {
       const r = R + (r01(h, 8) - 0.5) * 4;
       const x = Math.sin(a) * r;
       const z = Math.cos(a) * r;
-      if (onArrival(x, z) || !dry(x, z, 6.5) || onRails(x, z, 5.6)) continue; // (por afuera pasa el tren)
+      if (onArrival(x, z) || !dry(x, z, 6.5) || onRails(x, z, 5.6) || inMarket(x, z, 5.4)) continue; // (por afuera pasa el tren y hay un claro para el mercado)
       const rot = Math.atan2(-x, -z) + (r01(h, 16) - 0.5) * 0.3; // de frente al jardín
       out.push(makeHouse(x, z, rot, h));
     }
@@ -114,7 +132,7 @@ function cellHouses(cx, cz) {
       const d = n === 1 ? 0 : 7.6;
       const x = ox + Math.cos(a) * d;
       const z = oz + Math.sin(a) * d;
-      if (!dry(x, z, 6) || onRails(x, z, 6.5)) continue;
+      if (!dry(x, z, 6) || onRails(x, z, 6.5) || inMarket(x, z, 6)) continue;
       const rot = n === 1 ? r01(h, 17) * Math.PI * 2 : Math.atan2(ox - x, oz - z);
       list.push(makeHouse(x, z, rot, hash(cx, cz, 11 + k)));
     }
@@ -305,9 +323,9 @@ export function planVillage(tier) {
   // Los árboles, faroles y flores del mundo abierto no se plantan en el terreno de una casa.
   setOpenReserve((x, z) => {
     if (Math.hypot(x, z) < GARDEN_RADIUS + 6) return false;
-    if (onRails(x, z, 1.1)) return true; // ni en la vía del tren
+    if (onRails(x, z, 1.1) || inMarket(x, z, 1.2)) return true; // ni en la vía del tren ni en el mercado
     for (const hs of housesAround(x, z)) if (Math.hypot(x - hs.x, z - hs.z) < 8.5) return true;
-    if (lakeNear(x, z, 4) || mirrorNear(x, z, 6)) return true; // ni en el hielo ni en el espejo
+    if (lakeNear(x, z, 4) || mirrorNear(x, z, 6) || poolsNear(x, z, 4.5)) return true; // ni en el hielo ni en el espejo
     if (terrainNear(x, z, 1)) return true; // ni en las faldas de una montaña
     return false;
   });
@@ -316,7 +334,7 @@ export function planVillage(tier) {
     cellHouses,
     housesAround,
     // ¿Hay una casa a menos de 9 m? (los pinares les dejan lugar)
-    houseNear(x, z) { for (const hs of housesAround(x, z)) if (Math.hypot(x - hs.x, z - hs.z) < 9) return true; return false; },
+    houseNear(x, z) { if (inMarket(x, z, 2)) return true; for (const hs of housesAround(x, z)) if (Math.hypot(x - hs.x, z - hs.z) < 9) return true; return false; },
   };
 }
 
@@ -448,19 +466,10 @@ export function createVillage(parent, { kit, tier, colliders, kitMaterial, pixel
       m.g.setMatrixAt(i, dummy.matrix);
       m.g.setColorAt(i, col.setRGB(hs.glow, hs.glow * (0.93 + r01(hs.h, 3) * 0.1), hs.glow * (0.85 + r01(hs.h, 9) * 0.2)));
       shown.push(hs);
-      // Choques: círculos a lo largo del lado más largo.
       const [bx, bz, oz] = BODY[hs.type];
       const cs = Math.cos(hs.rot);
       const sn = Math.sin(hs.rot);
-      const r = Math.min(bx, bz) * hs.s;
-      const L = Math.max(bx, bz) * hs.s;
-      const steps = Math.max(1, Math.round((L - r) / (r * 0.8)) + 1);
-      for (let k = 0; k < steps; k++) {
-        const u = steps === 1 ? 0 : -(L - r) + (2 * (L - r) * k) / (steps - 1);
-        const lx = bx >= bz ? u : 0;
-        const lz = (bx >= bz ? 0 : u) + oz * hs.s;
-        colliders.village.push({ x: hs.x + lx * cs + lz * sn, z: hs.z - lx * sn + lz * cs, r: r * 1.02 });
-      }
+      colliders.village.push(...houseCircles(hs));
       // Humo de la chimenea.
       if (sb && slot < SLOTS) {
         tmp.copy(m.chimney).multiplyScalar(hs.s).applyAxisAngle(THREE.Object3D.DEFAULT_UP, hs.rot);

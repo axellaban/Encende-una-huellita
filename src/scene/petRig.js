@@ -1477,7 +1477,7 @@ function createAnimator(pet) {
       e.a = clampN(e.a + e.v * Math.min(st.dt, 0.04), 0.9);
     }
     // Corriendo, el viento las tira para atrás; al frenar se van para adelante.
-    const back = S.earX.to(clampN(st.speed / (4.5 * s), 1) * 0.42 + clampN(acc * 0.03, 0.4), st.dt);
+    const back = S.earX.to(clampN(Math.max(st.speed / (4.5 * s), st.wind || 0), 1) * 0.42 + clampN(acc * 0.03, 0.4), st.dt);
     const down = look.ears === 'down';
     B.earL.rotation.set((down ? 0 : -0.25 * P.earPerk) - back * (down ? 1 : 0.8), 0, (down ? 0.18 - P.earPerk * 0.12 + fe * 0.16 : -0.05 + Math.min(0, fe) * 0.35) + ears[0].a * (down ? 1 : 0.35));
     B.earR.rotation.set((down ? 0 : -0.25 * P.earPerk) - back * (down ? 1 : 0.8), 0, (down ? -0.18 + P.earPerk * 0.12 - fe * 0.16 : 0.05 - Math.min(0, fe) * 0.35) - ears[1].a * (down ? 1 : 0.35));

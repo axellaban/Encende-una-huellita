@@ -17,26 +17,32 @@ const N = 128;
 const SIZE = 100;
 const CX = 0;
 const CZ = 6;
+// Dos mapas uno al lado del otro en la misma textura: a la izquierda el jardín; a la derecha, un pedacito de afuera con más
+// detalle (el mercado), que llega cuando se arma (`bakePatch`). Se lee siempre uno solo: la consulta sigue siendo una.
 const blank = () => {
-  const t = new THREE.DataTexture(new Uint16Array(N * N * 4), N, N, THREE.RGBAFormat, THREE.HalfFloatType);
+  const t = new THREE.DataTexture(new Uint16Array(N * 2 * N * 4), N * 2, N, THREE.RGBAFormat, THREE.HalfFloatType);
   t.minFilter = t.magFilter = THREE.LinearFilter;
   return t;
 };
 const U = {
   uGl: { value: blank() },
   uGlK: { value: new THREE.Vector4(0, 1, 1, 1) }, // prendido, titileo, penumbra, noche afuera (0 en los pisos del cielo)
+  uGlM: { value: new THREE.Vector3(1e6, 1e6, 1) }, // el pedacito de afuera: centro y 1 / medida
   uGlDay: DAY_U.uDay,
   ...SUN_U, // las sombras del sol y de la luna (sunshade.js)
 };
 const lamps = [];
 const shades = [];
+const JARDIN = { x: CX, z: CZ, size: SIZE, lamps, shades };
 export function gardenLamp(x, y, z, k = 1, reach = 11) { lamps.push({ x, y, z, k, reach }); }
 export function gardenShade(x, z, r, k = 0.5) { shades.push({ x, z, r, k }); }
 
 let ground = null;
 let above = null;
 // `inside(x, z)`: adentro del salón. Sus paredes no dejan pasar la luz (lo que sale por la puerta es otra luz, de afuera).
-function bake(inside, onlyHall) {
+// Devuelve un mapa de N x N: el del jardín o, con `patch`, el de otro lugar con sus propias luces.
+function bake(inside, onlyHall, patch = null) {
+  const { x: CX, z: CZ, size: SIZE, lamps, shades } = patch ?? JARDIN;
   const lx = new Float32Array(N * N);
   const lz = new Float32Array(N * N);
   const lk = new Float32Array(N * N);
@@ -83,8 +89,7 @@ function bake(inside, onlyHall) {
       ao[q] *= 1 - Math.min(0.42, (c / 25) * 0.9);
     }
   }
-  const tex = blank();
-  const out = tex.image.data;
+  const out = new Uint16Array(N * N * 4);
   const h = THREE.DataUtils.toHalfFloat;
   for (let q = 0; q < N * N; q++) {
     out[q * 4] = h(lx[q]);
@@ -92,13 +97,23 @@ function bake(inside, onlyHall) {
     out[q * 4 + 2] = h(lk[q]);
     out[q * 4 + 3] = h(ao[q]);
   }
+  return out;
+}
+const put = (tex, tile, right) => {
+  for (let j = 0; j < N; j++) tex.image.data.set(tile.subarray(j * N * 4, (j + 1) * N * 4), (j * 2 + right) * N * 4);
   tex.needsUpdate = true;
   return tex;
+};
+// La luz de un lugar de afuera: `lamps` como en gardenLamp ({ x, y, z, k, reach }), `shades` como en gardenShade.
+export function bakePatch({ x, z, size, lamps: list, shades: tops = [] }) {
+  if (!ground) return;
+  put(ground, bake(() => false, false, { x, z, size, lamps: list, shades: tops }), 1);
+  U.uGlM.value.set(x, z, 1 / size);
 }
 export function bakeGardenLight(inside) {
   U.uGl.value.dispose();
-  ground = bake(inside, false);
-  above = bake(inside, true);
+  ground = put(blank(), bake(inside, false), 0);
+  above = put(blank(), bake(inside, true), 0);
   U.uGl.value = ground;
   U.uGlK.value.x = 1;
 }
@@ -112,7 +127,7 @@ export function updateGardenLight(t) {
 }
 
 const HEAD = /* glsl */ `
-  uniform sampler2D uGl; uniform vec4 uGlK; uniform float uGlDay;`;
+  uniform sampler2D uGl; uniform vec4 uGlK; uniform vec3 uGlM; uniform float uGlDay;`;
 // El punto en el mundo sale de vViewPosition (no hace falta otro varying: hay teléfonos con pocos).
 const BODY = /* glsl */ `
 #ifndef SALON_LIT
@@ -120,7 +135,10 @@ if (uGlK.x > 0.0) {
   vec3 glP = cameraPosition - vViewPosition * mat3(viewMatrix);
   vec3 glN = normal * mat3(viewMatrix);
   vec2 glUv = (glP.xz - vec2(${CX.toFixed(1)}, ${CZ.toFixed(1)})) / ${SIZE.toFixed(1)} + 0.5;
-  vec4 gl = texture2D(uGl, clamp(glUv, 0.002, 0.998));
+  vec2 glUm = (glP.xz - uGlM.xy) * uGlM.z + 0.5;
+  float glM = step(abs(glUm.x - 0.5), 0.5) * step(abs(glUm.y - 0.5), 0.5) * uGlK.w; // 1 en el pedacito de afuera
+  glUv = mix(glUv, glUm, glM);
+  vec4 gl = texture2D(uGl, clamp(glUv, 0.004, 0.996) * vec2(0.5, 1.0) + vec2(0.5 * glM, 0.0));
   // Cielo tapado: pleno en el suelo, y se va al subir (la copa no se hace sombra a sí misma). Las cosas paradas se
   // oscurecen apenas al pie: es lo que las asienta.
   float glUp = clamp(glN.y, 0.0, 1.0);

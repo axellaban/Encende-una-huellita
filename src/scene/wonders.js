@@ -18,6 +18,7 @@ import { WATER_GLSL } from './waterfx.js';
 import { MIRROR_GLSL, MIRROR_U, wantsMirror } from './mirror.js';
 import { farGeometry } from './lod.js';
 import { clearOfRivers } from './streams.js';
+import { poolsOf, BASE_R } from './termasplan.js';
 import { regionAt, regionsNear, lakeEdge, lakeNear, mirrorNear, rhash, vnoise, TYPES } from './regions.js';
 
 // Luz que de noche suma (alfa 0) y de día tapa (alfa del dibujo): color ya multiplicado por su alfa.
@@ -54,6 +55,12 @@ function pineChance(x, z) {
   let k = Math.max(0, vnoise(x / 74, z / 74, 301) - 0.56) * 2.3;
   if (r.type === 'bosque') k = Math.max(k, (1 - THREE.MathUtils.smoothstep(d, 210, 370)) * (0.55 + 0.4 * vnoise(x / 40, z / 40, 302)));
   if (r.type === 'lago' || r.type === 'espejo') { const e = d - lakeEdge(r, Math.atan2(z - r.z, x - r.x)); k = e < 7 ? 0 : Math.max(k, 0.42 * (1 - THREE.MathUtils.smoothstep(e, 10, 60))); }
+  if (r.type === 'termas') {
+    // Un anillo de pinos alrededor de las terrazas, con lugar para llegar.
+    const s = poolsOf(r);
+    const e = s ? Math.hypot(x - s.x, z - s.z) - BASE_R : d;
+    k = e < 13 ? 0 : Math.max(k, 0.5 * (1 - THREE.MathUtils.smoothstep(e, 26, 92)));
+  }
   if (r.type === 'farolitos' && d < 170) k *= 0.25;
   if (r.type === 'aurora' && d < 190) k *= 0.15;
   if (r.type === 'gigantes' && d < 120) k *= 0.3;
@@ -282,6 +289,7 @@ function createPines(root, U, tier) {
   hd.name = 'pinares-cerca';
   hd.frustumCulled = false;
   hd.userData.noSnow = true;
+  hd.userData.noAO = true; // las sombras de contacto no leen el recorte de las agujas: salía un volado de cartón alrededor del pie
   hd.count = 0;
   root.add(hd);
   const o = new THREE.Object3D();

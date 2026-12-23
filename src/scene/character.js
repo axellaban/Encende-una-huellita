@@ -519,6 +519,7 @@ function torsoGeo(wide) {
 // Lana gorda enrollada: anillo de tubo con sus puntos.
 const ring = (r, tubeR, y, z, sx = 1, sz = 1, tilt = 0) => new THREE.TorusGeometry(r, tubeR, SEG(9), SEG(36)).rotateX(Math.PI / 2 + tilt).scale(sx, 1, sz).translate(0, y, z);
 
+const DANCE = 7.2; // lo que dura el baile, en segundos
 const THIGH = 0.2; // de la cadera a la rodilla
 const SHIN = 0.18; // de la rodilla al tobillo (la bota suma 0,08)
 const ELBOW = 0.15;
@@ -793,6 +794,8 @@ export function createCharacter({ hue = 30, hat: wearHat = null, light = false, 
   let sitting = false;
   let crown = null;
   let mug = null; // lo que tiene en la mano (holdMug)
+  let carrying = false; // lo lleva caminando (carry), no sólo sentado
+  let holdK = 0;
   let sipT = 0;
   let chill = 0;
   // Farolito en la mano izquierda: ilumina un poquito y hace que se te vea de noche.
@@ -899,6 +902,7 @@ export function createCharacter({ hue = 30, hat: wearHat = null, light = false, 
     pet() { act = { kind: 'pet', t: 0, dur: 1.8 }; mood.hold('ternura', 4.5); },
     // Algo en la mano derecha mientras está sentado (la taza de chocolate junto al fuego). null la suelta.
     holdMug(obj) {
+      carrying = false;
       if (mug) { mug.parent?.remove(mug); mug.userData.dispose?.(); }
       mug = obj || null;
       if (mug) {
@@ -909,6 +913,12 @@ export function createCharacter({ hue = 30, hat: wearHat = null, light = false, 
       }
     },
     get mug() { return mug; },
+    // Llevar algo caminando: el brazo adelante (o los dos, con `obj.userData.both`); con `sip`, le va dando sorbitos.
+    carry(obj) { this.holdMug(obj); carrying = !!obj; },
+    get carrying() { return carrying; },
+    // Bailar: pasitos con zapateo, los brazos que se turnan y una vuelta entera.
+    dance() { act = { kind: 'dance', t: 0, dur: DANCE }; fid = null; mood.hold('alegria', DANCE + 1); },
+    danceTime: DANCE,
     // Frío (0..1): encoge los hombros, se abraza y tirita un poquito.
     set cold(v) { chill = v; },
     set sitting(v) { sitting = !!v; if (sitting) mood.hold('gusto', 1.8); },
@@ -1036,6 +1046,7 @@ export function createCharacter({ hue = 30, hat: wearHat = null, light = false, 
       }
 
       // ---- gestos: cada uno toma impulso, llega y afloja (entra y sale suave).
+      let spin = 0; // la vuelta del baile
       if (act) {
         act.t += dt;
         const q = Math.min(1, act.t / act.dur);
@@ -1089,6 +1100,21 @@ export function createCharacter({ hue = 30, hat: wearHat = null, light = false, 
           legP[0][0] = lerp(legP[0][0], -0.55, fly); legP[0][1] = lerp(legP[0][1], 0.75, fly);
           legP[1][0] = lerp(legP[1][0], 0.12, fly); legP[1][1] = lerp(legP[1][1], 0.5, fly);
           p.tx += 0.12 * fly;
+        } else if (act.kind === 'dance') {
+          // Un son: tres pasitos a cada lado, talón y punta, y los brazos arriba de a uno. En el medio, una vuelta.
+          const b = act.t * 8.8;
+          const s = Math.sin(b * 0.5);
+          const st = Math.sin(b);
+          const side = Math.sin(b * 0.25);
+          for (let i = 0; i < 2; i++) {
+            const u = Math.max(0, i ? st : -st);
+            legP[i][0] = lerp(legP[i][0], -0.62 * u - 0.1, e); legP[i][1] = lerp(legP[i][1], 0.95 * u + 0.2, e); legP[i][2] = lerp(legP[i][2], -0.25 * u - 0.1 + 0.34 * (1 - u) * Math.max(0, side), e);
+            const up1 = sm(-0.5, 0.5, i ? side : -side);
+            over(arm[i], lerp(-0.45, -2.5, up1) + 0.12 * st, (i ? 1 : -1) * lerp(0.62, 0.42, up1), lerp(1.35, 0.55 + 0.2 * st, up1));
+          }
+          p.sx += 0.075 * s * e; p.roll += 0.12 * s * e; p.tz -= 0.1 * s * e; p.hy += 0.24 * side * e; p.ty -= 0.18 * side * e;
+          p.hz += 0.15 * s * e; p.hx -= 0.06 * e; p.tx -= 0.03 * e;
+          spin = Math.PI * 2 * (sm(0.44, 0.6, q) + sm(0.8, 0.94, q));
         } else if (act.kind === 'wave') {
           // Se empina, levanta el brazo y saluda desde el codo.
           const w = Math.sin(act.t * 11);
@@ -1099,6 +1125,15 @@ export function createCharacter({ hue = 30, hat: wearHat = null, light = false, 
           legP[0][2] += hop; legP[1][2] += hop;
         }
         if (q >= 1) act = null;
+      }
+      // Con algo en la mano, de pie: adelante del pecho, sin que se vuelque al caminar.
+      holdK += ((mug && carrying && sk < 0.3 && gk < 0.3 ? 1 : 0) - holdK) * Math.min(1, dt * 6);
+      if (holdK > 0.01 && mug) {
+        const w = holdK * (act ? 0.35 : 1);
+        const both = mug.userData.both ? 1 : 0;
+        const bob = Math.sin(phase * 2) * 0.03 * k;
+        arm[0].x = lerp(arm[0].x, -0.78 + bob, w); arm[0].z = lerp(arm[0].z, 0.2 * both + 0.06, w); arm[0].e = lerp(arm[0].e, 1.02, w);
+        if (both) { arm[1].x = lerp(arm[1].x, -0.74 + bob, w); arm[1].z = lerp(arm[1].z, -0.34, w); arm[1].e = lerp(arm[1].e, 1.0, w); }
       }
 
       // Con frío, quieto: se abraza y tirita a ratitos.
@@ -1166,6 +1201,12 @@ export function createCharacter({ hue = 30, hat: wearHat = null, light = false, 
       body.scale.set(1 - stretch * 0.55, 1 + stretch, 1 - stretch * 0.55);
 
       let sip = 0;
+      if (mug && carrying && mug.userData.sip && sk < 0.3 && k < 0.3 && !act) {
+        sipT -= dt;
+        if (sipT < -1.8) sipT = 4 + Math.random() * 3;
+        sip = sipT < 0 ? sm(0, 0.35, -sipT / 1.8) * (1 - sm(0.7, 1, -sipT / 1.8)) : 0;
+        arm[0].x -= 0.6 * sip; arm[0].z += 0.12 * sip; arm[0].e += 0.5 * sip; p.hx -= 0.14 * sip;
+      }
       if (sk > 0.01) {
         for (let i = 0; i < 2; i++) {
           const w = Math.sin(t * 1.5 + i * 2.6);
@@ -1219,6 +1260,7 @@ export function createCharacter({ hue = 30, hat: wearHat = null, light = false, 
       const heave = S.lean.to(cl(acc.z * 0.022, 0.24) * (1 - sk * 0.6), h);
       const bank = S.bank.to(cl(-turn * (0.03 + speed * 0.022), 0.22) * (1 - gk) + cl(-turn * 0.22, 0.45) * gk, h);
       body.rotation.z = bank;
+      body.rotation.y = spin;
       hips.rotation.set(0, p.hy, p.roll);
       torso.rotation.set(p.tx + heave, p.ty - p.hy, p.tz - p.roll - bank * 0.25);
       const br = 1 + breathe * 0.013 * (1 - k * 0.5);

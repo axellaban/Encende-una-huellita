@@ -98,6 +98,9 @@ ofrenda, encendé una vela, dejá flores y firmá su libro de visitas.
   jardín y en las afueras, con humo en las chimeneas.
 - **El resto del año, el mundo de afuera es verde**: las mismas montañas y lugares con nombre, con nieve sólo en las cumbres, lagos donde
   las mascotas nadan, casitas con techo de pasto a las que se puede entrar, arcos gigantes de cempasúchil y un valle de farolitos.
+- **Lugares para ir con tu mascota**, todo el año: el **Mercado de las Huellitas** (puestos de Día de Muertos, un quiosco con músicos, elegís algo y lo
+  dejás en la ofrenda de todos, y bailan juntos), las **aguas termales** (terrazas con agua calentita para meterse los dos) y las **mesetas del cielo**
+  en el último piso, donde se puede bajar del trineo y caminar.
 - **El jardín vive**: amanece y anochece con la hora de tu reloj (en Opciones → «Cielo del jardín» se puede elegir otra); paseando, tu
   mascota olfatea algo, escarba y **te trae cositas** que quedan guardadas en «Lo que me trajo»; en la nieve se pueden **tirar bolas de
   nieve** (❄️ o la tecla B) y, si andás mucho afuera, **te da frío**: se te pasa junto al fuego, en una casita o con un chocolate.
@@ -257,7 +260,10 @@ src/scene/hall.js       Muro con ventanitas, pérgola, guirnaldas, ofrenda y atr
 src/scene/muertos.js    Papel picado, cempasúchil, calaveritas, pan de muerto, pueblito
 src/firststeps.js       Primera visita: un renglón por vez
 src/scene/wilds.js      El mundo infinito en verde (fuera de Navidad); horizon.js: suelo, cordillera del fondo y luna
-src/mount.js            El alebrije de luz que te lleva por el mundo infinito
+src/mount.js            El alebrije de luz que te lleva por el mundo infinito, con tu mascota atrás
+src/market.js           El Mercado de las Huellitas: qué se puede hacer (scene/market.js, cómo se ve)
+src/soak.js             Meterse en las aguas termales con tu mascota (scene/termas.js, cómo se ven)
+src/scene/skyland.js    Caminar por las mesetas del último piso
 src/scene/skylake.js    El lago de las constelaciones (cada huellita, una)
 src/scene/train.js      El trencito (con rails.js, el recorrido, y src/railway.js, el viaje)
 src/scene/reflect.js    Tu reflejo en el agua y en el hielo

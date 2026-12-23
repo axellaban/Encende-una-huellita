@@ -9,11 +9,13 @@
 // Los colores de las piezas vienen pintados en los vértices (con la oclusión de Cycles ya multiplicada):
 // cada pieza es un solo material, sin texturas.
 import * as THREE from 'three';
+import { inMarket } from './marketplan.js';
+import { poolAt, poolsNear } from './termasplan.js';
 import { gardenLamp } from './gardenlight.js';
 import { createDeer } from './deer.js';
 import {
   uTime, rand, HALL_CENTER, HALL_RADIUS, ROOM_R, ROOM_WALL_H, ROOM_ARCS, CORRIDOR, corridorFrame, CORRIDOR_DEG, PLAZA, LAMP_SPOTS,
-  setTerrainY, PATH_HALF, PATH_START, BRIDGE, WIND_DIR, ELEVATOR_POSITIONS, LIFT_DEGS, LIFT_WIDTH, groundY, onPath, inFeature, inWater, insideHall, nearCreek, MEADOW, MEADOW_R, ICE_LAKE, setIceOver } from './world.js';
+  setTerrainY, setThermal, PATH_HALF, PATH_START, BRIDGE, WIND_DIR, ELEVATOR_POSITIONS, LIFT_DEGS, LIFT_WIDTH, groundY, onPath, inFeature, inWater, insideHall, nearCreek, MEADOW, MEADOW_R, ICE_LAKE, setIceOver } from './world.js';
 import { glowTexture } from './textures.js';
 import { setFrost } from './flora.js';
 import { MOON, createFarRange, widenGround } from './horizon.js';
@@ -26,7 +28,7 @@ import { createSleighRide } from './sleighride.js';
 import { createVillage } from './village.js';
 import { createWonders } from './wonders.js';
 import { lakeNear, mirrorNear } from './regions.js';
-import { valleyItemsNear, valleyClearance, valleyNearest } from './valley.js';
+import { valleyItemsNear, valleyClearance, valleyNearest, mesaAhead, apronOf } from './valley.js';
 import { createMountains, setTerrainOn, terrainHeight } from './mountains.js';
 import { createPenguins } from './penguins.js';
 import { readPack } from '../meshpack.js';
@@ -469,11 +471,13 @@ function createPrints(parent, tier) {
   const o = new THREE.Object3D();
   const next = [0, 0];
   return {
-    add(x, z, heading, k, size) {
+    // Al cambiar de piso, borrón y nieve nueva.
+    clear() { born.array.fill(-1e5); born.needsUpdate = true; },
+    add(x, z, heading, k, size, up = false) {
       const boot = k === 1 ? 1 : 0;
       const i = boot ? next[1] : BOOTS + next[0];
       next[boot] = (next[boot] + 1) % (boot ? BOOTS : N - BOOTS);
-      o.position.set(x, groundY(x, z) + 0.01, z);
+      o.position.set(x, groundY(x, z, up) + 0.012, z);
       o.rotation.set(0, heading, 0);
       o.scale.setScalar(size);
       o.updateMatrix();
@@ -487,7 +491,7 @@ function createPrints(parent, tier) {
   };
 }
 // ¿Se marca la nieve acá? No en el camino, el puente, el agua, el salón ni los canteros.
-const snowyGround = (x, z) => Math.hypot(x - ICE_LAKE.x, z - ICE_LAKE.z) > ICE_LAKE.r + 0.3 && !onPath(x, z, 0.05) && !lakeNear(x, z) && !mirrorNear(x, z) && !inWater(x, z) && !insideHall(x, z, 0.3) && !nearCreek(x, z, -0.4);
+const snowyGround = (x, z, up = false) => (up ? groundY(x, z, true) > 2 : Math.hypot(x - ICE_LAKE.x, z - ICE_LAKE.z) > ICE_LAKE.r + 0.3 && !onPath(x, z, 0.05) && !inMarket(x, z, -0.8) && !lakeNear(x, z) && !mirrorNear(x, z) && !poolsNear(x, z, 3) && !inWater(x, z) && !insideHall(x, z, 0.3) && !nearCreek(x, z, -0.4));
 
 // ---------- el trineo que cruza el cielo ----------
 // Cada minuto y medio, más o menos, un trineo con su tropilla de renos cruza el cielo de noche en silueta, con una
@@ -1507,6 +1511,7 @@ export function createNavidad(scene, { kit, tier, colliders, ground, pixelRatio 
   setTerrainOn(true);
   colliders.terrainAt = terrainHeight;
   setTerrainY(terrainHeight); // y se camina por las laderas
+  setThermal(poolAt); // y por las terrazas de las aguas termales
   ground.add(root); // con el suelo del jardín: en los pisos del cielo se esconde
   const inHall = new THREE.Group(); // lo que va pegado al salón (sigue visible arriba)
   inHall.userData.noSnow = true;
@@ -1515,7 +1520,8 @@ export function createNavidad(scene, { kit, tier, colliders, ground, pixelRatio 
   const pickables = [];
   const snow = reduced ? null : createSnowfall(scene, tier, pixelRatio);
   const glowTex = glowTexture();
-  const prints = createPrints(root, tier);
+  const prints = createPrints(scene, tier); // suelto: las huellas también quedan en las mesetas del valle del cielo
+  let wasUp = false;
   const lightPts = [];
   const lightCol = [];
   const wire = [];
@@ -1819,7 +1825,7 @@ export function createNavidad(scene, { kit, tier, colliders, ground, pixelRatio 
       // El del piso 99: estacionado en la terraza de nubes, al costado de la entrada del salón. Arriba el mundo no
       // termina: se vuela entre los pilares del valle del cielo (repetidos hasta el infinito), por encima de sus
       // árboles nevados y al lado de las cascadas. Las estrellas van entre los pilares cercanos.
-      const clear = (px, pz) => valleyClearance(px, pz);
+      const clear = (px, pz, goal) => valleyClearance(px, pz, 3, goal);
       const UX = 13;
       const UZ = 9;
       const upSpots = [new THREE.Vector3(UX + 38, 15, UZ + 2)];
@@ -1860,6 +1866,8 @@ export function createNavidad(scene, { kit, tier, colliders, ground, pixelRatio 
         roam: Infinity,
         spots: upSpots,
         extraFloor: clear,
+        // «Bajar acá» arriba de todo: la meseta más cómoda que tengas adelante (skyland.js).
+        landingAt(p, yaw) { const it = mesaAhead(p, yaw); return it ? apronOf(it) : null; },
         // Si te metés de costado en un pilar (por debajo de su cima), te empuja hacia afuera.
         // Antes de eso, dobla solo para pasar por al lado (devuelve cuánto girar): los renos ven venir la pared.
         avoid(pos, fwd, speed, dt) {
@@ -2290,7 +2298,7 @@ export function createNavidad(scene, { kit, tier, colliders, ground, pixelRatio 
     rideUp,
     // Para las cabañitas del valle del piso 99 (las mismas casas del pueblito).
     inHall,
-    cabinKit: village && kit.house_b ? ['house_b', 'house_a'].filter((t) => kit[t] && kit[t + '_glow']).map((t) => ({ geo: kit[t], glow: kit[t + '_glow'], mat: village.mats.house, glowMat: village.mats.glow })) : null,
+    cabinKit: village && kit.house_b ? ['house_b', 'house_a'].filter((t) => kit[t] && kit[t + '_glow']).map((t) => ({ type: t, geo: kit[t], glow: kit[t + '_glow'], mat: village.mats.house, glowMat: village.mats.glow })) : null,
     lake,
     // En el piso 99 aparece el otro trineo (y choca); en el resto de los pisos se esconde.
     setTopFloor(v) {
@@ -2330,14 +2338,15 @@ export function createNavidad(scene, { kit, tier, colliders, ground, pixelRatio 
       if (!side) side = footSide = -footSide;
       const px = x + Math.cos(heading) * 0.1 * side;
       const pz = z - Math.sin(heading) * 0.1 * side;
-      if (snowyGround(px, pz)) prints.add(px, pz, heading, 1, size);
+      if (snowyGround(px, pz, colliders.up)) prints.add(px, pz, heading, 1, size, colliders.up);
     },
     // La patita de una mascota (spirits.js la llama con cada pata que apoya).
-    pawPrint(x, z, heading, size) { if (snowyGround(x, z)) prints.add(x, z, heading, 2, size); },
+    pawPrint(x, z, heading, size) { if (snowyGround(x, z, colliders.up)) prints.add(x, z, heading, 2, size, colliders.up); },
     // Para probar: que el trineo cruce ya.
     flySleigh() { sky?.launch(lastCam, lastDir); return !!sky; },
     update(dt, t, camPos, player, indoor = false, up = false, camDir = null) {
       for (const f of animated) f(t);
+      if (up !== wasUp) { wasUp = up; prints.clear(); }
       if (!up) mountains.update(camPos, scene.fog);
       village?.update(player ? player.x : camPos.x, player ? player.z : camPos.z, up);
       updateReindeer(dt, t, player);

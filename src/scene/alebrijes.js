@@ -402,6 +402,8 @@ export function createAlebrije(kind = KINDS[0]) {
     kind, group, pet, u,
     // Dónde te sentás: la cruz, entre las alas.
     seat(out = seatV) { return pet.bones.chest.localToWorld(out.set(0, 0.118 * s, -0.19 * s)); },
+    // Y tu mascota, atrás tuyo: sobre el anca, donde el lomo es más ancho.
+    rump(out) { return pet.bones.hips.localToWorld(out.set(0, 0.092 * s, 0.028 * s)); },
     headWorld: (v) => pet.headWorld(v),
     onStep: (fn) => pet.anim.onStep(fn),
     pawWorld: (i, v) => pet.pawWorld(i, v),

@@ -7,7 +7,8 @@
 // lo mismo que antes. Devuelve lo mismo que `createNavidad` en lo que hace falta afuera del jardín (main.js usa `xmas`
 // para los dos).
 import * as THREE from 'three';
-import { setIceOver, setLakeWet, setTerrainY } from './world.js';
+import { setIceOver, setLakeWet, setTerrainY, setThermal } from './world.js';
+import { poolAt } from './termasplan.js';
 import { createMountains, setTerrainOn, terrainHeight } from './mountains.js';
 import { greenPlaces, lakeInside, lakeNear, mirrorNear } from './regions.js';
 import { createWonders } from './wonders.js';
@@ -23,6 +24,7 @@ export function createWilds(scene, { tier, colliders, world, pixelRatio = 1, red
   setTerrainOn(true);
   colliders.terrainAt = terrainHeight;
   setTerrainY(terrainHeight);
+  setThermal(poolAt);
   world.ground.add(root);
   createFarRange(root, tier, scene.fog.color);
   const mountains = createMountains(root, { tier, fog: scene.fog, moon: MOON });

@@ -367,7 +367,7 @@ export function createSpirits(scene, { blocked, tier }) {
     return new THREE.Vector3(MEADOW.x + Math.sin(a) * d, 0, MEADOW.z + Math.cos(a) * d);
   };
   const wildCenter = new THREE.Vector3(MEADOW.x, 0, MEADOW.z);
-  const exploringWild = () => !up && Math.hypot(player.pos.x, player.pos.z) > GARDEN_RADIUS - 6;
+  const exploringWild = () => Math.hypot(player.pos.x, player.pos.z) > GARDEN_RADIUS - 6;
   const plazaC = new THREE.Vector3(PLAZA.x, 0, PLAZA.z);
   const zoneCenter = (a) => {
     const z = a?.zone || (up ? 'sky' : 'meadow');
@@ -520,7 +520,7 @@ export function createSpirits(scene, { blocked, tier }) {
         }
       }
       const rd = Math.hypot(a.pos.x, a.pos.z);
-      if (up && rd > GARDEN_RADIUS - 3) { vx -= (a.pos.x / rd) * 1.2; vz -= (a.pos.z / rd) * 1.2; }
+      if (up && rd > GARDEN_RADIUS - 3 && a.pos.y < 2) { vx -= (a.pos.x / rd) * 1.2; vz -= (a.pos.z / rd) * 1.2; }
       dHead = Math.atan2(vx, vz);
     }
     const dh = wrap(dHead - a.heading);
@@ -613,6 +613,7 @@ export function createSpirits(scene, { blocked, tier }) {
     reunion: (a) => (a.d.phase === 0 ? (a.d.pt < 0.45 ? 'extrana' : a.d.pt < 1.1 ? 'sorpresa' : 'alegria') : a.d.phase === 1 ? 'alegria' : a.d.pt < 1.6 ? 'mimo' : 'ternura'),
     present: (a) => (a.d.pose ? 'alegria' : a.d.petted ? (a.t < 0.35 ? 'alegria' : a.t < 2.9 ? 'mimo' : 'ternura') : a.t < 1.2 ? 'alegria' : 'ternura'),
     poked: () => 'sorpresa',
+    dance: () => 'alegria',
     greet: (a) => (a.t < 0.6 ? 'sorpresa' : a.want.tilt ? 'curiosa' : 'alegria'),
     seek: (a) => (a.d.phase === 0 ? (a.d.pt < 0.6 ? 'sorpresa' : 'atenta') : a.d.phase === 1 ? 'busca' : a.d.phase === 2 ? 'orgullo' : 'ternura'),
     follow: (a) => {
@@ -668,7 +669,7 @@ export function createSpirits(scene, { blocked, tier }) {
     }
     a.pet.anim.update(dt, {
       speed: a.d.belly > 0 ? 0 : icy ? animSpeed * 1.5 : a.d.swim ? Math.max(animSpeed, 1.15 * a.s) : animSpeed, turn: a.turn, look: a.look, excite: a.excite, want: a.d.belly > 0 ? { lie: true } : a.want, wag, face: a.d.belly > 0 ? 'sorpresa' : FACE[a.state]?.(a),
-      bank: clamp(-a.turn * a.speed * 0.05, -0.32, 0.32),
+      bank: clamp(-a.turn * a.speed * 0.05, -0.32, 0.32), wind: a.state === 'ride' ? a.d.seat?.wind || 0 : 0,
     });
     // Chispitas al correr y huellitas al pisar.
     if (a.speed > 2.4 * a.s && R() < dt * 14) fx.emit(tmp.copy(a.pos).setY(a.pos.y + 0.35 * a.s), a.rim, 1, { spread: 0.3, up: 0.25, speed: 0.2, sz: 0.035, lifeT: 0.9 });
@@ -694,7 +695,7 @@ export function createSpirits(scene, { blocked, tier }) {
       if (a === companion && petalStep) petalStep(p.x, a.pos.y, p.z, a.s);
       fx.print(p.x, p.z, a.heading, a.rim, a.s * (i < 2 ? 0.95 : 0.85), a.pos.y);
       // En la nieve, además, la patita marcada (de las que andan lejos, sólo las manos).
-      if (pawPrint && !up && (a === companion || i < 2) && a.pos.distanceTo(camPos) < 20) pawPrint(p.x, p.z, a.heading, 0.2 * a.s * (i < 2 ? 1 : 0.9));
+      if (pawPrint && (!up || p.y > 2) && (a === companion || i < 2) && a.pos.distanceTo(camPos) < 20) pawPrint(p.x, p.z, a.heading, 0.2 * a.s * (i < 2 ? 1 : 0.9));
     });
   }
 
@@ -795,7 +796,7 @@ export function createSpirits(scene, { blocked, tier }) {
         const r = 1.8 + Math.sin(a.t * 2.1) * 0.9;
         const bx = a.d.c.x + Math.sin(a.d.ang) * r;
         const bz = a.d.c.z + Math.cos(a.d.ang * 1.5) * r;
-        const by = (up ? 0 : groundY(bx, bz)) + 0.55 + Math.sin(a.t * 4.5) * 0.22;
+        const by = groundY(bx, bz, up) + 0.55 + Math.sin(a.t * 4.5) * 0.22;
         bFly.position.set(bx, by, bz);
         bFly.rotation.y = a.d.ang + (a.d.dir > 0 ? 0 : Math.PI);
         const flap = Math.sin(a.t * 22) * 0.65;
@@ -1140,6 +1141,30 @@ export function createSpirits(scene, { blocked, tier }) {
         return o.moving && a.d.phase > 0 && a.d.pt > 0.6 ? true : a.t > a.dur;
       },
     },
+    // Baila con vos: en dos patas con las manitos arriba, una vuelta, y otra vez (los gatos dan más vueltas que saltos).
+    dance: {
+      enter(a, sec) {
+        a.want = {}; a.excite = 1; a.dur = sec || 6; a.look = null; a.d.dir = R() < 0.5 ? 1 : -1; a.d.beat = 0; a.d.on = 0;
+        // Primero viene a tu lado, donde se la ve (del lado que le quede más cerca y esté libre).
+        const h = player.heading;
+        const at = (s) => ({ x: player.pos.x + Math.cos(h) * 1.15 * s + Math.sin(h) * 0.25, z: player.pos.z - Math.sin(h) * 1.15 * s + Math.cos(h) * 0.25 });
+        const free = [at(1), at(-1)].filter((q) => !blocked(q.x, q.z)).sort((p, q) => Math.hypot(p.x - a.pos.x, p.z - a.pos.z) - Math.hypot(q.x - a.pos.x, q.z - a.pos.z));
+        a.goal = { ...(free[0] || { x: a.pos.x, z: a.pos.z }), speed: 3.4 * a.s, stop: 0.2, face: player.pos };
+      },
+      tick(a, dt) {
+        if (player.moving) return true;
+        if (!a.d.on) { if (arrived(a, 0.25) || a.t > 2.6) { a.d.on = a.t; a.goal = null; } else return false; }
+        const t = a.t - a.d.on;
+        const T = (t % 3.1) / 3.1;
+        const up2 = T < 0.62;
+        a.want = up2 ? { rear: true } : {};
+        a.look = up2 ? tmp.copy(player.pos).setY(1.3) : null;
+        if (!up2) a.heading += a.d.dir * dt * 6.4; else a.heading += Math.sin(t * 4.4) * dt * 1.1;
+        if ((a.d.beat -= dt) < 0) { a.d.beat = 0.71; fx.emit(tmp2.copy(a.pos).setY(a.pos.y + 0.3 * a.s), a.rim, 5, { spread: 0.45, up: 0.8, speed: 0.5, sz: 0.045 }); }
+        return a.t > a.dur;
+      },
+      next: (a) => { a.pet.anim.trigger('jump', { h: 0.35, d: 0.5 }); return a.role === 'companion' ? 'follow' : 'idle'; },
+    },
     poked: {
       enter(a) {
         a.goal = null;
@@ -1269,6 +1294,7 @@ export function createSpirits(scene, { blocked, tier }) {
         const c = a.d.cue;
         if (!c) return true;
         a.goal = c.goal ?? null;
+        if (!a.goal && c.yaw !== undefined) a.heading = wrap(a.heading + wrap(c.yaw - a.heading) * 0.06); // hacia dónde se acomoda
         a.want = c.want || {};
         a.look = c.look ? tmp.copy(c.look) : null;
         a.excite = c.excite ?? 0.9;
@@ -1907,6 +1933,14 @@ export function createSpirits(scene, { blocked, tier }) {
       companion.role = 'companion';
       if (ball.held === companion) dropBall(companion, 0);
       go(companion, 'called');
+    },
+    dance(sec) {
+      const c = companion;
+      if (!c || c.d.orb || c.fade < 0.6 || ['ride', 'hop', 'reunion', 'led'].includes(c.state)) return null;
+      if (ball.held === c) dropBall(c, 0);
+      c.role = 'companion';
+      go(c, 'dance', sec);
+      return c;
     },
     treat() {
       if (!companion) return;

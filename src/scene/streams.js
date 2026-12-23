@@ -3,6 +3,8 @@
 //
 // Cada río es una curva x = f(z) o z = f(x) que sigue para siempre: tres salen de cerca del jardín, angostos, y se
 // ensanchan a medida que se alejan; cada SPAN metros hay otro, ancho, que baja serpenteando entre las montañas.
+import { poolsNear } from './termasplan.js';
+
 export const GARDEN_R = 58; // igual que GARDEN_RADIUS de world.js
 export const CREEK_W = 2.8;
 const SPAN = 880;
@@ -74,7 +76,7 @@ export function openPondAt(cx, cz) {
   const x = (cx + 0.28 + ((h >>> 4) & 255) / 580) * 32;
   const z = (cz + 0.28 + ((h >>> 12) & 255) / 580) * 32;
   const r = 3.2 + ((h >>> 20) & 15) * 0.14;
-  p = Math.hypot(x, z) < GARDEN_R + 12 || riverEdge(x, z) < r + 4 ? null : { x, z, r, h };
+  p = Math.hypot(x, z) < GARDEN_R + 12 || riverEdge(x, z) < r + 4 || poolsNear(x, z, r + 14) ? null : { x, z, r, h };
   if (ponds.size > 4000) ponds.clear();
   ponds.set(key, p);
   return p;

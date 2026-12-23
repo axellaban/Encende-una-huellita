@@ -10,6 +10,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { HALL_CENTER, uTime, rand } from './world.js';
 import { glowTexture } from './textures.js';
+import { uFeet } from './flora.js';
 
 // Se puede apagar (false) si en algún teléfono pesa demasiado.
 export const VALLEY_READY = true;
@@ -150,9 +151,13 @@ function surfaceAt(it, d, pad) {
 }
 
 // Para el trineo del piso 99: qué tan alto hay que ir en (x, z) para no chocar (o -Infinity si no hay nada).
-export function valleyClearance(x, z, pad = 3) {
+// `goal`: la meseta donde estás por bajar (ahí no hace falta pasar por arriba de los pinos: la pista está libre).
+export function valleyClearance(x, z, pad = 3, goal = null) {
   let m = -Infinity;
-  for (const it of valleyItemsNear(x, z, pad + 5)) m = Math.max(m, surfaceAt(it, Math.hypot(x - it.x, z - it.z), pad));
+  for (const it of valleyItemsNear(x, z, pad + 5)) {
+    const d = Math.hypot(x - it.x, z - it.z);
+    if (goal && it.key === goal.key) { if (d < it.r + pad) m = Math.max(m, it.topY + 2.6); } else m = Math.max(m, surfaceAt(it, d, pad));
+  }
   return m;
 }
 // Lo más cercano a un punto a la altura `y`: `d` es cuánto falta para tocar la pared (negativo: adentro).
@@ -169,6 +174,72 @@ export function valleyNearest(x, z, y) {
     if (y > top || (it.kind === 'isle' && y < it.topY - it.r * 1.7)) continue;
     const d = dc - wall;
     if (!best || d < best.d) best = { d, x: it.x, z: it.z, it };
+  }
+  return best;
+}
+
+// ---------------------------------------------------------------- las mesetas, para bajar y caminar (skyland.js)
+let PINES = 12; // cuántos pinos por meseta (menos en el celular)
+// La meseta que hay en un punto, o null.
+export function mesaAt(x, z) {
+  const it = cellItem(Math.floor(x / CELL), Math.floor(z / CELL));
+  return it && it.kind === 'mesa' && Math.hypot(x - it.x, z - it.z) < it.r * 0.97 ? it : null;
+}
+export const lakeOf = (it) => (it.lake ??= { x: it.x + Math.cos(it.fallA) * it.r * 0.2, z: it.z + Math.sin(it.fallA) * it.r * 0.2, r: it.r * 0.5 });
+// La cabañita (si hay): la misma casa del pueblito, de frente al lago.
+export function cabinOf(it) {
+  if (!it.cabin) return null;
+  if (!it.house) {
+    const a = it.fallA + Math.PI + 0.7;
+    const x = it.x + Math.cos(a) * it.r * 0.6;
+    const z = it.z + Math.sin(a) * it.r * 0.6;
+    it.house = { x, z, rot: Math.atan2(it.x - x, it.z - z), s: 1, type: Math.floor(it.seed * 7) % 2 ? 'house_a' : 'house_b', h: Math.floor(it.seed * 1e6) + 7, sky: true };
+  }
+  return it.house;
+}
+// Dónde apoya el trineo: de costado al lago, del lado de enfrente de la cascada, con la llegada y la salida libres.
+export function apronOf(it) {
+  if (!it.apron) {
+    const a = it.fallA + Math.PI - 0.85;
+    it.apron = { x: it.x + Math.cos(a) * it.r * 0.62, y: it.topY, z: it.z + Math.sin(a) * it.r * 0.62, yaw: Math.atan2(Math.sin(a), -Math.cos(a)), it };
+  }
+  return it.apron;
+}
+// Con alas se baja al lado: entre el trineo y la cabañita, en la orilla del lago.
+export function perchOf(it) {
+  const a = it.fallA + Math.PI - 0.12;
+  return { x: it.x + Math.cos(a) * it.r * 0.58, y: it.topY, z: it.z + Math.sin(a) * it.r * 0.58, yaw: a, it };
+}
+// Pinos en la orilla: ni en la salida del agua, ni contra la cabaña, ni en la pista del trineo.
+export function pinesOf(it) {
+  if (it.pines) return it.pines;
+  const out = [];
+  const hs = cabinOf(it);
+  const ap = apronOf(it);
+  const sx = Math.sin(ap.yaw);
+  const sz = Math.cos(ap.yaw);
+  for (let k = 0; k < PINES; k++) {
+    const a = hash(it.ix, it.iz, 40 + k) * Math.PI * 2;
+    const d = it.r * (0.72 + hash(it.ix, it.iz, 60 + k) * 0.2);
+    const x = it.x + Math.cos(a) * d;
+    const z = it.z + Math.sin(a) * d;
+    if (hs && Math.hypot(x - hs.x, z - hs.z) < 5.5) continue;
+    if (it.fall && Math.abs(Math.atan2(Math.sin(a - it.fallA), Math.cos(a - it.fallA))) < 0.35) continue;
+    if (Math.abs((x - ap.x) * sz - (z - ap.z) * sx) < 3.6) continue;
+    out.push({ x, z, a, s: 4 + hash(it.ix, it.iz, 80 + k) * 5 });
+  }
+  return (it.pines = out);
+}
+// La meseta más cómoda para bajar desde `p` mirando hacia `yaw`: cerca y, si se puede, adelante.
+export function mesaAhead(p, yaw, max = 320) {
+  let best = null;
+  let low = Infinity;
+  for (const it of valleyItemsNear(p.x, p.z, max)) {
+    if (it.kind !== 'mesa') continue;
+    const d = Math.hypot(it.x - p.x, it.z - p.z);
+    const off = Math.abs(Math.atan2(Math.sin(Math.atan2(it.x - p.x, it.z - p.z) - yaw), Math.cos(Math.atan2(it.x - p.x, it.z - p.z) - yaw)));
+    const cost = d + off * 45 + (d < 40 ? 60 : 0);
+    if (cost < low) { low = cost; best = it; }
   }
   return best;
 }
@@ -236,7 +307,7 @@ function terrainMaterial(U) {
     uniforms: U,
     vertexShader: VERT,
     fragmentShader: /* glsl */ `
-      uniform vec3 uSun; uniform float uSnow;
+      uniform vec3 uSun; uniform float uSnow; uniform vec3 uFeet[4]; uniform float uTime;
       varying vec3 vC; varying vec3 vN; varying vec3 vW; varying vec4 vInfo;
       ${NOISE_GLSL}
       ${HAZE_GLSL}
@@ -309,8 +380,39 @@ function terrainMaterial(U) {
         c += vec3(0.03, 0.06, 0.12) * (1.0 - sun) * snowK;
         // Y la piedra también: sombra azul, no gris.
         c = mix(c * vec3(0.72, 0.92, 1.28), c * vec3(1.08, 1.0, 0.9), smoothstep(0.0, 0.5, sun));
-        // Destellos de la nieve al sol.
-        c += vec3(0.9) * step(0.9955, hh3(floor(vW * 7.0))) * snowK * (0.4 + sun);
+        // De cerca (se camina por arriba de las mesetas): la nieve hace ondas que dejó el viento, con su lado azul, y un grano
+        // finito que chispea. De lejos se apaga: sería ruido.
+        float dCam = distance(vW, cameraPosition);
+        float nearK = snowK * (1.0 - smoothstep(26.0, 70.0, dCam)) * smoothstep(0.55, 0.85, ng.y);
+        if (nearK > 0.01) {
+          vec2 q = vW.xz + vec2(n3(vW * 0.23), n3(vW * 0.23 + 7.0)) * 3.4;
+          float e = 0.12;
+          vec2 dir = vec2(0.82, 0.57); // para donde sopla
+          #define DUNE(p) (n3(vec3(dot(p, dir) * 0.75, 3.0, dot(p, vec2(-dir.y, dir.x)) * 0.26)) * 0.62 + n3(vec3(p * 2.1, 5.0).xzy) * 0.13)
+          float h0 = DUNE(q);
+          vec2 gr = vec2(DUNE(q + vec2(e, 0.0)) - h0, DUNE(q + vec2(0.0, e)) - h0) / e;
+          float side = dot(-gr, normalize(uSun.xz)); // la cara que mira al sol y la que no
+          float wave = clamp(side * 1.5, -1.0, 1.0);
+          c *= 1.0 + nearK * (wave * (wave > 0.0 ? 0.07 : 0.2) - 0.06);
+          c = mix(c, c * vec3(0.84, 0.95, 1.12), nearK * smoothstep(0.0, 0.7, -wave) * 0.8);
+          float grain = hh3(floor(vW * 90.0));
+          c *= 1.0 + (grain - 0.5) * 0.05 * nearK * (1.0 - smoothstep(4.0, 12.0, dCam));
+          // Tu sombra y la de tu mascota, estiradas para el lado contrario al sol.
+          vec2 away = -normalize(uSun.xz);
+          for (int i = 0; i < 3; i++) {
+            // El tercero es el trineo: una sombra grande.
+            vec2 rr = (vW.xz - uFeet[i].xy) * (i == 2 ? 0.42 : 1.0);
+            float al = dot(rr, away) - 0.42;
+            float cr2 = dot(rr, vec2(-away.y, away.x));
+            float sh = exp(-(al * al * 1.9 + cr2 * cr2 * 10.0)) * 0.5 + exp(-dot(rr, rr) * 14.0) * 0.3;
+            c *= 1.0 - uFeet[i].z * sh * nearK * vec3(0.85, 0.72, 0.52);
+          }
+        }
+        // Destellos de la nieve al sol: puntitos de cerca, un poco más grandes de lejos.
+        vec3 gp = vW * (dCam < 30.0 ? 38.0 : 9.0);
+        vec3 gf = fract(gp) - 0.5;
+        float spark = step(0.9965, hh3(floor(gp))) * (1.0 - smoothstep(0.1, 0.5, length(gf)));
+        c += vec3(0.75, 0.8, 0.9) * spark * snowK * (0.4 + sun) * (0.45 + 0.55 * sin(uTime * 2.2 + hh3(floor(gp) + 3.0) * 40.0));
         gl_FragColor = vec4(haze(c, vW), 1.0);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
@@ -366,7 +468,7 @@ function lakeMaterial(U) {
     uniforms: U,
     vertexShader: VERT,
     fragmentShader: /* glsl */ `
-      uniform float uSnow; uniform float uTime;
+      uniform float uSnow; uniform float uTime; uniform vec3 uSun; uniform vec3 uFeet[4];
       varying vec3 vW; varying vec4 vInfo; varying vec3 vL;
       ${NOISE_GLSL}
       ${HAZE_GLSL}
@@ -388,7 +490,12 @@ function lakeMaterial(U) {
         vec3 ice = mix(vec3(0.62, 0.8, 0.88), vec3(0.4, 0.62, 0.74), n3(vec3(vW.xz * 0.2, 4.0)));
         ice = mix(ice, sky * 1.05, fres * 0.8);
         ice = mix(ice, vec3(0.86, 0.9, 0.94), (1.0 - smoothstep(0.0, 0.015, c1)) * 0.8 + (1.0 - smoothstep(0.0, 0.01, c2)) * 0.35);
-        ice += vec3(0.9) * step(0.996, hh3(floor(vW * 6.0))) * 0.8;
+        // Tu sombra apenas azulada y unos destellos finitos (de lejos, un poco más grandes).
+        float dC = distance(vW, cameraPosition);
+        for (int i = 0; i < 2; i++) { vec2 rr = vW.xz - uFeet[i].xy - normalize(-uSun.xz) * 0.35; ice *= 1.0 - uFeet[i].z * 0.34 * exp(-dot(rr, rr) * 3.2) * vec3(1.0, 0.75, 0.55); }
+        vec3 gp = vW * (dC < 26.0 ? 34.0 : 8.0);
+        vec3 gf = fract(gp) - 0.5; gf.y = 0.0;
+        ice += vec3(0.8) * step(0.9972, hh3(floor(gp))) * (1.0 - smoothstep(0.1, 0.5, length(gf))) * (0.45 + 0.55 * sin(uTime * 2.0 + hh3(floor(gp) + 5.0) * 40.0));
         vec3 c = mix(water, ice, uSnow);
         vec3 shore = mix(vec3(0.34, 0.56, 0.26), vec3(0.78, 0.82, 0.88), uSnow);
         c = mix(c, shore, smoothstep(edge - 0.04, edge + 0.02, rr));
@@ -749,6 +856,7 @@ function done(m) {
 
 export function createValley(scene, { tier } = {}) {
   const low = !tier || tier.grass < 10000;
+  PINES = low ? 6 : 12;
   const group = new THREE.Group();
   group.name = 'valle-del-cielo';
   group.visible = false;
@@ -760,6 +868,7 @@ export function createValley(scene, { tier } = {}) {
     uSnow: { value: 0 },
     uSun: { value: SUN },
     uTime,
+    uFeet,
   };
   const rockMat = terrainMaterial(U);
   const plainMat = plainMaterial(U);
@@ -813,21 +922,17 @@ export function createValley(scene, { tier } = {}) {
   const Y = new THREE.Vector3(0, 1, 0);
   const X = new THREE.Vector3(1, 0, 0);
   const info = new Float32Array(4);
-  const cabinSpot = (it) => {
-    const a = it.fallA + Math.PI + 0.7;
-    return [it.x + Math.cos(a) * it.r * 0.6, it.z + Math.sin(a) * it.r * 0.6];
-  };
   // Las cabañas no suben desde las nubes (son del paquete, con otro material): aparecen cuando su meseta ya subió.
   function placeCabins() {
     if (!cabins) return;
     for (const c of cabins) c.count = 0;
     for (const it of lastItems) {
       if (!it.cabin || uTime.value - (born.get(it.key) ?? -100) < 4.2) continue;
-      const c = cabins[Math.floor(it.seed * 7) % cabins.length];
+      const hs = cabinOf(it);
+      const c = cabins.find((k) => k.userData.type === hs.type) || cabins[0];
       if (c.count >= 10) continue;
-      const [x, z] = cabinSpot(it);
-      Q.setFromAxisAngle(Y, Math.atan2(it.x - x, it.z - z));
-      M.compose(P.set(x, it.topY - 0.05, z), Q, S.set(1, 1, 1));
+      Q.setFromAxisAngle(Y, hs.rot);
+      M.compose(P.set(hs.x, it.topY - 0.05, hs.z), Q, S.set(1, 1, 1));
       c.setMatrixAt(c.count, M);
       c.userData.glow.setMatrixAt(c.count, M);
       c.count++;
@@ -895,23 +1000,13 @@ export function createValley(scene, { tier } = {}) {
         }
       } else {
         // El lago (corrido hacia la cascada) y pinos alrededor, menos en la salida del agua y junto a la cabaña.
-        const lx = it.x + Math.cos(it.fallA) * it.r * 0.2;
-        const lz = it.z + Math.sin(it.fallA) * it.r * 0.2;
+        const lake = lakeOf(it);
         Q.setFromAxisAngle(X, -Math.PI / 2);
-        M.compose(P.set(lx, it.topY + 0.04, lz), Q, S.set(it.r * 0.5, it.r * 0.5, 1));
+        M.compose(P.set(lake.x, it.topY + 0.04, lake.z), Q, S.set(it.r * 0.5, it.r * 0.5, 1));
         put(lakes, M, info);
-        const [cx, cz] = cabinSpot(it);
-        const np = low ? 6 : 12;
-        for (let k = 0; k < np; k++) {
-          const a = hash(it.ix, it.iz, 40 + k) * Math.PI * 2;
-          const d = it.r * (0.72 + hash(it.ix, it.iz, 60 + k) * 0.22);
-          const px = it.x + Math.cos(a) * d;
-          const pz = it.z + Math.sin(a) * d;
-          if (it.cabin && Math.hypot(px - cx, pz - cz) < 5.5) continue;
-          if (it.fall && Math.abs(Math.atan2(Math.sin(a - it.fallA), Math.cos(a - it.fallA))) < 0.35) continue;
-          const s = 4 + hash(it.ix, it.iz, 80 + k) * 5;
-          Q.setFromAxisAngle(Y, a);
-          M.compose(P.set(px, it.topY - 0.1, pz), Q, S.set(s, s, s));
+        for (const q of pinesOf(it)) {
+          Q.setFromAxisAngle(Y, q.a);
+          M.compose(P.set(q.x, it.topY - 0.1, q.z), Q, S.set(q.s, q.s, q.s));
           put(pines, M, info);
         }
       }
@@ -972,7 +1067,7 @@ export function createValley(scene, { tier } = {}) {
     // Con el paquete de Navidad: cabañitas con las ventanas encendidas en algunas mesetas.
     setCabins(list) {
       if (cabins || !list?.length) return;
-      cabins = list.map(({ geo, glow, mat, glowMat }) => {
+      cabins = list.map(({ type, geo, glow, mat, glowMat }) => {
         const c = new THREE.InstancedMesh(geo, mat, 10);
         const g = new THREE.InstancedMesh(glow, glowMat, 10);
         c.count = 0;
@@ -980,6 +1075,7 @@ export function createValley(scene, { tier } = {}) {
         c.frustumCulled = false;
         g.frustumCulled = false;
         c.userData.glow = g;
+        c.userData.type = type;
         group.add(c, g);
         return c;
       });
