@@ -66,6 +66,67 @@ function cumulus(r, x, y, w, h) {
   return puffs.map((p) => [...p, y, h]);
 }
 
+// La "arcilla": pinta bolitas y junta, en cada punto, luz de arriba, costado, espesor y densidad.
+function clay(w, h, kx, ky) {
+  const N = w * h;
+  const sum = new Float32Array(N); // peso
+  const up = new Float32Array(N);
+  const side = new Float32Array(N);
+  const thick = new Float32Array(N);
+  const hole = new Float32Array(N).fill(1); // lo que se ve a través
+  return {
+    puff([px, py, rad, z, base, tall]) {
+      const cx = px * kx;
+      const cy = py * ky;
+      const rx = rad * kx;
+      const ry = rad * ky;
+      const y1 = Math.min(h - 1, Math.ceil(cy + ry));
+      for (let yy = Math.max(0, Math.floor(cy - ry)); yy <= y1; yy++) {
+        const ny = (yy - cy) / ry;
+        // La base se corta suave: chata, como las de verdad.
+        const cut = Math.min(1, Math.max(0, (yy / ky - base + tall * 0.1) / (tall * 0.22)));
+        if (cut <= 0) continue;
+        for (let xx = Math.floor(cx - rx); xx <= cx + rx; xx++) {
+          const nx = (xx - cx) / rx;
+          const d2 = nx * nx + ny * ny;
+          if (d2 >= 1) continue;
+          const nz = Math.sqrt(1 - d2);
+          const o = yy * w + (((xx % w) + w) % w);
+          const k = Math.exp(((nz * rad + z) / tall) * 7) * nz;
+          const rise = Math.min(1, (yy / ky - base) / tall);
+          sum[o] += k;
+          up[o] += k * Math.max(0, Math.min(1, 0.3 + ny * 0.5 + rise * 0.32));
+          side[o] += k * nx;
+          thick[o] = Math.min(1, thick[o] + nz * 0.32);
+          hole[o] *= 1 - Math.min(0.96, nz * 1.25) * cut;
+        }
+      }
+    },
+    // Copia lo pintado a una textura de `W` de ancho, desde (x0, y0).
+    fire(px, W, x0 = 0, y0 = 0) {
+      for (let y = 0; y < h; y++) {
+        for (let x = 0; x < w; x++) {
+          const o = y * w + x;
+          const d = ((y + y0) * W + x + x0) * 4;
+          const k = sum[o] || 1;
+          px[d] = (up[o] / k) * 255;
+          px[d + 1] = 127.5 + (side[o] / k) * 127;
+          px[d + 2] = thick[o] * 255;
+          px[d + 3] = (1 - hole[o]) * 255;
+        }
+      }
+    },
+  };
+}
+
+const asTexture = (px, w, h) => {
+  const t = new THREE.DataTexture(px, w, h);
+  t.magFilter = THREE.LinearFilter;
+  t.minFilter = THREE.LinearFilter;
+  t.needsUpdate = true;
+  return t;
+};
+
 // Trabaja de a `slice` ms por cuadro; al terminar, aparecen de a poco.
 export function createClouds(r, slice = 2) {
   const puffs = [];
@@ -73,57 +134,16 @@ export function createClouds(r, slice = 2) {
   for (let i = 0; i < 9; i++) puffs.push(...cumulus(r, (i + r() * 0.6) * (Math.PI / 9), 0.055 + r() * 0.03, 0.09 + r() * 0.09, 0.028 + r() * 0.022));
   for (let i = 0; i < 6; i++) puffs.push(...cumulus(r, (i + 0.2 + r() * 0.45) * (Math.PI / 6), 0.12 + r() * 0.05 + (i % 2) * 0.05, 0.14 + r() * 0.1, 0.075 + r() * 0.045));
   for (let i = 0; i < 3; i++) puffs.push(...cumulus(r, (i + 0.5 + r() * 0.4) * (Math.PI / 3), 0.32 + r() * 0.05, 0.08 + r() * 0.06, 0.032 + r() * 0.02));
-  const N = W * H;
-  const sum = new Float32Array(N); // peso
-  const up = new Float32Array(N);
-  const side = new Float32Array(N);
-  const thick = new Float32Array(N);
-  const hole = new Float32Array(N).fill(1); // lo que se ve a través
+  const c = clay(W, H, RX, RY);
   let i = 0;
-  const puff = ([px, py, rad, z, base, tall]) => {
-    const cx = px * RX;
-    const cy = py * RY;
-    const rx = rad * RX;
-    const ry = rad * RY;
-    const y1 = Math.min(H - 1, Math.ceil(cy + ry));
-    for (let yy = Math.max(0, Math.floor(cy - ry)); yy <= y1; yy++) {
-      const ny = (yy - cy) / ry;
-      // La base se corta suave: chata, como las de verdad.
-      const cut = Math.min(1, Math.max(0, (yy / RY - base + tall * 0.1) / (tall * 0.22)));
-      if (cut <= 0) continue;
-      for (let xx = Math.floor(cx - rx); xx <= cx + rx; xx++) {
-        const nx = (xx - cx) / rx;
-        const d2 = nx * nx + ny * ny;
-        if (d2 >= 1) continue;
-        const nz = Math.sqrt(1 - d2);
-        const o = yy * W + (((xx % W) + W) % W);
-        const w = Math.exp(((nz * rad + z) / tall) * 7) * nz;
-        const rise = Math.min(1, (yy / RY - base) / tall);
-        sum[o] += w;
-        up[o] += w * Math.max(0, Math.min(1, 0.3 + ny * 0.5 + rise * 0.32));
-        side[o] += w * nx;
-        thick[o] = Math.min(1, thick[o] + nz * 0.32);
-        hole[o] *= 1 - Math.min(0.96, nz * 1.25) * cut;
-      }
-    }
-  };
   const step = () => {
     const t0 = performance.now();
-    while (i < puffs.length && performance.now() - t0 < slice) puff(puffs[i++]);
+    while (i < puffs.length && performance.now() - t0 < slice) c.puff(puffs[i++]);
     if (i < puffs.length) return false;
-    const px = new Uint8Array(N * 4);
-    for (let o = 0; o < N; o++) {
-      const w = sum[o] || 1;
-      px[o * 4] = (up[o] / w) * 255;
-      px[o * 4 + 1] = 127.5 + (side[o] / w) * 127;
-      px[o * 4 + 2] = thick[o] * 255;
-      px[o * 4 + 3] = (1 - hole[o]) * 255;
-    }
-    const t = new THREE.DataTexture(px, W, H);
+    const px = new Uint8Array(W * H * 4);
+    c.fire(px, W);
+    const t = asTexture(px, W, H);
     t.wrapS = THREE.RepeatWrapping;
-    t.magFilter = THREE.LinearFilter;
-    t.minFilter = THREE.LinearFilter;
-    t.needsUpdate = true;
     CLOUD_U.uClouds.value = t;
     return true;
   };
@@ -135,4 +155,18 @@ export function createClouds(r, slice = 2) {
       else if (CLOUD_U.uCloudK.value < 1) CLOUD_U.uCloudK.value = Math.min(1, CLOUD_U.uCloudK.value + dt / 4);
     },
   };
+}
+
+// Cuatro cúmulos sueltos en una sola textura (dos por dos), para las nubes que flotan en los pisos altos (heaven.js).
+export const LOOSE = { w: 512, h: 256 };
+export function looseClouds(r) {
+  const { w, h } = LOOSE;
+  const px = new Uint8Array(w * 2 * h * 2 * 4);
+  for (let v = 0; v < 4; v++) {
+    const c = clay(w, h, w / 2, h);
+    const tall = 0.52 + r() * 0.12;
+    for (const p of cumulus(r, 1, 0.13, 0.62 + r() * 0.1, tall)) c.puff(p);
+    c.fire(px, w * 2, (v % 2) * w, (v >> 1) * h);
+  }
+  return asTexture(px, w * 2, h * 2);
 }

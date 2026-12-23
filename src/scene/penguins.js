@@ -4,6 +4,7 @@
 // (tres dibujos para toda la colonia). Los pichones son el mismo cuerpo más chico y teñido de gris (instanceColor).
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { blobShadowTexture } from './textures.js';
 
 const C = {
   black: new THREE.Color('#151a24'),
@@ -131,6 +132,24 @@ export function createPenguins(root, { tier, colliders, reduced = false, area, g
     m.userData.noSnow = true;
     root.add(m);
   }
+  // Una sombra suave y azulada debajo de cada uno (y de los muñecos de nieve: `addShade`), en un solo dibujo.
+  const STILL = 16;
+  const shade = new THREE.InstancedMesh(
+    new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2),
+    new THREE.MeshBasicMaterial({ map: blobShadowTexture(), color: '#ffffff', transparent: true, depthWrite: false, opacity: 0.6 }),
+    total + STILL,
+  );
+  shade.name = 'pingüinos-sombra';
+  shade.renderOrder = 1;
+  shade.frustumCulled = false;
+  shade.userData.noSun = true;
+  shade.count = total;
+  root.add(shade);
+  const addShade = (x, z, r) => {
+    if (shade.count >= total + STILL) return;
+    shade.setMatrixAt(shade.count++, tmpM.makeScale(r, 1, r).setPosition(x, 0.02, z));
+    shade.instanceMatrix.needsUpdate = true;
+  };
   bodies.userData.kind = 'penguin';
   // Se mueven: la esfera para tocarlos cubre toda la zona donde pasean (si no, three la calcula una vez y queda vieja).
   bodies.boundingSphere = new THREE.Sphere(new THREE.Vector3(area.x, 0, area.z), area.r + 4);
@@ -325,6 +344,8 @@ export function createPenguins(root, { tier, colliders, reduced = false, area, g
     tmpS.set(s, s * breathe, s);
     tmpM.compose(tmpP, tmpQ, tmpS);
     bodies.setMatrixAt(b.i, tmpM);
+    const w = s * (0.95 + b.lean * 0.5);
+    shade.setMatrixAt(b.i, flipM.makeScale(w, 1, w).setPosition(b.x, b.y + 0.02, b.z));
     // Aletas: abiertas al aletear o al deslizarse (como remos), pegadas si no.
     const flapping = b.flapT > 0 ? 0.55 + 0.45 * Math.sin(t * 22 + b.ph) : 0;
     const open = b.state === 'slide' ? 0.9 + Math.sin(t * 9 + b.ph) * 0.25 : b.walk > 0 ? 0.34 + wob * 0.1 : 0.24;
@@ -339,6 +360,7 @@ export function createPenguins(root, { tier, colliders, reduced = false, area, g
 
   return {
     group: [bodies, flips],
+    addShade,
     pickables: [bodies],
     birds,
     setActive,
@@ -363,6 +385,7 @@ export function createPenguins(root, { tier, colliders, reduced = false, area, g
       for (const b of birds) draw(b, t);
       bodies.instanceMatrix.needsUpdate = true;
       flips.instanceMatrix.needsUpdate = true;
+      shade.instanceMatrix.needsUpdate = true;
     },
   };
 }

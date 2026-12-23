@@ -2046,6 +2046,7 @@ export function createNavidad(scene, { kit, tier, colliders, ground, pixelRatio 
           || Math.hypot(x - UX, z - UZ) < 6
           || upSnow.some((c) => Math.hypot(x - c.x, z - c.z) < c.r0 + 0.6),
       });
+      for (const c of upSnow) penguins.addShade(c.x, c.z, c.r0 * 3);
       const fwd = new THREE.Vector3(Math.sin(h), 0, Math.cos(h));
       const side = new THREE.Vector3(fwd.z, 0, -fwd.x);
       place(sx - side.x * 2.4 - fwd.x * 0.8, sz - side.z * 2.4 - fwd.z * 0.8, h + 2.4, true);

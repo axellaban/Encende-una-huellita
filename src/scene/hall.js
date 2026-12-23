@@ -691,6 +691,15 @@ function folkPaintingTexture(kind = 0) {
   return t;
 }
 
+// Las fotos: lo muy claro (una ventana, un flash) se guarda un poco para que el brillo de la escena no lo queme.
+function photoMaterial(r, g, b) {
+  const m = new THREE.MeshBasicMaterial({ color: new THREE.Color(r, g, b) });
+  m.onBeforeCompile = (sh) => {
+    sh.fragmentShader = sh.fragmentShader.replace('#include <color_fragment>', '#include <color_fragment>\n  { float pk = max(diffuseColor.r, max(diffuseColor.g, diffuseColor.b)); if (pk > 0.5) diffuseColor.rgb *= (0.5 + (pk - 0.5) * 0.5) / pk; }');
+  };
+  m.customProgramCacheKey = () => 'foto-1';
+  return m;
+}
 // Las lamparitas se achican hasta desaparecer cuando pasan pegadas a la cámara (si no, son un disco que tapa todo).
 function bulbMaterial() {
   const m = new THREE.MeshBasicMaterial();
@@ -992,7 +1001,7 @@ export function buildHall(scene, colliders, tier, kit = null) {
               .toNonIndexed(),
           );
 
-          const photo = new THREE.Mesh(photoGeo, new THREE.MeshBasicMaterial({ color: new THREE.Color(0.88, 0.86, 0.84) }));
+          const photo = new THREE.Mesh(photoGeo, photoMaterial(0.88, 0.86, 0.84));
           photo.position.set(cx, cy + 0.035, -0.002);
           photo.userData = { kind: 'decor' };
           pickables.push(photo);
@@ -1176,7 +1185,7 @@ export function buildHall(scene, colliders, tier, kit = null) {
   const slotShelvesGeo = mergeGeometries(
     SHELF_SPOTS.map(([sx, sy, sz]) => box(0.22, 0.024, DEPTH * 0.44, sx, sy, sz)),
   );
-  const slotCreamStaticGeo = mergeGeometries([
+  let slotCreamStaticGeo = mergeGeometries([
     box(OW - 0.03, 0.036, DEPTH - 0.03, 0, -OH / 2 + 0.018, -DEPTH / 2),
     new THREE.BoxGeometry(0.46, 0.11, 0.024).rotateX(-0.22).translate(0, -OH / 2 + 0.068, -DEPTH * 0.36).toNonIndexed(),
     ...SHELF_SPOTS.map(([sx, sy, sz]) => box(0.058, 0.024, 0.012, sx + (sx < 0 ? 0.04 : -0.04), sy + 0.002, sz + DEPTH * 0.225)),
@@ -1389,7 +1398,7 @@ export function buildHall(scene, colliders, tier, kit = null) {
           pMat.position.z = 0.022;
           const pInnerBorder = new THREE.Mesh(new THREE.PlaneGeometry(0.575, 0.895), inkMat);
           pInnerBorder.position.set(0, 0.14, 0.024);
-          const pPhoto = new THREE.Mesh(new THREE.PlaneGeometry(0.55, 0.87), new THREE.MeshBasicMaterial({ color: new THREE.Color(0.88, 0.86, 0.84) }));
+          const pPhoto = new THREE.Mesh(new THREE.PlaneGeometry(0.55, 0.87), photoMaterial(0.88, 0.86, 0.84));
           pPhoto.position.set(0, 0.14, 0.026);
           pPhoto.userData = { kind: 'decor' };
           pickables.push(pPhoto);
@@ -1479,7 +1488,7 @@ export function buildHall(scene, colliders, tier, kit = null) {
     mat.position.z = -DEPTH + 0.01;
     const border = new THREE.Mesh(frameGeo, nicheDark);
     border.position.set(0, PHOTO_Y, -DEPTH * 0.65 - 0.006);
-    const photo = new THREE.Mesh(slotPhotoGeo, new THREE.MeshBasicMaterial({ color: new THREE.Color(0.92, 0.92, 0.92) }));
+    const photo = new THREE.Mesh(slotPhotoGeo, photoMaterial(0.92, 0.92, 0.92));
     photo.position.set(0, PHOTO_Y, -DEPTH * 0.65);
     const creamStatic = new THREE.Mesh(slotCreamStaticGeo, clothMat);
     const name = new THREE.Mesh(slotNameGeo, new THREE.MeshBasicMaterial({ transparent: true }));
@@ -1557,7 +1566,7 @@ export function buildHall(scene, colliders, tier, kit = null) {
 
   // ---------- lucecitas alrededor de los nichos abiertos ----------
   const PER_BULB = tier.bloom ? 18 : 12;
-  const bulbGeo = new THREE.IcosahedronGeometry(0.024, 0);
+  const bulbGeo = new THREE.IcosahedronGeometry(0.022, tier.bloom ? 1 : 0);
   const nicheBulbMat = new THREE.MeshBasicMaterial();
   nicheBulbMat.onBeforeCompile = (sh) => {
     sh.uniforms.uTime = uTime;
@@ -1583,8 +1592,14 @@ export function buildHall(scene, colliders, tier, kit = null) {
       let x;
       let y;
       if (d < w) { x = -w / 2 + d; y = h / 2 - Math.sin((d / w) * Math.PI) * 0.035; } else if ((d -= w) < h) { x = w / 2; y = h / 2 - d; } else if ((d -= h) < w) { x = w / 2 - d; y = -h / 2; } else { d -= w; x = -w / 2; y = -h / 2 + d; }
+      // Abajo la guirnalda pasa por debajo de la placa: el nombre queda siempre limpio.
+      if (y < -OH / 2 - 0.02 && Math.abs(x) < 0.4) y = -OH / 2 - 0.055 - 0.0625 - 0.03 - Math.cos((x / 0.4) * Math.PI * 0.5) * 0.012;
       bulbLocal.push(new THREE.Vector3(x, y, 0.04));
     }
+    // El hilo que las une (va en la misma malla que lo blanco del nicho: ni un dibujo más).
+    const cord = new THREE.TubeGeometry(new THREE.CatmullRomCurve3(bulbLocal.map((p) => p.clone().setZ(0.03)), true, 'centripetal'), PER_BULB * 3, 0.0038, 4, true).toNonIndexed();
+    for (const k of Object.keys(cord.attributes)) if (!slotCreamStaticGeo.attributes[k]) cord.deleteAttribute(k);
+    slotCreamStaticGeo = mergeGeometries([slotCreamStaticGeo, cord]);
   }
   const tmpM = new THREE.Matrix4();
   const tmpV = new THREE.Vector3();
@@ -2052,7 +2067,7 @@ export function buildHall(scene, colliders, tier, kit = null) {
       );
       headerLbl.position.set(0, 1.92, 0.115);
       headerLbl.rotation.x = -0.06;
-      const photo = new THREE.Mesh(new THREE.PlaneGeometry(0.78, 0.78), new THREE.MeshBasicMaterial({ color: new THREE.Color(0.88, 0.86, 0.84) }));
+      const photo = new THREE.Mesh(new THREE.PlaneGeometry(0.78, 0.78), photoMaterial(0.88, 0.86, 0.84));
       photo.position.set(0, 1.44, 0.116);
       photo.rotation.x = -0.06;
       photo.userData = { kind: 'decor' };

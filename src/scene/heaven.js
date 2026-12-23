@@ -2,13 +2,13 @@
 // Al subir, el jardín de abajo desaparece y el salón queda sobre un mar de nubes; el cielo pasa del
 // violeta al celeste, la luz se vuelve de día, sale el sol, aparecen nubes que flotan y rayos de luz.
 import * as THREE from 'three';
-import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { glowTexture, lightConeTexture } from './textures.js';
 import { HALL_CENTER, HALL_RADIUS, ROOM_R, uTime } from './world.js';
 import { createSkyMagic } from './skymagic.js';
-import { uFrost } from './flora.js';
+import { uFrost, uFeet } from './flora.js';
 import { dayAt, DAY_U } from './daylight.js';
 import { createValley, WRAP_GLSL } from './valley.js';
+import { looseClouds } from './clouds.js';
 
 export const FLOORS = 99;
 
@@ -45,13 +45,15 @@ function cloudSea() {
     transparent: true,
     depthWrite: false,
     fog: false,
-    uniforms: { uTime, uK: { value: 0 }, uTint: { value: new THREE.Color('#edf4fc') }, uShade: { value: new THREE.Color('#b9a9d8') }, uHole: { value: ROOM_R - 0.4 }, uCam: { value: new THREE.Vector3(HALL_CENTER.x, 0, HALL_CENTER.z) } },
+    uniforms: { uTime, uFeet, uK: { value: 0 }, uTint: { value: new THREE.Color('#edf4fc') }, uShade: { value: new THREE.Color('#b9a9d8') }, uHole: { value: ROOM_R - 0.4 }, uCam: { value: new THREE.Vector3(HALL_CENTER.x, 0, HALL_CENTER.z) } },
     vertexShader: 'varying vec3 vW; void main(){ vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }',
-    fragmentShader: `uniform float uTime; uniform float uK; uniform vec3 uTint; uniform vec3 uShade; uniform float uHole; uniform vec3 uCam; varying vec3 vW;
+    fragmentShader: `uniform float uTime; uniform float uK; uniform vec3 uTint; uniform vec3 uShade; uniform float uHole; uniform vec3 uCam; uniform vec3 uFeet[4]; varying vec3 vW;
       float h(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
       float n(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
         return mix(mix(h(i), h(i + vec2(1, 0)), f.x), mix(h(i + vec2(0, 1)), h(i + vec2(1, 1)), f.x), f.y); }
       float fbm(vec2 p){ float v = 0.0, a = 0.5; for (int i = 0; i < 5; i++) { v += a * n(p); p *= 2.03; a *= 0.5; } return v; }
+      // Copetes chiquitos, para que de cerca el piso también sea de nube.
+      float tuft(vec2 q){ float a = 1.0 - abs(n(q) * 2.0 - 1.0); float b = 1.0 - abs(n(q * 2.3 + 9.0) * 2.0 - 1.0); return a * a * 0.7 + b * b * 0.3; }
       void main(){
         vec2 p = vW.xz * 0.035 + vec2(uTime * 0.012, uTime * 0.006);
         float c = fbm(p);
@@ -65,6 +67,22 @@ function cloudSea() {
         col *= 1.0 + 0.75 * clamp(c4 - c3, -0.22, 0.14);
         // Sombras suaves entre nubes y brillo arriba.
         col += vec3(0.05) * smoothstep(0.7, 0.95, c2);
+        float eye = distance(vW, uCam);
+        const vec2 S = vec2(0.4005, -0.9163); // para dónde queda el sol
+        if (eye < 78.0) {
+          float near = 1.0 - smoothstep(16.0, 78.0, eye);
+          vec2 g = vW.xz * 0.34 + vec2(uTime * 0.02, uTime * 0.011) + (c - 0.5) * 1.6;
+          float t0 = tuft(g);
+          float lean = t0 - tuft(g + S * 0.13);
+          col *= 1.0 + near * (clamp(lean * 0.75, -0.13, 0.05) - (1.0 - smoothstep(0.05, 0.5, t0)) * 0.07);
+          // Tu sombra y la de tu mascota, suaves y azuladas.
+          for (int i = 0; i < 2; i++) {
+            vec2 r = vW.xz - uFeet[i].xy;
+            float along = dot(r, S) + 0.62;
+            float cross_ = dot(r, vec2(-S.y, S.x));
+            col = mix(col, uShade * vec3(0.66, 0.74, 0.9), uFeet[i].z * 0.62 * exp(-(along * along * 1.7 + cross_ * cross_ * 9.0)));
+          }
+        }
         float d = length(vW.xz - vec2(${HALL_CENTER.x.toFixed(1)}, ${HALL_CENTER.z.toFixed(1)}));
         // Debajo del piso redondo del salón no hace falta dibujar; afuera, nubes hasta el horizonte.
         float a = uK * smoothstep(uHole - 1.2, uHole + 1.0, d) * (0.94 + 0.06 * puff);
@@ -76,7 +94,7 @@ function cloudSea() {
   });
   const mesh = new THREE.Mesh(geo, mat);
   mesh.position.y = -0.4;
-  mesh.renderOrder = 1;
+  mesh.renderOrder = 0.5; // antes que las sombras de contacto (1): si no, las tapa
   // El mar no termina nunca: el disco va con la cámara (el dibujo de las nubes está fijo en el mundo, así que no
   // se nota que se mueve). Así se puede volar en el trineo del piso 99 hasta donde quieras.
   mesh.frustumCulled = false;
@@ -90,65 +108,93 @@ function cloudSea() {
   return mesh;
 }
 
-// Nubes con volumen que flotan alrededor (bolitas blandas unidas).
-function puffyClouds(rnd) {
-  const parts = [];
-  const N = 40;
+// Nubes que flotan alrededor: cúmulos esculpidos (clouds.js) que miran a la cámara. Cada nube son dos capas a distinta
+// distancia, así al moverte se corren una contra la otra y tienen cuerpo. Todas en un solo dibujo.
+const UP_SUN = new THREE.Vector3(140, 230, -320).normalize();
+function looseCumulus(rnd, fogColor) {
+  const N = 44;
+  const A = new Float32Array(N * 2 * 4); // dónde está y cuál de los cuatro dibujos
+  const B = new Float32Array(N * 2 * 4); // medio ancho, medio alto, espejo, semilla
   for (let i = 0; i < N; i++) {
     const a = (i / N) * Math.PI * 2 + rnd() * 0.3;
     const d = HALL_RADIUS + 42 + rnd() * 145;
     // Dejamos libre la franja a la altura de los ojos cerca del salón para que se luzcan los pilares y árboles del valle.
     const y = d < 135 ? (rnd() < 0.65 ? -3.5 + rnd() * 4.5 : 27 + rnd() * 14) : -4 + rnd() * 24;
-    const cx = HALL_CENTER.x + Math.sin(a) * d;
-    const cz = HALL_CENTER.z + Math.cos(a) * d;
-    const s = 2.5 + rnd() * 5 + d * 0.03;
-    const blobs = 4 + Math.floor(rnd() * 4);
-    for (let k = 0; k < blobs; k++) {
-      const g = new THREE.IcosahedronGeometry(s * (0.55 + rnd() * 0.5), 3);
-      g.scale(1, 0.62, 1);
-      g.deleteAttribute('uv');
-      g.translate(cx + (k - blobs / 2) * s * 0.7, y + rnd() * s * 0.3, cz + (rnd() - 0.5) * s);
-      // Cada bolita sabe de qué nube es: el cielo se repite alrededor de la cámara (ver valley.js).
-      const n = g.attributes.position.count;
-      const ac = new Float32Array(n * 2);
-      for (let j = 0; j < n; j++) { ac[j * 2] = cx; ac[j * 2 + 1] = cz; }
-      g.setAttribute('aC', new THREE.BufferAttribute(ac, 2));
-      parts.push(g);
+    const x = HALL_CENTER.x + Math.sin(a) * d;
+    const z = HALL_CENTER.z + Math.cos(a) * d;
+    const w = 11 + rnd() * 13 + d * 0.06;
+    const v = Math.floor(rnd() * 4);
+    for (let k = 0; k < 2; k++) {
+      const o = (i * 2 + k) * 4;
+      A.set([x + k * (rnd() - 0.5) * w * 0.9, y - k * w * 0.1, z + k * (rnd() - 0.5) * w * 0.9, (v + k * 2 + k) % 4], o);
+      B.set([w * (k ? 0.62 : 1), w * (k ? 0.62 : 1) * (0.46 + rnd() * 0.1), rnd() < 0.5 ? -1 : 1, rnd()], o);
     }
   }
-  const geo = mergeGeometries(parts);
-  geo.computeVertexNormals();
-  // Nubes de algodón: iluminadas desde arriba, con la panza un poco más oscura y borde luminoso.
-  const mat = new THREE.MeshLambertMaterial({ color: '#ffffff', emissive: '#c9d9f2', emissiveIntensity: 0.3, transparent: true, opacity: 0, fog: true });
+  const quad = new THREE.PlaneGeometry(2, 2);
+  const geo = new THREE.InstancedBufferGeometry();
+  geo.index = quad.index;
+  geo.setAttribute('position', quad.attributes.position);
+  geo.setAttribute('aC', new THREE.InstancedBufferAttribute(A, 4));
+  geo.setAttribute('aS', new THREE.InstancedBufferAttribute(B, 4));
+  geo.instanceCount = N * 2;
   const uCam = { value: new THREE.Vector3(HALL_CENTER.x, 0, HALL_CENTER.z) };
-  mat.onBeforeCompile = (sh) => {
-    sh.uniforms.uCam = uCam;
-    sh.vertexShader = sh.vertexShader
-      .replace('#include <common>', `#include <common>
-        attribute vec2 aC; varying float vWrapD;
-        ${WRAP_GLSL}`)
-      .replace('#include <project_vertex>', `#include <project_vertex>
-        {
-          vec4 wp = modelMatrix * vec4(transformed, 1.0);
-          wp.xz += wrapShift(aC);
-          vWrapD = length(wp.xz - uCam.xz);
-          mvPosition = viewMatrix * wp;
-          gl_Position = projectionMatrix * mvPosition;
-        }`);
-    sh.fragmentShader = sh.fragmentShader
-      .replace('#include <common>', `#include <common>
-        varying float vWrapD;`)
-      .replace('#include <alphamap_fragment>', `#include <alphamap_fragment>
-        diffuseColor.a *= 1.0 - smoothstep(225.0, 292.0, vWrapD);`)
-      .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
-      float up = normal.y * 0.5 + 0.5;
-      totalEmissiveRadiance *= mix(0.55, 1.15, up);
-      float rim = pow(clamp(1.0 - abs(dot(normal, normalize(vViewPosition))), 0.0, 1.0), 3.0);
-      totalEmissiveRadiance += vec3(0.35, 0.33, 0.3) * rim;`);
-  };
-  mat.customProgramCacheKey = () => 'nubes-2';
+  const mat = new THREE.ShaderMaterial({
+    transparent: true, depthWrite: false,
+    uniforms: {
+      uCam, uTime, uMap: { value: looseClouds(rnd) }, uAll: { value: 0 }, uFog: { value: fogColor }, uSun: { value: UP_SUN },
+      uHot: { value: new THREE.Color() }, uCool: { value: new THREE.Color() },
+    },
+    vertexShader: /* glsl */ `
+      attribute vec4 aC; attribute vec4 aS; uniform float uTime; uniform vec3 uSun;
+      varying vec2 vUv2; varying vec2 vCell; varying float vD; varying float vSide; varying float vSeed; varying float vY;
+      ${WRAP_GLSL}
+      void main(){
+        vec3 c = vec3(aC.x, aC.y + sin(uTime * 0.13 + aS.w * 40.0) * 0.5, aC.z);
+        c.xz += wrapShift(aC.xz);
+        vec3 to = cameraPosition - c;
+        vD = length(to);
+        to /= max(vD, 0.01);
+        vec3 right = normalize(vec3(to.z, 0.0, -to.x) + vec3(1e-4, 0.0, 0.0));
+        vec3 up = cross(to, right);
+        vec2 q = position.xy;
+        vUv2 = vec2(q.x * aS.z, q.y) * 0.5 + 0.5;
+        vCell = vec2(mod(aC.w, 2.0), floor(aC.w * 0.5));
+        vSide = dot(right, uSun) * aS.z;
+        vSeed = aS.w;
+        vec3 w = c + right * q.x * aS.x + up * q.y * aS.y;
+        vY = w.y;
+        gl_Position = projectionMatrix * viewMatrix * vec4(w, 1.0);
+      }`,
+    fragmentShader: /* glsl */ `
+      uniform sampler2D uMap; uniform float uAll; uniform float uTime; uniform vec3 uFog; uniform vec3 uHot; uniform vec3 uCool; uniform vec3 uSun;
+      varying vec2 vUv2; varying vec2 vCell; varying float vD; varying float vSide; varying float vSeed; varying float vY;
+      float h2(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+      float n2(vec2 p){ vec2 i = floor(p); vec2 f = fract(p); f = f * f * (3.0 - 2.0 * f);
+        return mix(mix(h2(i), h2(i + vec2(1.0, 0.0)), f.x), mix(h2(i + vec2(0.0, 1.0)), h2(i + 1.0), f.x), f.y); }
+      void main(){
+        // El borde se deshilacha y se mueve apenas: de cerca no se ve un dibujo estirado.
+        vec2 q = vUv2 * vec2(18.0, 9.0) + vSeed * 50.0 + vec2(uTime * 0.03, 0.0);
+        float w1 = n2(q); float w2 = n2(q * 2.7 + 7.0);
+        vec2 uv = clamp(vUv2 + (vec2(w1, w2) - 0.5) * vec2(0.022, 0.04), 0.006, 0.994);
+        vec4 k = texture2D(uMap, (uv + vCell) * 0.5);
+        float a = smoothstep(0.08, 0.66, k.a - (w2 * 0.6 + w1 * 0.4) * 0.24 * (1.0 - k.a * 0.6));
+        a *= uAll * smoothstep(9.0, 34.0, vD) * (1.0 - smoothstep(205.0, 288.0, vD));
+        if (a < 0.006) discard;
+        float lit = k.r * 0.86 + (k.g * 2.0 - 1.0) * vSide * 0.42 + 0.12 + (w1 - 0.5) * 0.12;
+        vec3 c = mix(uCool, uHot, smoothstep(0.18, 0.95, lit));
+        // La panza toma el color del mar de nubes de abajo.
+        c = mix(uFog, c, 0.55 + 0.45 * smoothstep(0.05, 0.5, vUv2.y));
+        c = mix(c, uFog, smoothstep(40.0, 270.0, vD) * 0.62);
+        gl_FragColor = vec4(c, a);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+      }`,
+  });
   const mesh = new THREE.Mesh(geo, mat);
   mesh.frustumCulled = false;
+  mesh.renderOrder = 0.6;
+  mesh.userData.noSun = true;
+  mesh.userData.noAO = true;
   mesh.onBeforeRender = (r, sc, cam) => { uCam.value.copy(cam.position); };
   return mesh;
 }
@@ -177,7 +223,7 @@ export function createHeaven(scene, world, { renderer, bloom = null, hideUp = []
     const valley = createValley(group, { tier });
     valley.setSnow(winter ? 1 : 0);
     if (cabinKit) valley.setCabins(cabinKit);
-    const clouds = puffyClouds(rnd2);
+    const clouds = looseCumulus(rnd2, scene.fog.color);
     group.add(sea, clouds);
 
     // Sol suave y rayos de luz que bajan sobre el salón.
@@ -285,11 +331,10 @@ export function createHeaven(scene, world, { renderer, bloom = null, hideUp = []
     sea.material.uniforms.uTint.value.copy(tmp.set('#dfe8f1').lerp(c3('#f7dce9'), 1 - kk));
     sea.material.uniforms.uShade.value.copy(c3('#9884c4').lerp(c3('#86a9d0'), smooth(kk)));
     clouds.visible = isUp;
-    clouds.material.opacity = Math.min(0.92, kk * 3.5);
-    clouds.material.transparent = clouds.material.opacity < 0.99;
-    clouds.material.depthWrite = !clouds.material.transparent;
-    clouds.material.color.set('#ffffff').lerp(c3('#c9d6e4'), smooth(kk));
-    clouds.material.emissive.copy(c3('#c998b8').lerp(c3('#8fb0d4'), smooth(kk)));
+    const cu = clouds.material.uniforms;
+    cu.uAll.value = Math.min(0.96, kk * 3.5);
+    cu.uHot.value.set('#ffdcc8').lerp(c3('#f1f4f9'), smooth(kk));
+    cu.uCool.value.set('#b98bb4').lerp(c3('#9fb9dc'), smooth(kk));
     halo.visible = isUp;
     halo.material.opacity = Math.min(0.22, kk * 1.4) * (1 - smooth(kk) * 0.6);
     sun.visible = kk > 0.15;
@@ -344,7 +389,6 @@ export function createHeaven(scene, world, { renderer, bloom = null, hideUp = []
       magic.update(dt, t);
       if (!up) return;
       up.valley.update(t);
-      if (up.clouds.visible) up.clouds.position.x = Math.sin(t * 0.03) * 4;
       if (up.rays.visible) up.rays.rotation.y = t * 0.02;
     },
   };
