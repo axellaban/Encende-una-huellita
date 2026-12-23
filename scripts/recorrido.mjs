@@ -878,6 +878,7 @@ async function full(b, tag, dev) {
   if (touch) { const g = await p.evaluate(() => { const r = document.querySelector('#floor-top').getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; }); await touchDrag(ctx, p, g[0], Math.max(g[1], p.viewportSize().height * 0.5), 0, Math.min(70, p.viewportSize().height * 0.11), 60); }
   else { await p.mouse.move(f1.x, f1.y); await p.mouse.wheel(0, -90); }
   await wait(p, 900);
+  for (let i = 0; i < 12 * SLOW && (await at('3')).y <= f3a.y + 25; i++) await wait(p, 500); // (con la máquina cargada, la rueda llega tarde)
   const f3 = await at('3');
   check(tag, 'ascensor: la lista de pisos se desliza', f1.seen && f3.seen && f3.y > f3a.y + 25, JSON.stringify([f1, f3a, f3]));
   if (touch) await p.touchscreen.tap(f3.x, f3.y); else await p.mouse.click(f3.x, f3.y);
