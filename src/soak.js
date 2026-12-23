@@ -34,7 +34,17 @@ export function createSoak({ controls, camera, spirits, getMe, moves, haptic, sa
     me.holdMug?.(null);
     spot = s;
     t = 0;
-    // Tu mascota, del lado donde ya está (un poquito más afuera, así se le ve la cara).
+    join(s);
+    me.feel('gusto', 5);
+    haptic([10, 60, 20]);
+    sound.dip();
+    frame();
+    const first = !store.get(SEEN);
+    store.set(SEEN, '1');
+    say(pet ? `♨️ Está calentita. ${pet.name} cierra los ojos al lado tuyo.` : first ? '♨️ Está calentita. Quedate todo lo que quieras.' : '♨️ Qué bien se está acá.');
+  }
+  // Tu mascota se mete del lado donde ya está (un poquito más afuera, así se le ve la cara).
+  function join(s) {
     const c = spirits.companion;
     pet = c && !c.d.orb && c.fade > 0.5 ? c : null;
     const cross = pet ? (pet.pos.x - s.x) * -Math.sin(s.a) + (pet.pos.z - s.z) * Math.cos(s.a) : 1;
@@ -44,13 +54,6 @@ export function createSoak({ controls, camera, spirits, getMe, moves, haptic, sa
     cue.yaw = Math.atan2(Math.cos(s.a), Math.sin(s.a)) - s.sd * 0.3; // al paisaje, apenas hacia vos
     cue.look = new THREE.Vector3(s.x + Math.cos(s.a) * 6, s.y + 0.5, s.z + Math.sin(s.a) * 6);
     if (pet && !spirits.direct(cue)) pet = null;
-    me.feel('gusto', 5);
-    haptic([10, 60, 20]);
-    sound.dip();
-    frame();
-    const first = !store.get(SEEN);
-    store.set(SEEN, '1');
-    say(pet ? `♨️ Está calentita. ${pet.name} cierra los ojos al lado tuyo.` : first ? '♨️ Está calentita. Quedate todo lo que quieras.' : '♨️ Qué bien se está acá.');
   }
   function end() {
     if (!spot) return;
@@ -89,6 +92,7 @@ export function createSoak({ controls, camera, spirits, getMe, moves, haptic, sa
       group.position.y += (y - group.position.y) * k;
       if (!spot) return;
       if (pet && spirits.companion !== pet) pet = null;
+      if (!moves.on && spirits.companion && (!pet || pet.state === 'follow')) join(spot); // llegó después que vos, o la acariciaste: se mete igual
       if (pet) {
         const d = Math.hypot(pet.pos.x - spot.px, pet.pos.z - spot.pz);
         cue.goal = d > 0.22 ? { x: spot.px, z: spot.pz, speed: Math.min(3.6, 0.35 + d * 0.9), stop: 0.12 } : null;
