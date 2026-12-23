@@ -1144,7 +1144,7 @@ export function createSpirits(scene, { blocked, tier }) {
     // Baila con vos: en dos patas con las manitos arriba, una vuelta, y otra vez (los gatos dan más vueltas que saltos).
     dance: {
       enter(a, sec) {
-        a.want = {}; a.excite = 1; a.dur = sec || 6; a.look = null; a.d.dir = R() < 0.5 ? 1 : -1; a.d.beat = 0; a.d.on = 0;
+        a.want = {}; a.excite = 1; a.dur = sec || 6; a.look = null; a.d.spot = { x: player.pos.x, z: player.pos.z }; a.d.dir = R() < 0.5 ? 1 : -1; a.d.beat = 0; a.d.on = 0;
         // Primero viene a tu lado, donde se la ve (del lado que le quede más cerca y esté libre).
         const h = player.heading;
         const at = (s) => ({ x: player.pos.x + Math.cos(h) * 1.15 * s + Math.sin(h) * 0.25, z: player.pos.z - Math.sin(h) * 1.15 * s + Math.cos(h) * 0.25 });
@@ -1152,7 +1152,7 @@ export function createSpirits(scene, { blocked, tier }) {
         a.goal = { ...(free[0] || { x: a.pos.x, z: a.pos.z }), speed: 3.4 * a.s, stop: 0.2, face: player.pos };
       },
       tick(a, dt) {
-        if (player.moving || dist2(a.pos, player.pos) > 6) return true; // caminaste, o ya estás en otro lado
+        if (player.moving || dist2(a.d.spot, player.pos) > 2) return true; // caminaste, o ya estás en otro lado
         if (!a.d.on) { if (arrived(a, 0.25) || a.t > 2.6) { a.d.on = a.t; a.goal = null; } else return false; }
         const t = a.t - a.d.on;
         const T = (t % 3.1) / 3.1;

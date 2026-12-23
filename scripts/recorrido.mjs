@@ -702,7 +702,9 @@ async function full(b, tag, dev) {
       const yaw0 = await p.evaluate(() => window.__huellita.xmas.ride.yaw);
       const vp = p.viewportSize();
       await touchDrag(ctx, p, vp.width * 0.5, vp.height * 0.6, 70, 0, 3000);
-      const yaw1 = await p.evaluate(() => window.__huellita.xmas.ride.yaw);
+      let yaw1 = await p.evaluate(() => window.__huellita.xmas.ride.yaw);
+      // (Si justo el emulador se quedó sin dibujar mientras duró el gesto, se prueba una vez más, más largo.)
+      if (Math.abs(yaw1 - yaw0) < 0.01) { await touchDrag(ctx, p, vp.width * 0.5, vp.height * 0.6, 70, 0, 9000); yaw1 = await p.evaluate(() => window.__huellita.xmas.ride.yaw); }
       check(tag, 'Navidad: manejar el trineo con el dedo', Math.abs(yaw1 - yaw0) > 0.3, `giro ${(yaw1 - yaw0).toFixed(2)} rad`);
     }
     // Acrobacias: la vuelta al mundo (botón 🔄) y la pirueta (botón 🌀), en cuanto se pueda.

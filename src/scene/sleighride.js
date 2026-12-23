@@ -192,6 +192,8 @@ export function createSleighRide({ root, scene, kit, tier, glowTex, mats, pivot,
   stars.name = 'estrellas-del-vuelo';
   stars.userData.noSnow = true;
   const ringMat = new THREE.MeshBasicMaterial({ color: '#ffffff', blending: THREE.AdditiveBlending, transparent: true, depthWrite: false, fog: false });
+  // Sin resplandor (Ahorro), sumar luz sobre el azul de la noche daba blanco: ahí el dorado tapa (y se va igual al apagarse).
+  if (!tier.bloom) Object.assign(ringMat, { blending: THREE.CustomBlending, blendEquation: THREE.AddEquation, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcColorFactor });
   const ringGeo = new THREE.TorusGeometry(2.3, 0.11, 6, 48);
   const starGeo = new THREE.ShapeGeometry(starShape(0.85, 0.36));
   const rings = new THREE.InstancedMesh(ringGeo, ringMat, spots.length);
@@ -199,9 +201,10 @@ export function createSleighRide({ root, scene, kit, tier, glowTex, mats, pivot,
   starMat.side = THREE.DoubleSide;
   const starM = new THREE.InstancedMesh(starGeo, starMat, spots.length);
   const glows = [];
-  const RING_C = new THREE.Color(1.5, 1.05, 0.42);
-  const STAR_C = new THREE.Color(1.7, 1.3, 0.6);
-  const NEXT_C = new THREE.Color(2.0, 1.45, 0.6);
+  const gold = (r, g, b) => (tier.bloom ? new THREE.Color(r, g, b) : new THREE.Color(r * 0.7, g * 0.3, b * 0.04));
+  const RING_C = gold(1.5, 1.05, 0.42);
+  const STAR_C = gold(1.7, 1.3, 0.6);
+  const NEXT_C = gold(2.0, 1.45, 0.6);
   const state = spots.map((p, i) => {
     const prev = spots[(i + spots.length - 1) % spots.length];
     const next = spots[(i + 1) % spots.length];

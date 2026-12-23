@@ -479,7 +479,9 @@ const FRAG = /* glsl */ `
     // Relleno frío del lado de la persona: desde el jardín las montañas se ven a contraluz y quedaban planas.
     float fill = max(dot(n, vec3(0.78, 0.28, 0.56)), 0.0);
     c *= 0.15 + 0.22 * uDay + 0.8 * moon + 0.46 * fill * fill + 0.06 * max(n.y, 0.0);
-    c += sn * vec3(0.05, 0.055, 0.1) * (0.6 + 0.4 * n.y) * max(snow * mix(1.0 - hill, 1.0, uFrost), hill * uFrost); // la luz azul del cielo adentro de la nieve
+    // La luz azul del cielo adentro de la nieve. De noche, más en la cara que no mira a la luna: si no, se confundía con el
+    // cielo y a la montaña parecía faltarle un pedazo.
+    c += sn * mix(vec3(0.05, 0.055, 0.1) + vec3(0.13, 0.15, 0.2) * (1.0 - hill) * (1.0 - smoothstep(0.0, 0.4, moon + fill * fill * 0.6)), vec3(0.05, 0.055, 0.1), uDay) * (0.6 + 0.4 * n.y) * max(snow * mix(1.0 - hill, 1.0, uFrost), hill * uFrost);
     // El pie se funde con la nieve del suelo (sin borde) y las lomas son de la misma nieve.
     // (De noche, azul profundo; de día, blanca con las sombras celestes.) De cerca, las olitas que peina el viento.
     float gl0 = max(dot(n, normalize(vec3(-0.45, 0.8, -0.4))), 0.0);
