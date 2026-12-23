@@ -769,6 +769,13 @@ async function buildScene() {
     const hit = cast(e, [...hall.pickables(), ...hall.blockers, ...(world.colliders.up ? (currentFloor() === FLOORS - 1 && xmas?.rideUp ? xmas.upPickables : []) : [...cozy.pickables, ...(xmas?.pickables ?? [])]), ...spirits.pickables, ...elevator.hits, ...(tome3d?.visible ? [tome3d.hit] : []), ...world.walkable]);
     // Tocarte a vos: saltás (en la compu, además, con espacio).
     if (controls.mode === 'follow' && !controls.held && hit?.object.userData.kind !== 'spirit' && !hit?.object.userData.spirit && tappedMe()) { hideHint(); if (controls.jump()) haptic(8); return; }
+    // El alebrije que te espera: tocarlo te lleva hasta él y, si ya estás al lado, te sube.
+    if (mount?.state === 'wait' && !controls.held && tappedOn(mount.pos, 2.5, 0.6)) {
+      hideHint();
+      const a = mount.action();
+      if (a) a.run(); else controls.walkTo(_v.subVectors(controls.player.pos, mount.pos).setY(0).setLength(2.6).add(mount.pos).clone());
+      return;
+    }
     if (!hit) return;
     // Un reno: sacude la cabeza y suena su cascabel.
     if (hit.object.userData.kind === 'reindeer') { xmas.poke(hit.object); jingle(); haptic(8); return; }
@@ -3453,13 +3460,13 @@ $$('[data-jar]').forEach((b) => { b.onclick = () => { b.closest('dialog')?.close
 // ¿El toque cayó sobre tu personaje? (`ndc` es el último toque; se compara con la caja del cuerpo en pantalla.)
 const meLo = new THREE.Vector3();
 const meHi = new THREE.Vector3();
-function tappedMe() {
-  if (!me?.group) return false;
-  meLo.copy(me.group.position).project(camera);
-  meHi.copy(me.group.position).setY(me.group.position.y + 1.75).project(camera);
+function tappedMe() { return !!me?.group && tappedOn(me.group.position, 1.75, 0.2); }
+function tappedOn(at, tall, wide) {
+  meLo.copy(at).project(camera);
+  meHi.copy(at).setY(at.y + tall).project(camera);
   if (meLo.z > 1) return false;
   const h = meHi.y - meLo.y;
-  return h > 0 && ndc.y > meLo.y && ndc.y < meHi.y && Math.abs(ndc.x - (meLo.x + meHi.x) / 2) * camera.aspect < h * 0.2;
+  return h > 0 && ndc.y > meLo.y && ndc.y < meHi.y && Math.abs(ndc.x - (meLo.x + meHi.x) / 2) * camera.aspect < h * wide;
 }
 function gesture(g) {
   $('#emote-tray').hidden = true;

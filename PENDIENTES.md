@@ -13,6 +13,10 @@ Prioridad: **P0** = verificar/arreglar antes de mostrarlo a más gente, **P1** =
 - [x] Sombras del sol y de la luna, monte bajo, pilares pintados (AGENTS → Sombras de verdad).
 - [x] Mundo infinito: el lago de las constelaciones y el alebrije de luz que te lleva (AGENTS).
 - [x] Primera visita: bienvenida corta y un renglón por vez mientras caminás.
+- [x] Fluidez: un tercio de los dibujos y la mitad de los triángulos por cuadro (AGENTS → Dibujar menos). Medido en tamaño celular, Alta, Navidad, 21 h
+      (dibujos / miles de triángulos, antes → ahora): salón 975/2104 → 426/922; plazoleta 2101/2770 → 668/1531; entrada 2194/2777 → 743/1684;
+      prado 195/1941 → 185/866; bosque 212/1701 → 166/709; afuera 141/1388 → 135/603. Falta medir los FPS en un teléfono real (`?perf`).
+- [x] Imagen: nubes esculpidas, tarde dorada, troncos que estaban del revés, corteza y piedras nuevas, pasto de invierno en matas doradas.
 - [ ] **El mundo infinito sólo existe en la temporada de Navidad** (1/12 al 6/1): montañas, regiones, trineo, lago de las constelaciones y alebrije dependen de
       `navidad.js`/`wonders.js`. Antes del 6/1 hay que decidir cómo sigue el resto del año (por ejemplo, el mismo mundo en verde, con las monarcas).
 - [ ] Las palabras de Luca (`server/seed.js`, «Siempre en nuestro corazón.») las tiene que escribir su familia: una frase propia vale más que cualquier efecto.

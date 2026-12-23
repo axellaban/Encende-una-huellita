@@ -536,6 +536,22 @@ Node 22. Sin dependencias de servidor (sólo `three` y `vite`).
     `sprigTexture` de `pine.js`); más lejos, el liviano de siempre. El cambio lo decide el shader por instancia.
     Los bancos de bruma (`mist.js`) se abren a menos de ~70 m: si no, cortan los árboles que los cruzan.
     Faroles: `lampGlass()` en `world.js` (vidrio cálido con degradé, no un cubo blanco) y charcos de luz en la nieve.
+  - **Dibujar menos** (23/12; todos los niveles). El celular dibuja un tercio de lo que dibujaba (plazoleta: de 2.100 dibujos y 2,8 M de triángulos a
+    670 y 1,5 M). Cinco piezas, y lo nuevo tiene que entrar en alguna:
+    (1) `salonview.js`: lo de adentro del salón va en grupitos que se esconden si ninguna línea de vista les llega (`unseen` avisa a las sombras).
+    (2) `lightfield.js`: farolitos de papel, llamitas y resplandores en tres dibujos (`addLamp`, `addFlame`, `dropLamp`; `cord` es el largo del hilo).
+    (3) `fuse.js`: une en una malla lo quieto que comparte material; lo que se mueve lleva `userData.moves`.
+    (4) `onlyseen.js`: en las mallas instanciadas con `userData.seen = {}` sólo se dibujan las copias a la vista (`tiny`: tamaño aparente mínimo;
+    `salon: true`: también cuentan las paredes). `begin()` cambia la lista justo antes de dibujar y `end()` la devuelve: quien escribe, toca o
+    proyecta sombra ve siempre todas. Para comparar: `__huellita.onlySeen.enabled = false`.
+    (5) `lod.js` (`farGeometry`): la manada de lejos con la cuarta parte de los triángulos. La pradera se recorta por parcelas (`crop` en `meadow.js`).
+  - **Nubes** (23/12, `src/scene/clouds.js`): cúmulos esculpidos en una textura (rojo: luz de arriba; verde: hacia qué costado mira; azul: espesor) que lee el
+    shader del cielo: el sol las ilumina del lado que corresponde y a la tarde se doran. Se arman de a 2 ms por cuadro después de entrar y aparecen de
+    a poco. En `daylight.js` hay un paso más, `LATE` (18 h): del celeste al naranja directo se pasaba por gris. De día la viñeta casi desaparece (`--vig`).
+  - **Troncos y piedras** (23/12): `limb()` en `flora.js` armaba las caras para adentro (se veía la pared de atrás: parecía metal y la nieve quedaba
+    abajo). Si armás geometría a mano, fijate que las caras miren para afuera. Todas las piedras del jardín salen de `rockGeometry` + `mossRock`
+    (`undergrowth.js`). En `snowCover`: `userData.snowLast` pone la nieve después de que el material pinta, y `snowAfter` es GLSL para alisar abajo.
+    En invierno la pradera deja penachos dorados enteros en grupos (`uFrost` en `meadow.js`), no puntas sueltas.
   - **Que nada tape al personaje** (`src/scene/peek.js`): `peek(material)` cala con un tramado lo que queda entre la cámara y vos
     (`updatePeek` cada cuadro). Si sumás algo grande y con ramas o colgante, pasalo por ahí. Un choque con `cam` (más ancho que `r`)
     acorta la cámara antes: así funciona el árbol de Navidad.
@@ -645,8 +661,8 @@ Node 22. Sin dependencias de servidor (sólo `three` y `vite`).
     **Memoria en el celular** (el iPhone cuenta la memoria gráfica de la pestaña y la cierra si se pasa; el
     3/12 un iPhone 14 no llegaba a entrar). Lo que se hizo, medido con Chromium en tamaño iPhone: de ~1,13 GB
     a ~0,8 GB. No lo deshagas: (1) los espíritus van **con índice** (`petRig.js`; desarmados eran 5 veces
-    más vértices, ~50 MB); (2) el papel picado son **4 texturas blancas teñidas por el material**
-    (`papelPicadoMask`; eran 28, una por color); (3) **una sola textura por foto** en todo el salón
+    más vértices, ~50 MB); (2) el papel picado es **una sola hoja blanca con los cuatro dibujos,
+    teñida por hojita** (`picadoSheet`, `picadoStrands`: todas las tiras en un dibujo; eran 28 texturas, una por color); (3) **una sola textura por foto** en todo el salón
     (`petTexture` en `hall.js`; antes hasta 6 copias por huellita) y en el celular a 576x720;
     (4) **en el celular, el lienzo de cada textura fija se suelta apenas se sube** (`scene/release.js`,
     `releaseAfterUpload`; ~140 MB): sólo para dibujos que no se redibujan ni se clonan (talavera, piedra y
