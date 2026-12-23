@@ -432,7 +432,8 @@ Node 22. Sin dependencias de servidor (sólo `three` y `vite`).
     afuera; y si alguna vez quedás adentro de un choque, `tryMove` te deja salir caminando (antes quedabas trabado).
     **Se baja en las mesetas del cielo** (23/12, `src/scene/skyland.js`; piso 99, trineo o alas): sobrevolando una meseta aparece «Bajar acá» (`landingAt` busca el lugar). Se camina
     con tu mascota sobre la nieve (`setSkyGround` → `groundY(x, z, true)`), se patina en su lago, se entra a la cabañita, y el borde no te deja caer (`edge`). «Volver al salón» te lleva y
-    trae el trineo a su lugar. Las formas salen de `valley.js` (`mesaAt`, `lakeOf`, `pinesOf`, `cabinOf`): si se toca un dibujo, tocar la cuenta. `uFeet[2]` es la sombra del trineo estacionado.
+    trae el trineo a su lugar. Las formas salen de `valley.js` (`mesaAt`, `lakeOf`, `pinesOf`, `cabinOf`): si se toca un dibujo, tocar la cuenta. Fuera de Navidad tienen pasto con florcitas y orilla de
+    piedritas (el bloque `lawn` de `terrainMaterial`; la orilla, en el material del lago): si se cambia un verde, cambiar los dos. `uFeet[2]` es la sombra del trineo estacionado.
     **El valle del cielo es infinito y sembrado** (`valley.js`): el mundo se divide en celdas de `CELL` (92 m) y
     `cellItem(ix, iz)` decide con un hash qué hay en cada una (siempre lo mismo): un **pico** nevado (cono con crestas,
     50-98 m, nunca a menos de 150 m del salón), una **meseta** (con lago que se congela en Navidad, pinos nevados, a veces
