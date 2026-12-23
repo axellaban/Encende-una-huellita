@@ -40,7 +40,7 @@ let shotN = 0;
 const text = (p, sel) => p.evaluate((s) => document.querySelector(s)?.textContent || '', sel);
 const toastText = (p) => text(p, '#toast');
 // Espera (hasta `ms`) a que el aviso diga algo que coincida: en el emulador lento llegan tarde.
-const toastIs = (p, re, ms = 9000) => p.waitForFunction((src) => new RegExp(src, 'i').test(document.querySelector('#toast')?.textContent || ''), re.source, { timeout: ms }).then(() => true, () => false);
+const toastIs = (p, re, ms = 9000) => p.waitForFunction((src) => new RegExp(src, 'i').test(document.querySelector('#toast')?.textContent || ''), re.source, { timeout: ms * SLOW }).then(() => true, () => false);
 // Clic "de verdad" (que el elemento esté visible y no tapado); si falla, cuenta como error.
 // Con Ultra el emulador por software da menos de un cuadro por segundo: los tiempos de espera se multiplican.
 // RECORRIDO_LENTO=2 estira todas las esperas (la compu a pantalla grande, sin placa, dibuja menos de 1 cuadro por segundo).
@@ -144,7 +144,7 @@ async function full(b, tag, dev) {
   const f0 = Number(await text(p, '#s-flowers'));
   await p.evaluate(() => document.querySelector('#s-flower').click());
   // Espera a que llegue la respuesta (en el emulador lento puede tardar más de un segundo y medio).
-  await p.waitForFunction((n) => Number(document.querySelector('#s-flowers')?.textContent) === n, f0 + 1, { timeout: 9000 }).catch(() => {});
+  await p.waitForFunction((n) => Number(document.querySelector('#s-flowers')?.textContent) === n, f0 + 1, { timeout: 9000 * SLOW }).catch(() => {});
   check(tag, 'flor', Number(await text(p, '#s-flowers')) === f0 + 1, `flores ${f0} → ${await text(p, '#s-flowers')}`);
   await p.evaluate(() => document.querySelector('#s-hug').click());
   await wait(p, 1500);
@@ -222,15 +222,15 @@ async function full(b, tag, dev) {
   await wait(p, 1500);
   check(tag, 'agradecer las velas', await toastIs(p, /agradecimiento/));
   await p.evaluate(() => document.querySelector('#tool-gb-toggle')?.click());
-  const closedOk = await p.waitForFunction(() => !document.querySelector('#gb-closed-msg').hidden && document.querySelector('#gb-form').hidden, null, { timeout: 9000 }).then(() => true, () => false);
+  const closedOk = await p.waitForFunction(() => !document.querySelector('#gb-closed-msg').hidden && document.querySelector('#gb-form').hidden, null, { timeout: 9000 * SLOW }).then(() => true, () => false);
   await p.evaluate(() => document.querySelector('#tool-gb-toggle')?.click());
-  const reopenOk = await p.waitForFunction(() => !document.querySelector('#gb-form').hidden, null, { timeout: 9000 }).then(() => true, () => false);
+  const reopenOk = await p.waitForFunction(() => !document.querySelector('#gb-form').hidden, null, { timeout: 9000 * SLOW }).then(() => true, () => false);
   check(tag, 'cerrar y reabrir libro de visitas', closedOk && reopenOk);
   await p.evaluate(() => document.querySelector('[data-tool="diary"]').click());
   await wait(p, 800);
   await p.fill('#diary-form textarea', 'Dormía al sol todas las tardes.');
   await p.evaluate(() => document.querySelector('#diary-form').requestSubmit());
-  await p.waitForFunction(() => document.querySelectorAll('#diary-list li').length > 0, null, { timeout: 10000 }).catch(() => {});
+  await p.waitForFunction(() => document.querySelectorAll('#diary-list li').length > 0, null, { timeout: 10000 * SLOW }).catch(() => {});
   check(tag, 'diario', (await p.locator('#diary-list li').count()) >= 1, await toastText(p));
 
   // Pasear, caminar, pelota, llamar.
@@ -378,9 +378,9 @@ async function full(b, tag, dev) {
     return c;
   });
   const cellName = cell?.id;
-  const actOk = cellName && await p.waitForFunction(() => document.querySelector('#act-btn')?.dataset.kind === 'visit', null, { timeout: 15000 }).then(() => true, () => false);
+  const actOk = cellName && await p.waitForFunction(() => document.querySelector('#act-btn')?.dataset.kind === 'visit', null, { timeout: 15000 * SLOW }).then(() => true, () => false);
   if (actOk) await p.evaluate(() => document.querySelector('#act-btn').click());
-  const cellSheet = actOk && await p.waitForFunction(() => !document.querySelector('#sheet').hidden && document.querySelector('#s-name').textContent.length > 0, null, { timeout: 15000 }).then(() => true, () => false);
+  const cellSheet = actOk && await p.waitForFunction(() => !document.querySelector('#sheet').hidden && document.querySelector('#s-name').textContent.length > 0, null, { timeout: 15000 * SLOW }).then(() => true, () => false);
   // Sigue al lado del cuadrito (no lo mandó a su nicho).
   const near = cell && await p.evaluate((c) => { const P = window.__huellita.controls.player.pos; return Math.hypot(P.x - c.x, P.z - c.z) < 3; }, cell);
   check(tag, 'vitrina: cuadrito → obituario ahí mismo', !!(cellSheet && near), `${cellName} → ${await text(p, '#s-name')}`);
@@ -653,7 +653,7 @@ async function full(b, tag, dev) {
   await hub(p, tag, '[data-then="photo"]', 'Foto');
   await p.waitForFunction(() => document.querySelector('#photo-dialog')?.open, null, { timeout: 25000 }).catch(() => {});
   // La polaroid ya viene preparada como JPEG (blob:) para guardarla o compartirla sin demora.
-  await p.waitForFunction(() => document.querySelector('#polaroid-preview')?.naturalWidth > 0, null, { timeout: 15000 }).catch(() => {});
+  await p.waitForFunction(() => document.querySelector('#polaroid-preview')?.naturalWidth > 0, null, { timeout: 15000 * SLOW }).catch(() => {});
   check(tag, 'modo foto (polaroid)', (await isOpen(p, '#photo-dialog')) && (await p.evaluate(() => {
     const img = document.querySelector('#polaroid-preview');
     return /^(blob:|data:image\/jpeg)/.test(img?.getAttribute('src') || '') && img.naturalWidth > 0;
@@ -677,7 +677,7 @@ async function full(b, tag, dev) {
   check(tag, 'ir a otro piso (directo) con 2 ascensores y espíritus', (await text(p, '.floor-num')) === '6' && (await p.evaluate(() => window.__huellita.elevator.lifts.length === 2 && window.__huellita.spirits.pack.length >= 6)));
   // El libro del piso 99: el botón de acción ofrece leerlo, se abre y se pasa de página.
   await p.evaluate(() => { const H = window.__huellita; H.goFloor(98); H.controls.placePlayer(new H.THREE.Vector3(0.3, 0, -3.2), new H.THREE.Vector3(0, 0, -5.8)); H.controls.snapFollow(); });
-  const bookAct = await p.waitForFunction(() => document.querySelector('#act-btn')?.dataset.kind === 'book', null, { timeout: 15000 }).then(() => true, () => false);
+  const bookAct = await p.waitForFunction(() => document.querySelector('#act-btn')?.dataset.kind === 'book', null, { timeout: 15000 * SLOW }).then(() => true, () => false);
   if (bookAct) await p.evaluate(() => document.querySelector('#act-btn').click());
   await wait(p, 1200);
   const page1 = await text(p, '#tome-count');
