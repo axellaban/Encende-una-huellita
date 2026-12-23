@@ -24,6 +24,9 @@ import { downloadDemoBackup } from './migrate.js';
 import { regionsNear, regionAt, TYPES as PLACE_TYPES, mirrorNear } from './scene/regions.js';
 import { crossedTogether, crossedLabel } from './bridge.js';
 import { buildWorld, SPAWN, PLAZA, HALL_CENTER, ROOM_R, uTime, creekZ, CREEK_HALF, onPath, insideHall, inCorridor, onBridge, inWet, groundY, wadeDepth, waterY, setIceLake, onIce } from './scene/world.js';
+import { createLightField } from './scene/lightfield.js';
+import { createSalonView } from './scene/salonview.js';
+import { createOnlySeen } from './scene/onlyseen.js';
 import { buildHall, SLOTS_PER_FLOOR, EASEL_POS } from './scene/hall.js';
 import { createControls, createBlocker } from './scene/controls.js';
 import { createLanterns, setXmasLanterns } from './scene/lanterns.js';
@@ -249,6 +252,9 @@ const NAVIDAD = navidadOn();
 let xmas = null;
 const xmasDir = new THREE.Vector3();
 let air; // Ultra: polen, pétalos y hojitas que lleva el viento (scene/air.js)
+let lightField = null; // farolitos, llamitas y resplandores, en tres dibujos (lightfield.js)
+let salonView = null; // qué parte del salón se ve desde donde está la cámara (salonview.js)
+let onlySeen = null; // de lo que está repetido muchas veces, dibujar sólo las copias que entran en la pantalla (onlyseen.js)
 let sunShade = null; // las sombras del sol y de la luna (sunshade.js; en Ahorro, no)
 if (tier.bloom) installSunShade();
 let cozy;
@@ -679,10 +685,13 @@ async function buildScene() {
   await fonts;
   mark('tipografias');
   await breathe();
+  const beforeHall = new Set(scene.children);
   hall = buildHall(scene, world.colliders, tier, ultra?.kit ?? null);
+  const hallRoots = scene.children.filter((c) => !beforeHall.has(c));
   mark('salon');
   if (ultra?.hallLight) ultra.mod.createHallLight(scene, ultra.hallLight, HALL_CENTER, ROOM_R - 0.05);
   await breathe();
+  lightField = createLightField(scene, { hd: !!ultra?.kit?.candle_glass });
   lanterns = createLanterns(scene, tier);
   offerFx = createOfferFx(scene, camera);
   if (!reduced) sparkles = createSparkles(scene, tier, renderer.getPixelRatio());
@@ -738,7 +747,10 @@ async function buildScene() {
   bakeGardenLight(insideHall);
   // Bruma en capas sobre el río y a lo lejos (se esconde con el jardín en los pisos del cielo).
   mist = createMist(world.ground, { tier, reduced });
+  // Lo que tapan las paredes del salón no se dibuja.
+  salonView = createSalonView(scene, [...hallRoots, ...(xmas?.inHall.children ?? [])]);
   // El sol y la luna proyectan sombras en todos lados (menos en Ahorro).
+  onlySeen = createOnlySeen(scene, salonView);
   if (tier.bloom) sunShade = createSunShade(renderer, scene, { tier, light: world.moonLight, coarse });
   spirits.setHand((v) => me.leashHand(v));
   spirits.camera = camera;
@@ -841,7 +853,7 @@ async function buildScene() {
     },
   });
   $('#home-exit').onclick = () => indoors.leave();
-  if (new URLSearchParams(location.search).has('debug')) window.__huellita = { controls, get firstSteps() { return firstSteps; }, get mount() { return mount; }, get sky() { return sky; }, get mirror() { return mirror; }, get moves() { return moves; }, get butterflies() { return butterflies; }, get jumpFx() { return jumpFx; }, get heaven() { return heaven; }, get sunShade() { return sunShade; }, camera, scene, renderer, get aoPass() { return aoPass; }, THREE, get xmas() { return xmas; }, boardSleigh: () => boardSleigh(), get wings() { return wings; }, boardWings, regions: (x, z, R) => regionsNear(x, z, R), eve: () => { eveTest = true; eveAt = -1e9; }, lanterns, get sleighing() { return sleighing; }, spirits, get offerFx() { return offerFx; }, elevator, get indoors() { return indoors; }, get me() { return me; }, get cold() { return cold; }, get snowballs() { return snowballs; }, throwSnow: () => throwSnow(), findNow: () => { findT = 0; }, get stories() { return stories; }, beginStory: (id) => beginStory(id), invite: () => { inviteIn = 0; }, get world() { return world; }, hall, qualityMonitor, adaptive, get quality() { return activeTierName; }, startWalk: (id) => startWalk(memorials.find((m) => m.id === id)),
+  if (new URLSearchParams(location.search).has('debug')) window.__huellita = { controls, get lightField() { return lightField; }, get salonView() { return salonView; }, get onlySeen() { return onlySeen; }, get firstSteps() { return firstSteps; }, get mount() { return mount; }, get sky() { return sky; }, get mirror() { return mirror; }, get moves() { return moves; }, get butterflies() { return butterflies; }, get jumpFx() { return jumpFx; }, get heaven() { return heaven; }, get sunShade() { return sunShade; }, camera, scene, renderer, get aoPass() { return aoPass; }, THREE, get xmas() { return xmas; }, boardSleigh: () => boardSleigh(), get wings() { return wings; }, boardWings, regions: (x, z, R) => regionsNear(x, z, R), eve: () => { eveTest = true; eveAt = -1e9; }, lanterns, get sleighing() { return sleighing; }, spirits, get offerFx() { return offerFx; }, elevator, get indoors() { return indoors; }, get me() { return me; }, get cold() { return cold; }, get snowballs() { return snowballs; }, throwSnow: () => throwSnow(), findNow: () => { findT = 0; }, get stories() { return stories; }, beginStory: (id) => beginStory(id), invite: () => { inviteIn = 0; }, get world() { return world; }, hall, qualityMonitor, adaptive, get quality() { return activeTierName; }, startWalk: (id) => startWalk(memorials.find((m) => m.id === id)),
     goFloor: (f) => goFloor(f, true, true),
     gardenLight: setGardenLight,
     ogCard: async (id) => { const m = memorials.find((x) => x.id === id); return (await drawOgCard(m, photoSrc(m))).toDataURL('image/jpeg', 0.88); } };
@@ -1061,15 +1073,18 @@ async function buildScene() {
     cozy.animate(t, dt);
     elevator.animate(t, dt);
     avatars.animate(dt, t);
+    salonView?.update(camera);
     // Las posiciones se calculan una sola vez por cuadro (las sombras y los pases de la imagen las comparten).
     scene.updateMatrixWorld();
+    lightField?.update(camera);
     scene.matrixWorldAutoUpdate = false;
     try {
       if (indoors?.on) sunShade?.off();
       else sunShade?.update(dt, P.pos, camera);
+      onlySeen?.begin(camera);
       if (composer) composer.render(dt);
       else renderer.render(scene, camera);
-    } finally { scene.matrixWorldAutoUpdate = true; }
+    } finally { onlySeen?.end(); scene.matrixWorldAutoUpdate = true; }
     if (!firstFrame) { firstFrame = true; mark('primer-cuadro'); }
     // Modo foto: leer el cuadro recién dibujado (antes de que el navegador lo borre).
     if (captureNext) {

@@ -421,6 +421,7 @@ export function createUndergrowth(parent, { tier, allow }) {
     const m = new THREE.InstancedMesh(geo, mat, n);
     m.name = `monte-${k}`;
     m.frustumCulled = false;
+    m.userData.seen = { tiny: 0.004 };
     m.count = 0;
     m.setColorAt(0, new THREE.Color('#fff'));
     parent.add(m);

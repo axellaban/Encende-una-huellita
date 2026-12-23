@@ -59,7 +59,7 @@ export function createAO(scene, camera, width, height) {
       if (!o.visible) return;
       // `userData.noAO`: mallas que toman su forma en el shader (las alas de los alebrijes): acá saldrían sin doblar, como planchas.
       // Pasto, flores y hojitas (miles de instancias finas) no aportan sombras de contacto y cuestan casi la mitad de este pase.
-      if (o.userData.noAO || o.isPoints || o.isLine || o.isLine2 || o.isSprite || (o.isInstancedMesh && o.count >= 250) || o.geometry?.isInstancedBufferGeometry || (o.isMesh && seeThrough(o.material))) {
+      if (o.userData.noAO || o.isPoints || o.isLine || o.isLine2 || o.isSprite || (o.isInstancedMesh && (o.userData.total ?? o.count) >= 250) || o.geometry?.isInstancedBufferGeometry || (o.isMesh && seeThrough(o.material))) {
         o.visible = false;
         cache.push(o);
       }

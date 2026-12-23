@@ -940,6 +940,7 @@ export function buildWorld(scene, tier, kit = null) {
       pFlowers.setMatrixAt(i, fm.matrix);
       pFlowers.setColorAt(i, pal[i % pal.length]);
     }
+    pFlowers.userData.seen = { tiny: 0.0016 };
     groundRoot.add(pFlowers);
   }
   // Piso de madera del salón (redondo) y de cada pasillo (tablas a lo largo).
@@ -1028,6 +1029,7 @@ export function buildWorld(scene, tier, kit = null) {
     }
     flowers.count = placed;
     qualityMeshes.push({ mesh: flowers, key: 'flowers', count: placed });
+    flowers.userData.seen = { tiny: 0.0016 };
     groundRoot.add(flowers);
   }
 
@@ -1398,11 +1400,9 @@ export function buildWorld(scene, tier, kit = null) {
       const d = 2.6 + (i % 2) * 1.1;
       const hang = new THREE.Group();
       hang.position.set(AX + Math.cos(a) * d, 5.3 - (i % 3) * 0.5, AZ + Math.sin(a) * d);
-      const string = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.008, 0.7, 4), new THREE.MeshBasicMaterial({ color: '#2a1d16' }));
-      string.position.y = -0.35;
-      const l = paperLantern({ scale: 1.6, tint: TINTS[i % TINTS.length], glow: 1.8 });
+      const l = paperLantern({ scale: 1.6, tint: TINTS[i % TINTS.length], glow: 1.8, cord: 0.95 });
       l.position.y = -0.95;
-      hang.add(string, l);
+      hang.add(l);
       groundRoot.add(hang);
       animated.push((t) => { hang.rotation.z = Math.sin(t * 0.8 + i) * 0.05; flickerLantern(l, t); });
     }
@@ -1491,6 +1491,7 @@ export function buildWorld(scene, tier, kit = null) {
       fm.setMatrixAt(k, m.matrix);
       fm.setColorAt(k, pal[(((i + Math.floor(x * 3)) % pal.length) + pal.length) % pal.length]);
     });
+    fm.userData.seen = { tiny: 0.0016 };
     groundRoot.add(fm);
     // Estanque: agua oscura que brilla con la luna, borde de piedras, nenúfares y juncos.
     stones.push(...stoneRing(POND.x, POND.z, POND.r + 0.1, 30, 0.16));
@@ -1546,6 +1547,7 @@ export function buildWorld(scene, tier, kit = null) {
 
     const openFlowers = new THREE.InstancedMesh(marigoldGeometry(0.08, '#ffffff', rand(77)), marigoldMaterial(), MAX_FLOWERS);
     openFlowers.frustumCulled = false;
+    openFlowers.userData.seen = { tiny: 0.0016 };
 
     const water = createOpenWater(groundRoot, { tier, fog: scene.fog, moon: new THREE.Vector3(-150, 150, -300), uTime, uFrost, dry: (x, z) => !!iceOver && iceOver(x, z) });
 
@@ -1565,6 +1567,7 @@ export function buildWorld(scene, tier, kit = null) {
     stoneReflectionMat.customProgramCacheKey = () => 'stone-caustic-1';
     const openStones = new THREE.InstancedMesh(stoneUnitGeo, stoneReflectionMat, MAX_STONES);
     openStones.frustumCulled = false;
+    openStones.userData.seen = { tiny: 0.0016 };
 
     // Pétalos en flor (jacarandá lila, cerezo rosado y cempasúchil dorado) que caen suavemente alrededor tuyo.
     const PETAL_N = 220;

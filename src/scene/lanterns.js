@@ -1,28 +1,12 @@
 // Farolitos de papel que suben al cielo cada vez que alguien enciende una vela,
 // unos cuantos que ya flotan a lo lejos, y destellos al encender.
 import * as THREE from 'three';
-import { peek } from './peek.js';
-import { glowTexture, lanternTexture, bubbleTexture, flameTexture } from './textures.js';
+import { addLamp, dropLamp } from './lightfield.js';
+import { glowTexture, bubbleTexture } from './textures.js';
 
 // El farolito de papel: cuerpo redondeado, aros y tapita de madera, papel calado iluminado desde
 // adentro, una llamita que titila y una borla abajo. Se usa para los que suben al cielo, los que
 // flotan lejos y las guirnaldas sobre el camino.
-let kitCache = null;
-function kit() {
-  if (kitCache) return kitCache;
-  const prof = [];
-  for (let i = 0; i <= 12; i++) {
-    const t = i / 12;
-    prof.push(new THREE.Vector2(0.1 + Math.sin(t * Math.PI) * 0.085, (t - 0.5) * 0.36));
-  }
-  kitCache = {
-    body: new THREE.LatheGeometry(prof, 16),
-    ring: new THREE.TorusGeometry(0.1, 0.012, 6, 16).rotateX(Math.PI / 2),
-    cap: new THREE.CylinderGeometry(0.03, 0.06, 0.04, 8).translate(0, 0.2, 0),
-    tassel: new THREE.ConeGeometry(0.022, 0.1, 6).rotateX(Math.PI).translate(0, -0.26, 0),
-  };
-  return kitCache;
-}
 // En Navidad los farolitos se tiñen de rojo, dorado, verde y blanco cálido (cada color de siempre
 // pasa a uno navideño fijo, así una guirnalda sigue alternando). Se prende antes de armar el jardín.
 const XMAS_TINTS = [[2.4, 0.5, 0.42], [2.2, 1.55, 0.5], [0.62, 1.9, 0.85], [2.1, 1.8, 1.4], [2.3, 0.75, 0.55]];
@@ -30,54 +14,23 @@ let xmasTints = false;
 export function setXmasLanterns(on) { xmasTints = !!on; }
 function xmasTint(t) { return XMAS_TINTS[Math.abs(Math.round(t[0] * 10 + t[1] * 7 + t[2] * 3)) % XMAS_TINTS.length]; }
 
-// El halo se apaga cuando queda muy cerca de la cámara: un farolito de la guirnalda a 2 m tapaba
-// media pantalla con su resplandor aditivo y lavaba todo lo de atrás (el árbol de Navidad salía beige).
-function nearFade(mat) {
-  mat.onBeforeCompile = (sh) => {
-    sh.vertexShader = sh.vertexShader
-      .replace('#include <common>', '#include <common>\nvarying float vNearFade;')
-      .replace('#include <logdepthbuf_vertex>', 'vNearFade = smoothstep(1.5, 5.0, -mvPosition.z);\n#include <logdepthbuf_vertex>');
-    sh.fragmentShader = sh.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying float vNearFade;')
-      .replace('#include <alphahash_fragment>', '#include <alphahash_fragment>\ndiffuseColor.a *= vNearFade;');
-  };
-  mat.customProgramCacheKey = () => 'farolito-halo-cerca';
-  return mat;
-}
-
-export function paperLantern({ scale = 1, tint = [2.2, 1.3, 0.6], glow = 1.4 } = {}) {
+// `cord`: a cuántos metros por encima del centro está el gancho (dibuja el hilo). El grupo que devuelve está vacío: se
+// mueve, se gira y se escala como cualquier cosa, y `lightfield.js` dibuja todos los farolitos juntos en su lugar.
+export function paperLantern({ scale = 1, tint = [2.2, 1.3, 0.6], glow = 1.4, cord = 0 } = {}) {
   if (xmasTints) tint = xmasTint(tint);
-  const K = kit();
   const g = new THREE.Group();
-  const wood = peek(new THREE.MeshBasicMaterial({ color: '#3a2418', transparent: true }), { hang: true });
-  const body = new THREE.Mesh(K.body, peek(new THREE.MeshBasicMaterial({ map: lanternTexture(), side: THREE.DoubleSide, transparent: true, color: new THREE.Color(tint[0] * 0.52, tint[1] * 0.52, tint[2] * 0.52) }), { hang: true }));
-  const top = new THREE.Mesh(K.ring, wood);
-  top.position.y = 0.18;
-  const bot = new THREE.Mesh(K.ring, wood);
-  bot.position.y = -0.18;
-  const cap = new THREE.Mesh(K.cap, wood);
-  const tassel = new THREE.Mesh(K.tassel, peek(new THREE.MeshBasicMaterial({ color: new THREE.Color(1.5, 0.35, 0.5), transparent: true }), { hang: true }));
-  const flame = new THREE.Sprite(new THREE.SpriteMaterial({ map: flameTexture(), color: new THREE.Color(2.2, 1.6, 0.9), blending: THREE.AdditiveBlending, transparent: true, depthWrite: false }));
-  flame.scale.set(0.06, 0.11, 1);
-  flame.position.y = -0.06;
-  const halo = new THREE.Sprite(nearFade(new THREE.SpriteMaterial({ map: glowTexture(), blending: THREE.AdditiveBlending, transparent: true, depthWrite: false, color: new THREE.Color(tint[0] * 0.28, tint[1] * 0.28, tint[2] * 0.28) })));
-  halo.scale.setScalar(glow);
-  g.add(body, top, bot, cap, tassel, flame, halo);
   g.scale.setScalar(scale);
-  g.userData.lamp = { flame, halo, seed: Math.random() * 10 };
+  g.userData.lamp = addLamp({ o: g, tint, glow, cord, fade: 1, flick: 0, seed: Math.random() * 10 });
   return g;
 }
 // La llamita titila y el halo respira.
 export function flickerLantern(l, t) {
   const u = l.userData.lamp;
-  if (!u) return;
-  const n = Math.sin(t * 9 + u.seed) * 0.5 + Math.sin(t * 15.3 + u.seed * 2) * 0.5;
-  u.flame.scale.set(0.06 + n * 0.006, 0.11 + n * 0.016, 1);
-  u.halo.material.opacity = (u.base ?? 1) * (0.82 + n * 0.12);
+  if (u) u.flick = Math.sin(t * 9 + u.seed) * 0.5 + Math.sin(t * 15.3 + u.seed * 2) * 0.5;
 }
 function fadeLantern(l, f) {
   l.traverse((o) => { if (o.material) o.material.opacity = f; });
-  if (l.userData.lamp) l.userData.lamp.base = f;
+  if (l.userData.lamp) l.userData.lamp.fade = f;
 }
 const TINTS = [[2.2, 0.9, 1.3], [2.2, 1.3, 0.5], [1.3, 0.9, 2.0], [0.8, 1.8, 1.6], [2.2, 1.7, 0.6]];
 
@@ -110,6 +63,7 @@ export function createLanterns(scene, tier) {
     release(from, { label = null, scale = 1 } = {}) {
       if (live.length > 30) {
         const old = live.shift();
+        dropLamp(old);
         scene.remove(old);
       }
       const l = makeLantern(scale);
@@ -154,6 +108,7 @@ export function createLanterns(scene, tier) {
         if (fade < 1) fadeLantern(l, fade);
         flickerLantern(l, t);
         if (u.t > 55) {
+          dropLamp(l);
           scene.remove(l);
           if (u.label) { u.label.map.dispose(); u.label.dispose(); }
           live.splice(i, 1);

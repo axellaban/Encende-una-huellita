@@ -7,7 +7,8 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { HALL_CENTER, ROOM_R, SPAWN, PATH_HALF, GARDEN_RADIUS, BRIDGE, PLAZA, outside, MEADOW, MEADOW_R, nearCreek, insideHall, uTime, rand } from './world.js';
 import { EASEL_POS, ALTAR_SCALE } from './hall.js';
 import { pawTexture, chalkboardTexture, glowTexture, labelTexture, woodTexture, twoSided } from './textures.js';
-import { picadoBanner, PALETTE } from './muertos.js';
+import { picadoBanner, PALETTE, PICADO_COLORS, marigoldGeometry, marigoldMaterial } from './muertos.js';
+import { releaseAfterUpload } from './release.js';
 import { buildRiver } from './river.js';
 import { paperLantern, flickerLantern } from './lanterns.js';
 
@@ -78,12 +79,40 @@ export function createCozy(scene, tier, colliders, ground = scene, kit = null) {
   // La última queda lejos del salón: pegada a la entrada tapaba el retrato de la ofrenda.
   // Van altas (con sus postes) para que la cámara en tercera persona pase por debajo.
   {
-    const poleMat = new THREE.MeshLambertMaterial({ map: woodTexture('#5a3a28') });
-    const poleGeo = new THREE.CylinderGeometry(0.045, 0.06, 4.4, 7);
+    // Postes de fiesta: madera encalada con dos cintas que suben en espiral, base de piedra y un ramito de cempasúchil arriba.
+    const ribbon = document.createElement('canvas');
+    ribbon.width = 64;
+    ribbon.height = 128;
+    {
+      const g = ribbon.getContext('2d');
+      const img = g.createImageData(64, 128);
+      const inks = ['#f3e4c8', PICADO_COLORS[0], '#f3e4c8', PICADO_COLORS[3]].map((c) => new THREE.Color(c).convertLinearToSRGB());
+      const rr = rand(8);
+      for (let y = 0; y < 128; y++) for (let x = 0; x < 64; x++) {
+        const u = (((x / 64 + y / 128) % 1) + 1) % 1;
+        const band = u < 0.3 ? 0 : u < 0.5 ? 1 : u < 0.8 ? 2 : 3;
+        const edge = band % 2 ? Math.min(u - (band === 1 ? 0.3 : 0.8), (band === 1 ? 0.5 : 1) - u) : 1;
+        const c = inks[band];
+        const k = (band % 2 ? 0.82 + 0.18 * Math.min(1, edge / 0.05) : 0.86) + (rr() - 0.5) * 0.05; // la cinta tiene canto: hace sombra en el borde
+        const j = (y * 64 + x) * 4;
+        img.data[j] = c.r * 255 * k;
+        img.data[j + 1] = c.g * 255 * k;
+        img.data[j + 2] = c.b * 255 * k;
+        img.data[j + 3] = 255;
+      }
+      g.putImageData(img, 0, 0);
+    }
+    const ribbonTex = new THREE.CanvasTexture(ribbon);
+    ribbonTex.colorSpace = THREE.SRGBColorSpace;
+    ribbonTex.wrapS = ribbonTex.wrapT = THREE.RepeatWrapping;
+    ribbonTex.repeat.set(1, 6);
+    releaseAfterUpload(ribbonTex);
+    const poleMat = new THREE.MeshLambertMaterial({ map: ribbonTex, emissive: '#2a1712', emissiveMap: ribbonTex, emissiveIntensity: 0.9 });
+    poleMat.userData.snowAmt = 0;
+    const poles = [];
     for (const [z, seed] of [[31.2, 4], [14.0, 9], [8.8, 13]]) {
       const b = picadoBanner(new THREE.Vector3(-2.75, 4.3, z), new THREE.Vector3(2.75, 4.3, z - 0.2), { sag: 0.42, flags: 11, size: 0.4, seed });
       ground.add(b);
-      animated.push((t) => b.userData.flutter(t));
       // Una guirnalda de farolitos de papel más abajo, entre los mismos postes.
       {
         const a = new THREE.Vector3(-2.75, 3.7, z);
@@ -99,23 +128,39 @@ export function createCozy(scene, tier, colliders, ground = scene, kit = null) {
         for (const [j, k] of [0.2, 0.8].entries()) {
           const hang = new THREE.Group();
           hang.position.lerpVectors(a, bb, k).add(new THREE.Vector3(0, -Math.sin(k * Math.PI) * 0.45, 0));
-          const string = new THREE.Mesh(new THREE.CylinderGeometry(0.006, 0.006, 0.26, 4), new THREE.MeshBasicMaterial({ color: '#2a1d16' }));
-          string.position.y = -0.13;
-          const l = paperLantern({ scale: 1.05, tint: TINTS[(seed + j) % TINTS.length], glow: 1.5 });
+          const l = paperLantern({ scale: 1.05, tint: TINTS[(seed + j) % TINTS.length], glow: 1.5, cord: 0.48 });
           l.position.y = -0.48;
-          hang.add(string, l);
+          hang.add(l);
           ground.add(hang);
           const ph = seed + j * 1.7;
           animated.push((t) => { hang.rotation.z = Math.sin(t * 1.1 + ph) * 0.07; hang.rotation.x = Math.sin(t * 0.8 + ph) * 0.05; flickerLantern(l, t); });
         }
       }
       for (const [x, zz] of [[-2.75, z], [2.75, z - 0.2]]) {
-        const pole = new THREE.Mesh(poleGeo, poleMat);
-        pole.position.set(x, 2.2, zz);
-        ground.add(pole);
+        poles.push([x, zz]);
         if (!colliders.circles.some((c) => Math.hypot(c.x - x, c.z - zz) < 0.4)) colliders.circles.push({ x, z: zz, r: 0.12, ground: true });
       }
     }
+    const m = new THREE.Matrix4();
+    const shaft = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.05, 0.062, 4.4, 9), poleMat, poles.length);
+    const foot = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.13, 0.2, 0.3, 8).translate(0, 0.13, 0), new THREE.MeshLambertMaterial({ color: '#8f8577' }), poles.length);
+    const bunch = [[0, 4.46, 0, 1.5], [0.1, 4.36, 0.04, 1.1], [-0.08, 4.37, 0.07, 1.15], [0.02, 4.35, -0.11, 1.1], [0.07, 4.25, 0.09, 0.8], [-0.09, 4.26, -0.05, 0.85]];
+    const crown = new THREE.InstancedMesh(marigoldGeometry(0.085, '#ffffff', r), marigoldMaterial(), poles.length * bunch.length);
+    const tones = [PALETTE.cempasuchil, PALETTE.naranja, PALETTE.amarillo].map((c) => new THREE.Color(c));
+    const o = new THREE.Object3D();
+    poles.forEach(([x, zz], i) => {
+      shaft.setMatrixAt(i, m.makeTranslation(x, 2.2, zz));
+      foot.setMatrixAt(i, m.makeTranslation(x, 0, zz));
+      bunch.forEach(([bx, by, bz, k], j) => {
+        o.position.set(x + bx, by, zz + bz);
+        o.rotation.set(bz * 5, r() * 6, -bx * 5);
+        o.scale.setScalar(k);
+        o.updateMatrix();
+        crown.setMatrixAt(i * bunch.length + j, o.matrix);
+        crown.setColorAt(i * bunch.length + j, tones[j % 3]);
+      });
+    });
+    ground.add(shaft, foot, crown);
   }
 
   // ---------- hongos que brillan ----------

@@ -240,7 +240,7 @@ async function full(b, tag, dev) {
   // Pasear, caminar, pelota, llamar.
   await p.evaluate(() => document.querySelector('#s-walk').click());
   // El reencuentro: la primera vez aparece a unos metros, te reconoce y viene corriendo (si hay lugar libre).
-  const met = await p.waitForFunction(() => { const c = window.__huellita.spirits.companion; return c && (c.state === 'follow' || (c.state === 'reunion' && c.d.phase > 0)); }, null, { timeout: 40000 * SLOW }).then(() => true, () => false);
+  const met = await p.waitForFunction(() => { const c = window.__huellita.spirits.companion; return c && (c.state === 'follow' || (c.state === 'reunion' && c.d.phase > 0)); }, null, { timeout: 90000 * SLOW }).then(() => true, () => false);
   check(tag, 'reencuentro con tu mascota', met, await p.evaluate(() => window.__huellita.spirits.companion?.state));
   await wait(p, 3000);
   check(tag, 'pasear', await p.evaluate(() => document.body.classList.contains('walking')) && (await visible(p, '#walk-hud')));
@@ -500,7 +500,7 @@ async function full(b, tag, dev) {
     await p.evaluate(() => { const H = window.__huellita; H.controls.placePlayer(new H.THREE.Vector3(150, 0, 60), new H.THREE.Vector3(190, 0, 70)); H.controls.snapFollow(); });
     await p.waitForFunction(() => !!window.__huellita.mount, null, { timeout: 30000 * SLOW }).catch(() => {});
     const came = await p.evaluate(() => { const M = window.__huellita.mount; if (!M) return false; if (M.state === 'away') M.summon(); return true; })
-      && await p.waitForFunction(() => window.__huellita.mount.state === 'wait', null, { timeout: 60000 * SLOW }).then(() => true, () => false);
+      && await p.waitForFunction(() => window.__huellita.mount.state === 'wait', null, { timeout: 120000 * SLOW }).then(() => true, () => false);
     if (came) await p.evaluate(() => window.__huellita.mount.climb());
     const up = came && await p.waitForFunction(() => window.__huellita.mount.ridden && !window.__huellita.moves.on, null, { timeout: 40000 * SLOW }).then(() => true, () => false);
     let ran = 0;

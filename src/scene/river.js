@@ -14,6 +14,7 @@ import { MIRROR_GLSL, MIRROR_U, wantsMirror } from './mirror.js';
 import { uFrost } from './flora.js';
 import { glowTexture, labelTexture, woodTexture, twoSided } from './textures.js';
 import { marigoldCluster, picadoBanner, PALETTE } from './muertos.js';
+import { fuse } from './fuse.js';
 
 // La orilla: arena y piedritas, mojadas y oscuras contra el agua, que se deshilachan hacia el pasto.
 function bankMaterial() {
@@ -810,17 +811,20 @@ export function buildRiver({ ground, animated, colliders, r, density = 1, kit = 
     // Papel picado entre los pilares.
     const pp = picadoBanner(new THREE.Vector3(-PX, PH - 0.4, 0.2), new THREE.Vector3(PX, PH - 0.4, 0.2), { sag: 0.5, flags: 12, size: 0.36, seed: 31 });
     gate.add(pp);
-    animated.push((t) => pp.userData.flutter(t));
     // Veladoras en la base.
     const flameMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(2.3, 1.15, 0.36) });
+    const cupMats = ['#d6246e', '#f7951f', '#7b2cbf', '#14b3b0'].map((c) => new THREE.MeshLambertMaterial({ color: c, emissive: '#3a1020', transparent: true, opacity: 0.85 }));
+    const row = new THREE.Group();
+    gate.add(row);
     for (const s of [-1, 1]) for (let i = 0; i < 4; i++) {
       const x = s * (PX - 0.7 - i * 0.22);
-      const cup = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.055, 0.16, 10), new THREE.MeshLambertMaterial({ color: ['#d6246e', '#f7951f', '#7b2cbf', '#14b3b0'][i], emissive: '#3a1020', transparent: true, opacity: 0.85 }));
+      const cup = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.055, 0.16, 10), cupMats[i]);
       cup.position.set(x, 0.08, 0.55);
       const f = new THREE.Mesh(new THREE.SphereGeometry(0.025, 8, 6).scale(1, 1.8, 1), flameMat);
       f.position.set(x, 0.2, 0.55);
-      gate.add(cup, f);
+      row.add(cup, f);
     }
+    fuse(row);
     ground.add(gate);
   }
 

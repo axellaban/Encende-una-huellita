@@ -14,6 +14,7 @@ import { createPet, lookFor } from './petRig.js';
 import { DAY_U, DAY_GLSL } from './daylight.js';
 import { sprigTexture } from './pine.js';
 import { peek } from './peek.js';
+import { farGeometry } from './lod.js';
 import { clearOfRivers } from './streams.js';
 import { regionAt, regionsNear, lakeEdge, lakeNear, mirrorNear, rhash, vnoise, TYPES } from './regions.js';
 
@@ -1093,7 +1094,9 @@ function createStarTrails(root, U) {
 function createHerd(root, kit, mats, hips, pivot, tier, colliders, print) {
   if (!kit?.reindeer_trunk || !kit.reindeer_leg_f || !mats) return null;
   const N = tier.grass >= 18000 ? 16 : 8;
-  const im = (g, m, n) => { const o = new THREE.InstancedMesh(g, m, n); o.frustumCulled = false; o.userData.noSnow = true; o.name = 'manada'; root.add(o); return o; };
+  // (La esfera que los encierra a todos se mueve con ellos: si la manada no entra en la pantalla, no se dibuja.)
+  const ball = new THREE.Sphere(new THREE.Vector3(), 46);
+  const im = (g, m, n) => { const o = new THREE.InstancedMesh(g, m, n); o.boundingSphere = ball; o.userData.noSnow = true; o.name = 'manada'; root.add(o); return o; };
   const trunk = im(kit.reindeer_trunk, mats.body, N);
   const head = im(kit.reindeer_head, mats.head, N);
   const leg = (k) => {
@@ -1104,6 +1107,11 @@ function createHerd(root, kit, mats, hips, pivot, tier, colliders, print) {
   const lf = leg('f');
   const lb = leg('b');
   const all = [trunk, head, lf, lb];
+  // De lejos (casi siempre) van en su versión liviana: a más de 40 m no se distingue.
+  const near3 = all.map((m) => m.geometry);
+  const far3 = near3.map((g) => farGeometry(g, 0.05));
+  let light = false;
+  const setLight = (v) => { if (v !== light) { light = v; all.forEach((m, i) => { m.geometry = (v ? far3 : near3)[i]; }); } };
   const r = rand(97);
   const deer = Array.from({ length: N }, (_, i) => ({
     ox: (r() - 0.5) * 24, oz: -i * 2.1 + (r() - 0.5) * 5, ph: r(), s: 0.92 + r() * 0.3, y: 0, w: r() * 10,
@@ -1111,11 +1119,11 @@ function createHerd(root, kit, mats, hips, pivot, tier, colliders, print) {
   }));
   const c = { x: 0, z: 0, yaw: 0, v: 0, on: false, p: 0, wt: 0, calm: 0 };
   // Los que se pueden tocar: el cuerpo y la cabeza. Como se mueven, la esfera que descarta los toques va a mano.
-  for (const m of [trunk, head]) { m.userData.kind = 'herd'; m.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 46); }
+  for (const m of [trunk, head]) m.userData.kind = 'herd';
   // Los tres más cercanos te frenan (los demás están lejos: no hace falta).
   const solid = [0, 1, 2].map(() => ({ x: 1e6, z: 1e6, r: 0.55, ground: true, low: true }));
   colliders?.circles.push(...solid);
-  const off = () => { for (const m of all) m.visible = false; for (const m of [trunk, head]) m.boundingSphere.center.x = 1e6; for (const k of solid) k.x = 1e6; };
+  const off = () => { for (const m of all) m.visible = false; ball.center.x = 1e6; for (const k of solid) k.x = 1e6; };
   const O = new THREE.Object3D();
   const H = new THREE.Object3D();
   const M = new THREE.Matrix4();
@@ -1172,7 +1180,8 @@ function createHerd(root, kit, mats, hips, pivot, tier, colliders, print) {
       // A pie: si llegás hasta ellos (o tocaste a uno), paran y te esperan.
       c.calm = Math.max(0, c.calm - dt);
       let nd = 1e9;
-      if (!flying) for (const q of deer) nd = Math.min(nd, Math.hypot(q.x - who.x, q.z - who.z));
+      for (const q of deer) nd = Math.min(nd, Math.hypot(q.x - who.x, q.z - who.z));
+      setLight(nd > (light ? 40 : 46) || (flying && who.y > 40));
       const still = !flying && (c.calm > 0 || nd < 11);
       const want = near ? Math.min(19, ride.speed * 0.94) : flying ? 7 : still ? 0 : 0.9;
       c.v += (want - c.v) * Math.min(1, dt * (still ? 2.6 : 0.9));
@@ -1253,7 +1262,7 @@ function createHerd(root, kit, mats, hips, pivot, tier, colliders, print) {
         }
       });
       for (const m of all) m.instanceMatrix.needsUpdate = true;
-      for (const m of [trunk, head]) m.boundingSphere.center.set(c.x + 16 * sn - (N - 1) * 1.05 * sn, 1, c.z + 16 * cs - (N - 1) * 1.05 * cs);
+      ball.center.set(c.x + 16 * sn - (N - 1) * 1.05 * sn, 1, c.z + 16 * cs - (N - 1) * 1.05 * cs);
       if (flying) { for (const k of solid) k.x = 1e6; } else {
         const by = [...deer].sort((a, b) => Math.hypot(a.x - who.x, a.z - who.z) - Math.hypot(b.x - who.x, b.z - who.z));
         solid.forEach((k, i) => { k.x = by[i].x; k.z = by[i].z; });

@@ -402,6 +402,13 @@ export function barkMaterial() {
         float groove = smoothstep(0.28, 0.62, bk);
         diffuseColor.rgb *= mix(0.42, 1.18, groove);
         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.09, 0.14, 0.05), (1.0 - smoothstep(0.1, 0.9, vBark.y)) * 0.35 * groove);`)
+      .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+        // De noche la corteza no se va a negro: agarra el azul del cielo de arriba y un filito de luz en el contorno.
+        {
+          float bUp = clamp(dot(normalize(vNormal), (viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz) * 0.5 + 0.5, 0.0, 1.0);
+          float bRim = 1.0 - clamp(abs(dot(normalize(vNormal), normalize(vViewPosition))), 0.0, 1.0);
+          totalEmissiveRadiance += diffuseColor.rgb * vec3(0.5, 0.52, 0.78) * (0.22 + 0.3 * bUp) + vec3(0.05, 0.055, 0.09) * bRim * bRim * bRim * (0.4 + 0.6 * groove);
+        }`)
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
         {
           // Los surcos agarran luz: la normal se inclina según cuánto sube o baja la corteza.
@@ -413,7 +420,7 @@ export function barkMaterial() {
           normal = normalize(max(abs(bDet), 1e-7) * normal + bG * (1.0 - smoothstep(9.0, 26.0, length(vViewPosition))));
         }`);
   };
-  barkMat.customProgramCacheKey = () => 'corteza-3';
+  barkMat.customProgramCacheKey = () => 'corteza-4';
   return barkMat;
 }
 
@@ -508,6 +515,7 @@ export function createTreePool(parent, tier, max) {
   shades.name = 'sombras-de-luna';
   for (const m of [trunks, shades, ...crowns]) {
     m.frustumCulled = false;
+    m.userData.seen = {};
     m.count = 0;
     parent.add(m);
   }

@@ -6,6 +6,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { releaseAfterUpload } from './release.js';
 import { peek } from './peek.js';
 import { surfaceCanvas, surfaceTexture } from './textures.js';
+import { uTime, WIND_GLSL } from './world.js'; // (se usan recién al armar: world.js también importa este archivo)
 
 export const PALETTE = {
   cempasuchil: '#ff9a1f',
@@ -45,18 +46,14 @@ const picadoCache = new Map();
 // Papel picado: banderita de papel con UN recorte grande y limpio en el medio (flor, huellita,
 // calaverita o corazón), una fila de agujeritos arriba y flecos abajo. Antes tenía muchos recortes
 // chiquitos que de lejos se mezclaban y no se entendía el dibujo.
-// `papelPicadoTexture` es la de color (para las tarjetas en 2D); en el 3D se usa `papelPicadoMask`, en blanco y
-// teñida por el material: 4 texturas para todas las banderitas en vez de una por color (eran 28, ~46 MB
-// de memoria gráfica que el iPhone no tenía).
+// Ésta es la de color, para las tarjetas en 2D; el 3D usa `picadoSheet`: los cuatro dibujos en blanco en una sola hoja,
+// teñida por banderita (eran 28 texturas, una por color: ~46 MB de memoria gráfica que el iPhone no tenía).
 export function papelPicadoTexture(color, variant = 0) {
   const k = `${color}:${variant % 4}`;
   if (picadoCache.has(k)) return picadoCache.get(k);
   const t = tex(drawPicado(color, variant));
   picadoCache.set(k, t);
   return t;
-}
-export function papelPicadoMask(variant = 0) {
-  return releaseAfterUpload(papelPicadoTexture('#ffffff', variant));
 }
 function drawPicado(color, variant) {
   const [c, g] = canvas(512, 600);
@@ -433,74 +430,106 @@ export function marigoldCluster(points, { r = 0.1, rnd = Math.random, colors = [
   return new THREE.Mesh(mergeGeometries(parts), peek(marigoldMaterial()));
 }
 
-// Hilera de banderitas de papel picado colgando entre dos puntos.
-// Un material por color y dibujo, compartido por todas las hileras.
+// Papel picado en 3D: una hoja con los cuatro dibujos (flor, huellita, calaverita y corazón) y un solo material blanco;
+// el color, el dibujo y el vaivén van por banderita. Así todas las hileras que se arman juntas son UN dibujo.
+let picadoAtlas = null;
+function picadoSheet() {
+  if (picadoAtlas) return picadoAtlas;
+  const [c, g] = canvas(1024, 1200);
+  for (let v = 0; v < 4; v++) g.drawImage(drawPicado('#ffffff', v), (v % 2) * 512, Math.floor(v / 2) * 600);
+  picadoAtlas = releaseAfterUpload(tex(c));
+  return picadoAtlas;
+}
 const picadoMats = new Map();
-function picadoMaterial(color, variant) {
-  const k = `${color}:${variant % 4}${ultraFlowers ? 'u' : ''}`;
+function picadoMaterial() {
+  const k = ultraFlowers ? 'u' : '';
   if (!picadoMats.has(k)) {
     const mat = new THREE.MeshLambertMaterial({
-      map: papelPicadoMask(variant), color, transparent: true, alphaTest: 0.5, side: THREE.DoubleSide,
-      emissive: color, emissiveIntensity: 0.4,
+      map: picadoSheet(), transparent: true, alphaTest: 0.5, side: THREE.DoubleSide, emissive: '#ffffff', emissiveIntensity: 0.4,
+      forceSinglePass: true, // si no, three dibuja dos veces lo transparente de doble cara
     });
     mat.userData.snowAmt = 0.12;
-    if (ultraFlowers) {
+    mat.onBeforeCompile = (sh) => {
+      sh.uniforms.uTime = uTime;
+      // aFlag: semilla, dibujo (0 a 3), cuánto se mece. La hoja cuelga del hilo y se curva: abajo se mueve más que arriba.
+      sh.vertexShader = `uniform float uTime; attribute vec3 aFlag;\n${WIND_GLSL}${sh.vertexShader}`
+        .replace('#include <uv_vertex>', `#include <uv_vertex>
+          vMapUv = (vec2(mod(aFlag.y, 2.0), 1.0 - floor(aFlag.y * 0.5)) + uv * 0.996 + 0.002) * 0.5;`)
+        .replace('#include <beginnormal_vertex>', `#include <beginnormal_vertex>
+          vec3 pkO = (modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
+          float pkG = windGust(pkO.xz, uTime) * aFlag.z;
+          float pkDn = clamp(-position.y / 1.17, 0.0, 1.0);
+          float pkS = sin(uTime * 1.1 + aFlag.x * 0.55) * 0.07 + sin(uTime * 2.3 + aFlag.x) * 0.015;
+          float pkA = pkS * aFlag.z + pkG * 0.2 + (sin(uTime * 3.1 + aFlag.x * 1.7 - pkDn * 2.4) * 0.1 * pkG + pkG * 0.16) * pkDn;
+          float pkB = sin(uTime * 0.8 + aFlag.x * 0.55) * 0.03 * aFlag.z;
+          objectNormal = vec3(0.0, sin(pkA), cos(pkA));`)
+        .replace('#include <begin_vertex>', `vec3 transformed = vec3(position.x - position.y * pkB, position.y * cos(pkA) + position.x * pkB, position.y * -sin(pkA));`);
+      let f = sh.fragmentShader.replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+          totalEmissiveRadiance *= vColor.rgb;`);
       // Ultra: papel de china. Se ve la fibra, se transluce con la luz de atrás y los bordes recortados brillan un poquito.
-      mat.onBeforeCompile = (sh) => {
-        sh.fragmentShader = sh.fragmentShader.replace(
-          '#include <emissivemap_fragment>',
-          `#include <emissivemap_fragment>
+      if (ultraFlowers) {
+        f = f.replace('totalEmissiveRadiance *= vColor.rgb;', `totalEmissiveRadiance *= vColor.rgb;
            vec2 pf = gl_FragCoord.xy * 0.9;
            float fibre = 0.5 + 0.5 * sin(pf.x * 1.7 + sin(pf.y * 0.43) * 2.0) * sin(pf.y * 1.3 + sin(pf.x * 0.37) * 2.0);
            float back = gl_FrontFacing ? 0.0 : 1.0;
            totalEmissiveRadiance += diffuseColor.rgb * (0.16 * fibre + back * 0.55);
-           diffuseColor.rgb *= 0.92 + 0.12 * fibre;`,
-        );
-      };
-      mat.customProgramCacheKey = () => 'picado-papel-u1';
-    }
+           diffuseColor.rgb *= 0.92 + 0.12 * fibre;`);
+      }
+      sh.fragmentShader = f;
+    };
+    mat.customProgramCacheKey = () => `picado-hoja-1${k}`;
     peek(mat, { hang: true });
     picadoMats.set(k, mat);
   }
   return picadoMats.get(k);
 }
-
-export function picadoBanner(a, b, { sag = 0.4, flags = 10, size = 0.42, seed = 0 } = {}) {
-  const group = new THREE.Group();
-  const pts = [];
-  for (let i = 0; i <= 20; i++) {
-    const t = i / 20;
-    const p = new THREE.Vector3().lerpVectors(a, b, t);
-    p.y -= Math.sin(Math.PI * t) * sag;
-    pts.push(p);
-  }
-  group.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), new THREE.LineBasicMaterial({ color: '#2a1b14' })));
-  const dir = new THREE.Vector3().subVectors(b, a);
-  const yaw = Math.atan2(dir.x, dir.z) + Math.PI / 2;
-  const geo = new THREE.PlaneGeometry(size, size * 1.17);
-  geo.translate(0, -size * 0.58, 0);
-  const pieces = [];
-  for (let i = 0; i < flags; i++) {
-    const t = (i + 0.5) / flags;
-    const p = new THREE.Vector3().lerpVectors(a, b, t);
-    p.y -= Math.sin(Math.PI * t) * sag;
-    const color = PICADO_COLORS[(i + seed) % PICADO_COLORS.length];
-    const m = new THREE.Mesh(geo, picadoMaterial(color, i + seed));
-    m.position.copy(p);
-    m.rotation.y = yaw;
-    group.add(m);
-    pieces.push({ m, seed: seed * 7 + i });
-  }
-  // Una brisa suave: se mecen despacio y en ola a lo largo de la hilera (antes subían y bajaban
-  // rápido y el dibujo no se llegaba a leer).
-  group.userData.flutter = (t) => {
-    for (const pc of pieces) {
-      pc.m.rotation.x = Math.sin(t * 1.1 + pc.seed * 0.55) * 0.07 + Math.sin(t * 2.3 + pc.seed) * 0.015;
-      pc.m.rotation.z = Math.sin(t * 0.8 + pc.seed * 0.55) * 0.03;
-    }
+// Su sombra, con el recorte de cada dibujo (sunshade.js).
+let picadoShade = null;
+function picadoSun() {
+  if (picadoShade) return picadoShade;
+  picadoShade = new THREE.MeshBasicMaterial({ map: picadoSheet(), alphaTest: 0.45, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: 1.6, polygonOffsetUnits: 3, colorWrite: false, fog: false, toneMapped: false });
+  picadoShade.onBeforeCompile = (sh) => {
+    sh.vertexShader = `attribute vec3 aFlag;\n${sh.vertexShader}`.replace('#include <uv_vertex>', '#include <uv_vertex>\nvMapUv = (vec2(mod(aFlag.y, 2.0), 1.0 - floor(aFlag.y * 0.5)) + uv * 0.996 + 0.002) * 0.5;');
   };
+  picadoShade.customProgramCacheKey = () => 'picado-sombra';
+  return picadoShade;
+}
+const flagGeo = new THREE.PlaneGeometry(1, 1.17, 1, 5).translate(0, -0.58, 0);
+
+// Hileras de banderitas colgando entre dos puntos: `strands` es una lista de { a, b, sag, flags, size, seed, yaw, sway }.
+// Se mecen solas en el shader, en ola a lo largo del hilo y con las ráfagas del jardín.
+export function picadoStrands(strands) {
+  const group = new THREE.Group();
+  const lines = [];
+  const at = (s, t, v = new THREE.Vector3()) => { v.lerpVectors(s.a, s.b, t).y -= Math.sin(Math.PI * t) * (s.sag ?? 0.4); return v; };
+  const total = strands.reduce((n, s) => n + (s.flags ?? 10), 0);
+  const geo = flagGeo.clone();
+  const info = new Float32Array(total * 3);
+  geo.setAttribute('aFlag', new THREE.InstancedBufferAttribute(info, 3));
+  const im = new THREE.InstancedMesh(geo, picadoMaterial(), total);
+  const o = new THREE.Object3D();
+  const col = new THREE.Color();
+  let k = 0;
+  for (const s of strands) {
+    const { flags = 10, size = 0.42, seed = 0, sway = 1 } = s;
+    for (let i = 0; i < 20; i++) lines.push(at(s, i / 20), at(s, (i + 1) / 20));
+    o.rotation.y = s.yaw ?? Math.atan2(s.b.x - s.a.x, s.b.z - s.a.z) + Math.PI / 2;
+    o.scale.setScalar(size);
+    for (let i = 0; i < flags; i++, k++) {
+      at(s, (i + 0.5) / flags, o.position);
+      o.updateMatrix();
+      im.setMatrixAt(k, o.matrix);
+      im.setColorAt(k, col.set(PICADO_COLORS[(i + seed) % PICADO_COLORS.length]));
+      info.set([seed * 7 + i, (i + seed) % 4, sway], k * 3);
+    }
+  }
+  im.userData.sunMat = picadoSun();
+  im.computeBoundingSphere();
+  im.boundingSphere.radius += 0.2;
+  group.add(new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(lines), new THREE.LineBasicMaterial({ color: '#2a1b14' })), im);
   return group;
 }
+export const picadoBanner = (a, b, opts = {}) => picadoStrands([{ a, b, ...opts }]);
 
 // Calaverita de azúcar.
 export function sugarSkull(hue = 330, scale = 1) {

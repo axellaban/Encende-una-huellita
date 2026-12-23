@@ -346,6 +346,7 @@ function bulbs(points, colors, size = 0.05, speed = 1) {
     mesh.setColorAt(i, colors(i));
   });
   mesh.userData.noSnow = true;
+  mesh.userData.seen = {};
   mesh.frustumCulled = false;
   return mesh;
 }
@@ -1735,7 +1736,7 @@ export function createNavidad(scene, { kit, tier, colliders, ground, pixelRatio 
         }
         ornMat.userData.noSnow = true;
         peek(ornMat);
-        ornGeo = new THREE.SphereGeometry(1, tier.grass >= 18000 ? 18 : 12, tier.grass >= 18000 ? 12 : 9);
+        ornGeo = new THREE.SphereGeometry(1, tier.ultra ? 18 : tier.grass >= 18000 ? 14 : 12, tier.ultra ? 12 : tier.grass >= 18000 ? 10 : 9);
       }
       const orn = new THREE.InstancedMesh(ornGeo, ornMat, ex.ornaments.length);
       const m = new THREE.Matrix4();
@@ -2140,6 +2141,7 @@ export function createNavidad(scene, { kit, tier, colliders, ground, pixelRatio 
       im.setMatrixAt(i, o.matrix);
     });
     im.userData.noSnow = true;
+    im.userData.seen = {};
     inHall.add(im);
   }
 
@@ -2205,6 +2207,7 @@ export function createNavidad(scene, { kit, tier, colliders, ground, pixelRatio 
         im.setMatrixAt(i, o.matrix);
       });
       im.userData.noSnow = true;
+      im.userData.seen = { salon: !!k };
       (k ? inHall : root).add(im);
     });
   }
@@ -2293,6 +2296,7 @@ export function createNavidad(scene, { kit, tier, colliders, ground, pixelRatio 
       for (const [a, p] of [[a0, p0], [a1, p1]]) ends.set(a.toFixed(4), [a, p]);
     });
     im.userData.noSnow = true;
+    im.userData.seen = { salon: true };
     inHall.add(im);
     if (kit.bow) {
       const bowMat = kitMaterial(tier, { roughness: 0.65, side: THREE.DoubleSide });
@@ -2306,6 +2310,7 @@ export function createNavidad(scene, { kit, tier, colliders, ground, pixelRatio 
         bm.setMatrixAt(i, o.matrix);
       });
       bm.userData.noSnow = true;
+      bm.userData.seen = { salon: true };
       inHall.add(bm);
     }
     for (const q of innerPts) {
@@ -2414,6 +2419,7 @@ export function createNavidad(scene, { kit, tier, colliders, ground, pixelRatio 
     ride,
     rideUp,
     // Para las cabañitas del valle del piso 99 (las mismas casas del pueblito).
+    inHall,
     cabinKit: village && kit.house_b ? ['house_b', 'house_a'].filter((t) => kit[t] && kit[t + '_glow']).map((t) => ({ geo: kit[t], glow: kit[t + '_glow'], mat: village.mats.house, glowMat: village.mats.glow })) : null,
     lake,
     // En el piso 99 aparece el otro trineo (y choca); en el resto de los pisos se esconde.

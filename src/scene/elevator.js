@@ -8,6 +8,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { ELEVATOR_POS, ELEVATOR_POSITIONS, LIFT_DEGS, LIFT_WIDTH, ROOM_WALL_H, lampGlass } from './world.js';
 import { labelTexture, glowTexture, woodTexture } from './textures.js';
 import { talaveraTexture, marigoldCluster } from './muertos.js';
+import { fuse } from './fuse.js';
 
 export { ELEVATOR_POS, ELEVATOR_POSITIONS };
 
@@ -238,6 +239,7 @@ export function createElevator(scene, colliders, rnd, kit = null) {
     const doors = [-1, 1].map((s) => {
       const d = new THREE.Mesh(hd ? kit.lift_door : doorGeo, hd ? hd.door : steel);
       d.position.set(s * leafW / 2, (DH - 0.02) / 2 + 0.16, 0);
+      d.userData.moves = true;
       g.add(d);
       return d;
     });
@@ -349,6 +351,7 @@ export function createElevator(scene, colliders, rnd, kit = null) {
     hit.position.set(0, 1.6, T / 2 + 0.4);
     hit.userData = { kind: 'elevator', liftIdx };
     g.add(hit);
+    fuse(g);
 
     let open = 0;
     let openTarget = 0;

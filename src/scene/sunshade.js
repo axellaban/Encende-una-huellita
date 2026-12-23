@@ -169,7 +169,7 @@ export function createSunShade(renderer, scene, { tier, light, coarse = false })
   const moving = [];
   const known = new WeakMap(); // malla → { m, mat } (si cambia de material, se vuelve a mirar)
   const visit = (o, dyn) => {
-    if (!o.visible || o.userData.noSun) return;
+    if ((!o.visible && !o.userData.unseen) || o.userData.noSun) return; // (`unseen`: escondido porque lo tapa una pared, salonview.js)
     dyn = dyn || o.userData.sunDyn === true || o.isSkinnedMesh;
     if (o.isMesh && (o.layers.mask & 1) && !(o.isInstancedMesh && !o.count)) {
       let k = known.get(o);

@@ -8,15 +8,17 @@ import { gardenLamp, updateGardenLight } from './gardenlight.js';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { HALL_CENTER, ROOM_R, ROOM_WALL_H, CORRIDOR, CORRIDOR_DEG, ROOM_ARCS, LIFT_ARCS, LAMP_SPOTS, corridorFrame, rand, uTime } from './world.js';
-import { portraitTexture, photoTexture, vacantCellTexture, labelTexture, twoSided, flameTexture, flameTextureHD, glowTexture, woodTexture, lightConeTexture, emojiTexture, lanternTexture } from './textures.js';
+import { portraitTexture, photoTexture, vacantCellTexture, labelTexture, twoSided, glowTexture, woodTexture, lightConeTexture, emojiTexture, lanternTexture } from './textures.js';
 import { stageOf } from '../../server/glow.js';
 import { giftMesh, idleGift } from './gifts3d.js';
 import { CORRIDOR_NAMES } from '../floors.js';
 import { releaseAfterUpload } from './release.js';
+import { addFlame } from './lightfield.js';
+import { fuse } from './fuse.js';
 import { salon, salonLamp, salonPlan, updateSalonLight } from './salonlight.js';
 import { alcoveTexture, linenTexture, muralTexture } from './mural.js';
 import { paperLantern, flickerLantern } from './lanterns.js';
-import { PALETTE, paintedWallTexture, talaveraTexture, marigoldGeometry, marigoldMaterial, marigoldCluster, picadoBanner, sugarSkull, panDeMuerto, backgroundTexture } from './muertos.js';
+import { PALETTE, paintedWallTexture, talaveraTexture, marigoldGeometry, marigoldMaterial, marigoldCluster, picadoStrands, sugarSkull, panDeMuerto, backgroundTexture } from './muertos.js';
 
 // Ramo del jarrito: [x, y, z, tamaño] de cada flor (se van sumando con las flores que le dejan).
 const BOUQUET = [[0, 0.135, 0, 1.15], [-0.032, 0.12, 0.018, 1], [0.03, 0.125, -0.012, 1], [0.006, 0.118, 0.034, 0.95], [-0.012, 0.15, -0.028, 0.9]];
@@ -116,30 +118,65 @@ function velaParts() {
   velaKit = { glass, bottom, wax, rim, band, mats, glowCols, waxMat, goldMat, bandMat };
   return velaKit;
 }
+// Fuera de Ultra, toda la vela es una sola malla: de atrás hacia adelante (vaso, fondo, cera, borde, vaso, estampita), con el
+// color, la transparencia y la luz propia de cada pieza en los vértices.
+let velaMat = null;
+const velaGeos = new Map();
+function velaMaterial() {
+  if (velaMat) return velaMat;
+  velaMat = new THREE.MeshLambertMaterial({ vertexColors: true, transparent: true, depthWrite: false, emissive: '#ffffff' });
+  velaMat.userData.noSnow = true;
+  velaMat.onBeforeCompile = (sh) => {
+    sh.vertexShader = `attribute vec3 aOwn; varying vec3 vOwn;\n${sh.vertexShader}`.replace('#include <begin_vertex>', '#include <begin_vertex>\nvOwn = aOwn;');
+    sh.fragmentShader = `varying vec3 vOwn;\n${sh.fragmentShader}`.replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance = vOwn;');
+  };
+  velaMat.customProgramCacheKey = () => 'vela-1';
+  return velaMat;
+}
+function velaGeometry(K, ci, h) {
+  const k = `${ci}:${h.toFixed(2)}`;
+  if (velaGeos.has(k)) return velaGeos.get(k);
+  const part = (g, m, sy = 1, y = 0, back = false) => {
+    const q = g.clone().scale(1, sy, 1).translate(0, y, 0);
+    if (back) { const a = q.index.array; for (let i = 0; i < a.length; i += 3) { const t = a[i]; a[i] = a[i + 1]; a[i + 1] = t; } } // el vaso visto por dentro
+    const n = q.attributes.position.count;
+    const col = new Float32Array(n * 4);
+    const own = new Float32Array(n * 3);
+    const e = m.emissive.clone().multiplyScalar(m.emissiveIntensity);
+    for (let i = 0; i < n; i++) { col.set([m.color.r, m.color.g, m.color.b, m.transparent ? m.opacity : 1], i * 4); own.set([e.r, e.g, e.b], i * 3); }
+    q.setAttribute('color', new THREE.BufferAttribute(col, 4));
+    q.setAttribute('aOwn', new THREE.BufferAttribute(own, 3));
+    return q;
+  };
+  const g = mergeGeometries([part(K.glass, K.mats[ci], h, 0, true), part(K.bottom, K.mats[ci]), part(K.wax, K.waxMat, h * 0.82), part(K.rim, K.goldMat, 1, h), part(K.glass, K.mats[ci], h), part(K.band, K.bandMat, h * 0.3, h * 0.3)]);
+  velaGeos.set(k, g);
+  return g;
+}
 let velaSeq = 0;
 function makeCandle(_waxMat, h, flames, bloom) {
   const K = velaParts();
   const ci = velaSeq++ % VELA_COLS.length;
   const c = new THREE.Group();
-  const glass = new THREE.Mesh(K.glass, K.mats[ci]);
-  glass.scale.y = h;
-  const bottom = new THREE.Mesh(K.bottom, K.mats[ci]);
-  const wax = new THREE.Mesh(K.wax, K.waxMat);
-  wax.scale.y = h * 0.82;
-  const rim = new THREE.Mesh(K.rim, K.goldMat);
-  rim.position.y = h;
-  // Una franjita clara, como la estampita pegada en el vaso.
-  const band = new THREE.Mesh(K.band, K.bandMat);
-  band.scale.y = h * 0.3;
-  band.position.y = h * 0.3;
-  const flame = new THREE.Sprite(new THREE.SpriteMaterial({ map: velaGlassHD ? flameTextureHD() : flameTexture(), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, color: velaGlassHD ? new THREE.Color(2.1, 1.7, 1.2) : new THREE.Color(1.9, 1.5, 1.1) }));
-  flame.scale.set(0.05, 0.1, 1);
-  flame.position.y = h * 0.82 + 0.045;
-  const glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTexture(), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: bloom ? 0.32 : 0.5, color: K.glowCols[ci] }));
-  glow.scale.setScalar(0.34);
-  glow.position.y = h * 0.7;
-  c.add(glass, bottom, wax, rim, band, flame, glow);
-  flames.push({ flame, glow, seed: Math.random() * 100, group: c, base: bloom ? 0.32 : 0.5, fy: flame.position.y });
+  if (velaGlassHD) {
+    const glass = new THREE.Mesh(K.glass, K.mats[ci]);
+    glass.scale.y = h;
+    const bottom = new THREE.Mesh(K.bottom, K.mats[ci]);
+    const wax = new THREE.Mesh(K.wax, K.waxMat);
+    wax.scale.y = h * 0.82;
+    const rim = new THREE.Mesh(K.rim, K.goldMat);
+    rim.position.y = h;
+    // Una franjita clara, como la estampita pegada en el vaso.
+    const band = new THREE.Mesh(K.band, K.bandMat);
+    band.scale.y = h * 0.3;
+    band.position.y = h * 0.3;
+    c.add(glass, bottom, wax, rim, band);
+  } else c.add(new THREE.Mesh(velaGeometry(K, ci, h), velaMaterial()));
+  // La llamita y su resplandor los dibuja lightfield.js, con los de todos.
+  const base = bloom ? 0.32 : 0.5;
+  flames.push(addFlame({
+    o: c, seed: Math.random() * 100, base, k: base, x: 0, y: h * 0.82 + 0.045, w: 0.05, h: 0.1, glowY: h * 0.7,
+    glowColor: K.glowCols[ci], color: velaGlassHD ? new THREE.Color(2.1, 1.7, 1.2) : new THREE.Color(1.9, 1.5, 1.1),
+  }));
   return c;
 }
 
@@ -1162,6 +1199,9 @@ export function buildHall(scene, colliders, tier, kit = null) {
     const vitralGlow = new THREE.SpriteMaterial({ map: glowTexture(), blending: THREE.AdditiveBlending, transparent: true, depthWrite: false, opacity: 0.1, color: new THREE.Color(1.0, 0.7, 0.45) });
     const leafMat2 = new THREE.MeshLambertMaterial({ color: '#3f7a35', emissive: '#0c1c08', side: THREE.DoubleSide });
     const slotRow = (rowIdx) => ROWS_Y[ROW_ORDER[rowIdx]];
+    const paperMat = new THREE.MeshBasicMaterial({ color: '#d8cfc0' });
+    const inkMat = new THREE.MeshBasicMaterial({ color: '#2b1c12' });
+    const chainMat = new THREE.MeshLambertMaterial({ color: '#c9973f' });
 
     for (let c = 0; c < CORRIDORS; c++) {
       const { u, o } = corridorFrame(c);
@@ -1315,13 +1355,12 @@ export function buildHall(scene, colliders, tier, kit = null) {
       // Tres farolitos de papel colgando a lo largo del pasillo largo.
       for (const [li, lz] of [[0, 3.0], [1, 7.4], [2, 11.8]]) {
         const hang = new THREE.Group();
+        hang.userData.moves = true;
         hang.position.set(0, WALL_H + 0.24, lz);
-        const string = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.008, 0.36, 4), new THREE.MeshBasicMaterial({ color: '#2a1d16' }));
-        string.position.y = -0.18;
         const TINTS = [[2.2, 0.9, 1.3], [2.2, 1.3, 0.5], [0.8, 1.8, 1.6], [2.2, 1.7, 0.6], [1.3, 0.9, 2.0]];
-        const l = paperLantern({ scale: 1.4, tint: TINTS[(c + li) % TINTS.length], glow: 1.0 });
+        const l = paperLantern({ scale: 1.4, tint: TINTS[(c + li) % TINTS.length], glow: 1.0, cord: 0.48 });
         l.position.y = -0.48;
-        hang.add(string, l);
+        hang.add(l);
         cg.add(hang);
         animators.push((tt) => { hang.rotation.z = Math.sin(tt * 0.9 + c + li) * 0.05; hang.rotation.x = Math.sin(tt * 0.7 + c * 2 + li) * 0.04; flickerLantern(l, tt); });
       }
@@ -1335,7 +1374,7 @@ export function buildHall(scene, colliders, tier, kit = null) {
         label.rotation.y = Math.PI; // mira al salón
         cg.add(label);
         for (const sx of [-1.25, 1.25]) {
-          const chain = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 0.32, 4), new THREE.MeshLambertMaterial({ color: '#c9973f' }));
+          const chain = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 0.32, 4), chainMat);
           chain.position.set(sx, 4.3, -0.58);
           cg.add(chain);
         }
@@ -1346,9 +1385,9 @@ export function buildHall(scene, colliders, tier, kit = null) {
           pg.position.set(sd * (HW - 0.03), 1.98, 0.02);
           pg.rotation.y = -sd * Math.PI / 2;
           const pFrame = new THREE.Mesh(new THREE.BoxGeometry(0.76, 1.38, 0.04), nicheMat);
-          const pMat = new THREE.Mesh(new THREE.PlaneGeometry(0.66, 1.28), new THREE.MeshBasicMaterial({ color: '#d8cfc0' }));
+          const pMat = new THREE.Mesh(new THREE.PlaneGeometry(0.66, 1.28), paperMat);
           pMat.position.z = 0.022;
-          const pInnerBorder = new THREE.Mesh(new THREE.PlaneGeometry(0.575, 0.895), new THREE.MeshBasicMaterial({ color: '#2b1c12' }));
+          const pInnerBorder = new THREE.Mesh(new THREE.PlaneGeometry(0.575, 0.895), inkMat);
           pInnerBorder.position.set(0, 0.14, 0.024);
           const pPhoto = new THREE.Mesh(new THREE.PlaneGeometry(0.55, 0.87), new THREE.MeshBasicMaterial({ color: new THREE.Color(0.88, 0.86, 0.84) }));
           pPhoto.position.set(0, 0.14, 0.026);
@@ -1400,6 +1439,7 @@ export function buildHall(scene, colliders, tier, kit = null) {
       wallParts.push(...lw.map(toWorld));
       trimParts.push(...lt.map(toWorld));
       roofParts.push(...lr.map(toWorld));
+      fuse(cg);
       cg.updateMatrixWorld(true);
     }
     const walls = new THREE.Mesh(mergeGeometries(wallParts), nicheMat);
@@ -1529,6 +1569,7 @@ export function buildHall(scene, colliders, tier, kit = null) {
   nicheBulbMat.customProgramCacheKey = () => 'nicho-lucecitas-1';
   const nicheBulbs = new THREE.InstancedMesh(bulbGeo, nicheBulbMat, SLOTS_PER_FLOOR * PER_BULB);
   nicheBulbs.frustumCulled = false;
+  nicheBulbs.userData.seen = { tiny: 1e-6 }; // las de los lugares libres miden cero
   const BULB_COLS = ['#ff4fa0', '#ffb02e', '#37d6c8', '#a46bff', '#6fe36a', '#ff6a3d'].map((c) => new THREE.Color(c).multiplyScalar(tier.bloom ? 2.3 : 1.25));
   const zero = new THREE.Matrix4().makeScale(0, 0, 0);
   // Puntos del contorno del hueco (en el sistema del nicho), con un poco de comba como una guirnalda.
@@ -1741,11 +1782,9 @@ export function buildHall(scene, colliders, tier, kit = null) {
         p.y -= Math.sin(Math.PI * t) * 0.7;
         const hang = new THREE.Group();
         hang.position.copy(p);
-        const string = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.008, 0.5, 4), new THREE.MeshBasicMaterial({ color: '#2a1d16' }));
-        string.position.y = -0.25;
-        const l = paperLantern({ scale: 1.7, tint: TINTS[(i + j) % TINTS.length], glow: 1.4 });
+        const l = paperLantern({ scale: 1.7, tint: TINTS[(i + j) % TINTS.length], glow: 1.4, cord: 0.8 });
         l.position.y = -0.8;
-        hang.add(string, l);
+        hang.add(l);
         scene.add(hang);
         const ph = i * 1.3 + j;
         animators.push((tt) => { hang.rotation.z = Math.sin(tt * 0.9 + ph) * 0.06; hang.rotation.x = Math.sin(tt * 0.7 + ph) * 0.04; flickerLantern(l, tt); });
@@ -1753,23 +1792,21 @@ export function buildHall(scene, colliders, tier, kit = null) {
     });
   }
   // Papel picado entre los pilares y cruzando hacia el poste central.
+  const strands = [];
   for (let i = 0; i < posts.length; i++) {
     const a = posts[i];
     const b = posts[(i + 1) % posts.length];
     if (a.distanceTo(b) < 1) continue;
     // Sobre la entrada no: tapaba el cartel del jardín.
     if (a.z > HALL_CENTER.z && b.z > HALL_CENTER.z && (a.x - HALL_CENTER.x) * (b.x - HALL_CENTER.x) < 0) continue;
-    const pb = picadoBanner(new THREE.Vector3(a.x, POST_H - 0.12, a.z), new THREE.Vector3(b.x, POST_H - 0.12, b.z), { sag: 0.3, flags: Math.max(4, Math.round(a.distanceTo(b) / 0.42)), size: 0.34, seed: i });
-    scene.add(pb);
-    animators.push(pb.userData.flutter);
+    strands.push({ a: new THREE.Vector3(a.x, POST_H - 0.12, a.z), b: new THREE.Vector3(b.x, POST_H - 0.12, b.z), sag: 0.3, flags: Math.max(4, Math.round(a.distanceTo(b) / 0.42)), size: 0.34, seed: i });
   }
   for (let i = 0; i < posts.length; i += 2) {
     const a = new THREE.Vector3(posts[i].x, POST_H - 0.4, posts[i].z);
     const mid = new THREE.Vector3().lerpVectors(a, new THREE.Vector3(HALL_CENTER.x, POLE_H - 1.0, HALL_CENTER.z), 0.9);
-    const b = picadoBanner(a, mid, { sag: 0.5, flags: 10, size: 0.32, seed: i * 3 });
-    scene.add(b);
-    animators.push(b.userData.flutter);
+    strands.push({ a, b: mid, sag: 0.5, flags: 10, size: 0.32, seed: i * 3 });
   }
+  scene.add(picadoStrands(strands)); // todas juntas: un solo dibujo
   // Arco de cempasúchil en la entrada.
   {
     const a = onRing(-16, ROOM_R + 0.45);
@@ -1900,6 +1937,7 @@ export function buildHall(scene, colliders, tier, kit = null) {
       hit.userData = { kind: 'sofa', sofa: sofaInfo };
       sg.add(hit);
       pickables.push(hit);
+      fuse(sg);
     };
 
     // Living principal entre el cantero central y las vitrinas del fondo (como en la tercera foto).
@@ -2036,6 +2074,7 @@ export function buildHall(scene, colliders, tier, kit = null) {
         eg.add(leaf);
       }
       scene.add(eg);
+      fuse(eg);
       colliders.circles.push({ x, z, r: 0.65 });
       standingEasels.push({ photo, name: nameLbl });
     };
@@ -2120,6 +2159,7 @@ export function buildHall(scene, colliders, tier, kit = null) {
   const steps = [[3.0, 0.35, 1.7, -0.15], [2.4, 0.7, 1.15, -0.42], [1.8, 1.05, 0.6, -0.7]];
   // Con kit, los tres escalones son un solo mantel con pliegues y aristas redondeadas, más el cordón dorado.
   if (kit) easel.add(new THREE.Mesh(kit.altar_cloth, withAO(cloth)), new THREE.Mesh(kit.altar_trim, withAO(goldMat)));
+  const stepFlags = [];
   steps.forEach(([w, h, d, z], i) => {
     if (!kit) {
       const bx = new THREE.Mesh(box(w, h, d, 0, 0, 0, 1), cloth);
@@ -2127,11 +2167,9 @@ export function buildHall(scene, colliders, tier, kit = null) {
       easel.add(bx);
     }
     const front = z + d / 2 + 0.01;
-    const b = picadoBanner(new THREE.Vector3(-w / 2, h - 0.01, front), new THREE.Vector3(w / 2, h - 0.01, front), { sag: 0.0, flags: Math.round(w / 0.32), size: 0.27, seed: i * 5 });
-    b.children.forEach((ch) => { if (ch.isMesh) ch.rotation.y = 0; });
-    easel.add(b);
-    animators.push((t) => { if (easel.visible) b.children.forEach((ch, k) => { if (ch.isMesh) ch.rotation.x = Math.sin(t * 1.0 + k * 0.6 + i) * 0.03; }); });
+    stepFlags.push({ a: new THREE.Vector3(-w / 2, h - 0.01, front), b: new THREE.Vector3(w / 2, h - 0.01, front), sag: 0, flags: Math.round(w / 0.32), size: 0.27, seed: i * 5, yaw: 0, sway: 0.35 });
   });
+  easel.add(picadoStrands(stepFlags));
   // Flores en macetas a los costados y en los escalones.
   {
     const pts = [];
@@ -2251,6 +2289,8 @@ export function buildHall(scene, colliders, tier, kit = null) {
     easel.add(h);
     return h;
   });
+  featuredFx.group.userData.moves = true;
+  fuse(easel);
   easel.scale.setScalar(ALTAR_SCALE);
   easel.userData.baseScale = ALTAR_SCALE;
   const easelLight = new THREE.SpotLight('#ffd6a0', 14, 14, 0.55, 0.6, 1.3);
@@ -2784,13 +2824,12 @@ export function buildHall(scene, colliders, tier, kit = null) {
       updateDoors(t);
       for (const f of flames) {
         if (f.spin) { f.spin.rotation.y = t * 0.6; continue; }
-        if (!f.group.visible) continue;
+        if (!f.o.visible) continue;
         const n = Math.sin(t * 9 + f.seed) * 0.5 + Math.sin(t * 17 + f.seed * 3) * 0.5;
-        if (f.fy) {
-          f.flame.scale.set(0.05 + n * 0.005, 0.1 + n * 0.018, 1);
-          f.flame.position.x = Math.sin(t * 5 + f.seed) * 0.003;
-        } else f.flame.scale.set(0.06 + n * 0.006, 0.12 + n * 0.02, 1);
-        f.glow.material.opacity = f.base + n * 0.06;
+        f.w = 0.05 + n * 0.005;
+        f.h = 0.1 + n * 0.018;
+        f.x = Math.sin(t * 5 + f.seed) * 0.003;
+        f.k = f.base + n * 0.06;
       }
       if (easel.visible) for (const h of featuredGifts) if (h.visible && h.children[0]) idleGift(h.children[0], t);
       for (const s of slots) if (s.inside.visible && s.shelf.visible) for (const h of s.gifts) if (h.visible && h.children[0]?.userData.idle) idleGift(h.children[0], t);

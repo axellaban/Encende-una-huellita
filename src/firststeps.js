@@ -23,7 +23,7 @@ export function createFirstSteps({ store, hint, text, button, coarse, controls, 
   const near = { x: 0, z: 0 };
 
   const STEPS = [
-    { say: coarse ? 'Apoyá el pulgar a la izquierda y arrastrá: así caminás' : `Caminá con ${kbd('W', 'A', 'S', 'D')} o tocando el piso`, done: () => gone > 2.5, max: 40 },
+    { say: coarse ? 'Caminá hacia lo que te llame la atención' : `Caminá con ${kbd('W', 'A', 'S', 'D')} o tocando el piso`, done: () => gone > 2.5, max: 40 },
     { say: coarse ? 'Deslizá a la derecha para mirar alrededor' : 'Arrastrá con el mouse para mirar alrededor', done: () => turned > 0.7, max: 14 },
     { say: 'Este botón cambia según lo que tengas cerca. Probalo', press: true, when: () => ['visit', 'add', 'welcome', 'sofa', 'jar', 'lift', 'snow', 'deer', 'sleigh', 'book', 'door'].includes(action()?.kind), done: () => used, max: 14, wait: 25 },
     { say: coarse ? 'Tocá a tu personaje, o la flecha, para saltar' : `Saltá con ${kbd('Espacio')} y corré con ${kbd('Shift')}`, done: () => leapt, max: 14 },

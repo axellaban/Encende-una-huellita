@@ -150,8 +150,33 @@ export function createMeadow(parent, { tier, ground, allow, lush }) {
     const s = far ? 1.75 : 1;
     aK.set([(0.3 + r() * 0.26) * (far ? 1.2 : 1), (0.62 + r() * 0.36) * s, far ? T1 : T0, r()], i * 4);
   }
-  geo.setAttribute('aO', new THREE.InstancedBufferAttribute(aO, 4));
-  geo.setAttribute('aK', new THREE.InstancedBufferAttribute(aK, 4));
+  // Ordenadas por parcela de su baldosa: así se manda a dibujar sólo el pasto que entra en la pantalla (`crop`).
+  const plots = [];
+  {
+    const by = new Map();
+    for (let i = 0; i < N; i++) {
+      const T = aK[i * 4 + 2];
+      const G = T === T1 ? 14 : 8;
+      const key = (T === T1 ? 1000 : 0) + Math.floor(aO[i * 4] * G) * G + Math.floor(aO[i * 4 + 1] * G);
+      if (!by.has(key)) by.set(key, { T, half: T / G / 2, x: (Math.floor(aO[i * 4] * G) + 0.5) / G * T, z: (Math.floor(aO[i * 4 + 1] * G) + 0.5) / G * T, own: [] });
+      by.get(key).own.push(i);
+    }
+    const o2 = aO.slice();
+    const k2 = aK.slice();
+    let at = 0;
+    for (const p of by.values()) {
+      p.from = at;
+      p.n = p.own.length;
+      p.on = false;
+      for (const i of p.own) { aO.set(o2.subarray(i * 4, i * 4 + 4), at * 4); aK.set(k2.subarray(i * 4, i * 4 + 4), at * 4); at++; }
+      p.own = null;
+      plots.push(p);
+    }
+  }
+  const attO = new THREE.InstancedBufferAttribute(aO.slice(), 4).setUsage(THREE.DynamicDrawUsage);
+  const attK = new THREE.InstancedBufferAttribute(aK.slice(), 4).setUsage(THREE.DynamicDrawUsage);
+  geo.setAttribute('aO', attO);
+  geo.setAttribute('aK', attK);
   geo.instanceCount = N;
 
   const data = new Uint8Array(M * M * 2);
@@ -304,10 +329,59 @@ uniform float uFrost; uniform float uDay; uniform vec3 uBase; uniform vec3 uMoon
     if (dirty) mask.needsUpdate = true;
   }
   const f = new THREE.Vector3();
+  const F = new THREE.Frustum();
+  const VP = new THREE.Matrix4();
+  const ball = new THREE.Sphere();
+  const last = new Float32Array(20).fill(1e9);
+  let share = 1; // con la calidad más baja, qué parte de cada parcela
+  let again = true;
+  const crop = (camera) => {
+    // Sólo si la vista se movió lo suficiente (la cuenta va con margen).
+    VP.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
+    const c = U.uC.value;
+    let far = Math.abs(last[16] - c.x) + Math.abs(last[17] - c.y) > 0.4;
+    for (let i = 0; i < 12 && !far; i++) far = Math.abs(last[i] - VP.elements[i]) > 0.1;
+    if (!far && !again) return;
+    last.set(VP.elements);
+    last[16] = c.x;
+    last[17] = c.y;
+    for (let i = 0; i < 16; i += 4) { VP.elements[i] *= 0.8; VP.elements[i + 1] *= 0.88; }
+    F.setFromProjectionMatrix(VP);
+    let change = again;
+    again = false;
+    for (const p of plots) {
+      const { T } = p;
+      const gx = p.x + T * Math.floor((c.x - p.x) / T + 0.5);
+      const gz = p.z + T * Math.floor((c.y - p.z) / T + 0.5);
+      let on = false;
+      ball.radius = p.half * 1.42 + 0.7;
+      // La parcela que cae en el borde de la baldosa tiene matas de los dos lados.
+      for (let a = -1; a <= 1 && !on; a++) for (let b = -1; b <= 1 && !on; b++) {
+        const x = gx + a * T;
+        const z = gz + b * T;
+        if (Math.abs(x - c.x) > T / 2 + p.half || Math.abs(z - c.y) > T / 2 + p.half) continue;
+        if (Math.hypot(x - c.x, z - c.y) > T * 0.485 + p.half * 1.42) continue;
+        ball.center.set(x, 0.3, z);
+        on = F.intersectsSphere(ball);
+      }
+      if (on !== p.on) { p.on = on; change = true; }
+    }
+    if (!change) return;
+    let n = 0;
+    for (const p of plots) {
+      if (!p.on) continue;
+      const m = share >= 1 ? p.n : Math.round(p.n * share);
+      attO.array.set(aO.subarray(p.from * 4, (p.from + m) * 4), n * 4);
+      attK.array.set(aK.subarray(p.from * 4, (p.from + m) * 4), n * 4);
+      n += m;
+    }
+    geo.instanceCount = n;
+    for (const q of [attO, attK]) { q.clearUpdateRanges(); if (n) q.addUpdateRange(0, n * 4); q.needsUpdate = true; }
+  };
   return {
     mesh,
     count: N,
-    set shown(v) { geo.instanceCount = Math.min(N, v); },
+    set shown(v) { share = Math.min(1, v / N); again = true; },
     // El centro va adelante de la cámara: atrás tuyo casi no hace falta pasto.
     update(camera, ms = 1.6) {
       const high = camera.position.y > 42;
@@ -317,6 +391,8 @@ uniform float uFrost; uniform float uDay; uniform vec3 uBase; uniform vec3 uMoon
       const h = Math.hypot(f.x, f.z);
       const k = h > 1e-3 ? Math.min(1, h * 1.4) * T0 * 0.3 / h : 0;
       U.uC.value.set(camera.position.x + f.x * k, camera.position.z + f.z * k);
+      camera.updateMatrixWorld();
+      crop(camera);
       const i = Math.round(U.uC.value.x / CELL);
       const j = Math.round(U.uC.value.y / CELL);
       if (Math.abs(i - ci) > 3 || Math.abs(j - cj) > 3) { ci = i; cj = j; next = 0; }
