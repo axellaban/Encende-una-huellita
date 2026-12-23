@@ -23,10 +23,11 @@ import { connect, myTokens } from './api.js';
 import { downloadDemoBackup } from './migrate.js';
 import { regionsNear, regionAt, TYPES as PLACE_TYPES, mirrorNear } from './scene/regions.js';
 import { crossedTogether, crossedLabel } from './bridge.js';
-import { buildWorld, SPAWN, PLAZA, HALL_CENTER, ROOM_R, uTime, creekZ, CREEK_HALF, onPath, insideHall, inCorridor, onBridge, inWet, groundY, wadeDepth, waterY, setIceLake, onIce } from './scene/world.js';
+import { buildWorld, SPAWN, PLAZA, HALL_CENTER, ROOM_R, uTime, creekZ, CREEK_HALF, onPath, insideHall, inCorridor, onBridge, inWet, groundY, setDeck, wadeDepth, waterY, setIceLake, onIce } from './scene/world.js';
 import { createLightField } from './scene/lightfield.js';
 import { createSalonView } from './scene/salonview.js';
 import { createOnlySeen } from './scene/onlyseen.js';
+import { deckY } from './scene/rails.js';
 import { buildHall, SLOTS_PER_FLOOR, EASEL_POS } from './scene/hall.js';
 import { createControls, createBlocker } from './scene/controls.js';
 import { createLanterns, setXmasLanterns } from './scene/lanterns.js';
@@ -127,7 +128,7 @@ import { GUIDE_STEPS, ART, renderGuide } from './guide.js';
   void PICADO_COLORS;
 }
 import { portraitCanvas } from './scene/textures.js';
-import { petalNote, setDaylight, setMusic, setSounds, isMusicOn, isSoundsOn, sparkle, tick, pauseAll, ding, setRiver, setMood, step, boop, clink, liftDoors, liftHum, petVoice, jingle, setWinter, setFire, setFlightWind, snowSound, skate, penguinChirp, pageTurn, bells, starChime, crash, heart, wingFlap, leapSound, landSound } from './audio.js';
+import { petalNote, setDaylight, setMusic, setSounds, isMusicOn, isSoundsOn, sparkle, tick, pauseAll, ding, setRiver, setMood, step, boop, clink, liftDoors, liftHum, petVoice, jingle, setWinter, setFire, setFlightWind, snowSound, skate, penguinChirp, pageTurn, bells, starChime, crash, heart, wingFlap, leapSound, landSound, trainChuff, trainClack, trainHiss, trainWhistle, stationBell } from './audio.js';
 import { createIndoors } from './indoors.js';
 import { createCold } from './cold.js';
 import { FINDS, pickFind, findMesh } from './scene/finds.js';
@@ -765,6 +766,7 @@ async function buildScene() {
     if (document.body.classList.contains('intro')) return skipIntro();
     if (sleighing || moves?.on) return;
     if (!sheetEl.hidden) { closeSheet(); return; }
+    if (train?.riding) { if (cast(e, trainPicks())) train.whistle(); hideHint(); return; }
     if (indoors?.on) { if (indoors.tap((list) => cast(e, list)) === 'spirit') tapSpirit(spirits.companion); hideHint(); return; }
     const hit = cast(e, [...hall.pickables(), ...hall.blockers, ...(world.colliders.up ? (currentFloor() === FLOORS - 1 && xmas?.rideUp ? xmas.upPickables : []) : [...cozy.pickables, ...(xmas?.pickables ?? [])]), ...spirits.pickables, ...elevator.hits, ...(tome3d?.visible ? [tome3d.hit] : []), ...world.walkable]);
     // Tocarte a vos: saltás (en la compu, además, con espacio).
@@ -860,7 +862,7 @@ async function buildScene() {
     },
   });
   $('#home-exit').onclick = () => indoors.leave();
-  if (new URLSearchParams(location.search).has('debug')) window.__huellita = { controls, get lightField() { return lightField; }, get salonView() { return salonView; }, get onlySeen() { return onlySeen; }, get firstSteps() { return firstSteps; }, get mount() { return mount; }, get sky() { return sky; }, get mirror() { return mirror; }, get moves() { return moves; }, get butterflies() { return butterflies; }, get jumpFx() { return jumpFx; }, get heaven() { return heaven; }, get sunShade() { return sunShade; }, camera, scene, renderer, get aoPass() { return aoPass; }, THREE, get xmas() { return xmas; }, boardSleigh: () => boardSleigh(), get wings() { return wings; }, boardWings, regions: (x, z, R) => regionsNear(x, z, R), eve: () => { eveTest = true; eveAt = -1e9; }, lanterns, get sleighing() { return sleighing; }, spirits, get offerFx() { return offerFx; }, elevator, get indoors() { return indoors; }, get me() { return me; }, get cold() { return cold; }, get snowballs() { return snowballs; }, throwSnow: () => throwSnow(), findNow: () => { findT = 0; }, get stories() { return stories; }, beginStory: (id) => beginStory(id), invite: () => { inviteIn = 0; }, get world() { return world; }, hall, qualityMonitor, adaptive, get quality() { return activeTierName; }, startWalk: (id) => startWalk(memorials.find((m) => m.id === id)),
+  if (new URLSearchParams(location.search).has('debug')) window.__huellita = { controls, get train() { return train; }, get trainKit() { return trainKit; }, goTrain, get lightField() { return lightField; }, get salonView() { return salonView; }, get onlySeen() { return onlySeen; }, get firstSteps() { return firstSteps; }, get mount() { return mount; }, get sky() { return sky; }, get mirror() { return mirror; }, get moves() { return moves; }, get butterflies() { return butterflies; }, get jumpFx() { return jumpFx; }, get heaven() { return heaven; }, get sunShade() { return sunShade; }, camera, scene, renderer, get aoPass() { return aoPass; }, THREE, get xmas() { return xmas; }, boardSleigh: () => boardSleigh(), get wings() { return wings; }, boardWings, regions: (x, z, R) => regionsNear(x, z, R), eve: () => { eveTest = true; eveAt = -1e9; }, lanterns, get sleighing() { return sleighing; }, spirits, get offerFx() { return offerFx; }, elevator, get indoors() { return indoors; }, get me() { return me; }, get cold() { return cold; }, get snowballs() { return snowballs; }, throwSnow: () => throwSnow(), findNow: () => { findT = 0; }, get stories() { return stories; }, beginStory: (id) => beginStory(id), invite: () => { inviteIn = 0; }, get world() { return world; }, hall, qualityMonitor, adaptive, get quality() { return activeTierName; }, startWalk: (id) => startWalk(memorials.find((m) => m.id === id)),
     goFloor: (f) => goFloor(f, true, true),
     gardenLight: setGardenLight,
     ogCard: async (id) => { const m = memorials.find((x) => x.id === id); return (await drawOgCard(m, photoSrc(m))).toDataURL('image/jpeg', 0.88); } };
@@ -900,6 +902,7 @@ async function buildScene() {
     const t = clock.elapsedTime;
     uTime.value = t;
     tome3d?.update(t);
+    trainTick(dt, t);
     controls.update(dt);
     if (!entered && !introDone) waitingShot(t);
     world.clouds.update(dt);
@@ -1171,13 +1174,13 @@ let treeT = 0;
 function dressTree() {
   if (!xmas?.ornaments) return;
   clearTimeout(treeT);
-  treeT = setTimeout(() => {
-    const day = Math.floor(Date.now() / 86400000);
-    const turn = (m) => { let h = day; for (const ch of m.id) h = (Math.imul(h, 31) + ch.charCodeAt(0)) >>> 0; return h; };
-    const rank = (m) => (m.featured ? 0 : isMine(m) ? 1 : 2);
-    const list = memorials.filter((m) => m.photo).sort((a, b) => rank(a) - rank(b) || turn(a) - turn(b));
-    xmas.ornaments.set(list, hall.petTexture);
-  }, introDone ? 0 : 5000);
+  treeT = setTimeout(() => { xmas.ornaments.set(treeList(), hall.petTexture); dressTrain(); }, introDone ? 0 : 5000);
+}
+function treeList() {
+  const day = Math.floor(Date.now() / 86400000);
+  const turn = (m) => { let h = day; for (const ch of m.id) h = (Math.imul(h, 31) + ch.charCodeAt(0)) >>> 0; return h; };
+  const rank = (m) => (m.featured ? 0 : isMine(m) ? 1 : 2);
+  return memorials.filter((m) => m.photo).sort((a, b) => rank(a) - rank(b) || turn(a) - turn(b));
 }
 
 function renderStats(s) {
@@ -2596,6 +2599,7 @@ function openHub() {
   syncMusicBtn();
   updateTodayBadge();
   $('#places-item').hidden = !NAVIDAD;
+  $('#train-item').hidden = !train;
   $('#finds-item').hidden = !Object.keys(finds).length;
   $('#stories-item').hidden = !walking && !Object.keys(told).length;
   const star = memorials.find((m) => m.featured);
@@ -2705,6 +2709,7 @@ const THEN = {
   install: () => installPrompt?.prompt(),
   photo: () => photoMode(),
   meadow: () => goMeadow(),
+  train: () => goTrain(),
   options: () => openMenu(),
   me: () => $('#me-chip')?.click(),
 };
@@ -3506,6 +3511,7 @@ function setupStick() {
     if (!coarse || !sheetEl.hidden || document.body.classList.contains('intro') || document.body.classList.contains('photo-mode')) return false;
     const w = innerWidth;
     const h = innerHeight;
+    if (train?.riding) return false; // viajando no se maneja: con cualquier dedo se mira alrededor
     if (sleighing) return y > h * 0.14 && y < h - 20; // en el trineo, la palanca sale en cualquier lado
     return x < w * (w > h ? 0.42 : 0.5) && y > h * 0.22 && y < h - 30;
   };
@@ -3593,6 +3599,7 @@ function computeAction() {
   const P = controls.player;
   if (sleighing || moves?.on) return null;
   { const a = mount?.action(); if (a) return a; }
+  { const a = train?.action(); if (a) return a; }
   if (stories?.on) return stories.action; // en una historia, sólo lo que la historia pide
   { const a = sky && skyAction(P); if (a) return a; }
   if (controls.skating) return { kind: 'skate', ic: '⛸️', lbl: 'Hacer una pirueta', key: 'skate', run: skateSpin };
@@ -5251,6 +5258,61 @@ function mountTick(dt, t) {
       compile: (g) => precompile(g, scene),
     });
   }).catch((e) => { console.warn(e); mountAsk = null; });
+}
+// ---------- el trencito que da la vuelta al jardín (railway.js; scene/train.js) ----------
+let train = null;
+let trainAsk = null;
+let trainKit = null;
+let trainWait = 4; // segundos de juego antes de ir a buscarlo
+let trainSaid = !!store.get('huellita.tren');
+const trainPicks = () => (trainKit?.group.visible ? trainKit.pickables.filter((o) => o.visible) : []);
+function trainTick(dt, t) {
+  if (train) {
+    train.update(dt, t, renderer.domElement.height);
+    // La primera vez que se lo oye pasar de cerca, el jardín te cuenta qué es.
+    if (!trainSaid && introDone && !train.riding && train.speed > 2 && Math.hypot(controls.player.pos.x, controls.player.pos.z) > 40 && train.car.distanceTo(controls.player.pos) < 62 && !document.querySelector('dialog[open]') && sheetEl.hidden) {
+      trainSaid = true;
+      store.set('huellita.tren', '1');
+      toast('🚂 ¿Oís? Es el trencito: da la vuelta por el pueblito y para en tres estaciones. Subite cuando quieras.', null, true);
+    }
+    return;
+  }
+  if (trainAsk || !xmas || !introDone || (trainWait -= dt) > 0 || document.querySelector('dialog[open]')) return;
+  trainAsk = Promise.all([import('./scene/train.js'), import('./railway.js')]).then(async ([T, R]) => {
+    trainKit = await T.createTrain(scene, { tier, colliders: world.colliders, pixelRatio: renderer.getPixelRatio(), reduced, onlySeen, pause: breathe });
+    trainKit.group.visible = false;
+    await precompile(trainKit.group, scene).catch(() => {});
+    setDeck(deckY);
+    dressTrain();
+    train = R.createRailway({
+      train: trainKit, controls, camera, colliders: world.colliders, spirits, moves, tween, haptic, reduced, getMe: () => me,
+      awake: () => !world.colliders.up && !indoors?.on && !sleighing,
+      say: (msg) => toast(msg, null, true),
+      card: (ic, title, line) => placeCard(ic, title, line, '', 5, true),
+      giveMug: () => { const mug = xmas?.fire?.makeMug?.(); if (mug && me.sitting && !me.mug) me.holdMug(mug); },
+      sound: { chuff: trainChuff, clack: trainClack, hiss: trainHiss, whistle: trainWhistle, bell: () => stationBell(0.9) },
+    });
+  }).catch((e) => { console.warn(e); trainAsk = null; trainWait = 30; });
+}
+// Los retratos de los costados: la destacada, las tuyas y otras que rotan por día (las mismas fotos del árbol).
+function dressTrain() {
+  if (!trainKit) return;
+  trainKit.setPhotos(treeList(), hall.petTexture);
+}
+// Desde el menú: te deja en el andén y toca la campana.
+function goTrain() {
+  if (!controls || !train || train.riding) return;
+  closeSheet();
+  closeModals();
+  goFloor(0, true);
+  const st = train.station;
+  const spot = new THREE.Vector3(st.x + st.nx * 0.1 + Math.sin(st.yaw) * 2.6, 0, st.z + st.nz * 0.1 + Math.cos(st.yaw) * 2.6);
+  spot.y = groundY(spot.x, spot.z);
+  teleportPlayer(spot, new THREE.Vector3(st.x - st.nx * 4 - Math.sin(st.yaw) * 5, 0, st.z - st.nz * 4 - Math.cos(st.yaw) * 5));
+  controls.follow();
+  stationBell(0.9);
+  train.call(st);
+  setTimeout(() => toast('🚂 Esperá en el andén: el trencito ya viene.', null, true), 900);
 }
 // ---------- el mapa de tus viajes ----------
 // El jardín en el medio y alrededor cada lugar que descubriste, donde de verdad está. Lo que falta se insinúa con un «?».

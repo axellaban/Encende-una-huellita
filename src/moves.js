@@ -100,7 +100,7 @@ export function createMoves({ controls, camera, colliders, spirits, getMe, hapti
 
   return {
     get on() { return depth > 0; },
-    scene, stroll, turn, reach, arc,
+    scene, stroll, turn, reach, arc, petTo,
 
     // ---------- el trineo ----------
     async climbIn(ride, withPet) {

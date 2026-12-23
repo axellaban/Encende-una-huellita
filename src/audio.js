@@ -1089,3 +1089,94 @@ export function landSound(surface = 'grass', k = 1) {
   o.start(t);
   o.stop(t + 0.18);
 }
+
+// ---------- el trencito ----------
+function gust(f0, f1, len, vol, q = 0.8, type = 'bandpass') {
+  const t = ctx.currentTime;
+  const src = ctx.createBufferSource();
+  src.buffer = whiteNoise();
+  src.loop = true;
+  const bp = ctx.createBiquadFilter();
+  bp.type = type;
+  bp.Q.value = q;
+  bp.frequency.setValueAtTime(f0, t);
+  bp.frequency.exponentialRampToValueAtTime(f1, t + len);
+  const g = ctx.createGain();
+  g.gain.setValueAtTime(0.0001, t);
+  g.gain.exponentialRampToValueAtTime(vol, t + Math.min(0.03, len * 0.2));
+  g.gain.exponentialRampToValueAtTime(0.0001, t + len);
+  src.connect(bp).connect(g).connect(sfx);
+  src.start(t);
+  src.stop(t + len + 0.02);
+}
+// Un resoplido de vapor (cuatro por vuelta de rueda): despacio, hondo y largo; rápido, cortito.
+export function trainChuff(vol, speed) {
+  if (!ctx || !soundsOn || vol < 0.012) return;
+  const slow = Math.max(0, 1 - speed / 6);
+  gust(620 - slow * 170 + Math.random() * 60, 210, 0.13 + slow * 0.2, 0.16 * vol, 0.7);
+}
+// Las ruedas en la junta de la vía: tac-tac.
+export function trainClack(vol) {
+  if (!ctx || !soundsOn || vol < 0.02) return;
+  const t0 = ctx.currentTime;
+  for (const d of [0, 0.085]) {
+    const o = ctx.createOscillator();
+    o.type = 'triangle';
+    o.frequency.setValueAtTime(d ? 172 : 205, t0 + d);
+    o.frequency.exponentialRampToValueAtTime(88, t0 + d + 0.06);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t0 + d);
+    g.gain.exponentialRampToValueAtTime(0.06 * vol, t0 + d + 0.006);
+    g.gain.exponentialRampToValueAtTime(0.0001, t0 + d + 0.08);
+    o.connect(g).connect(sfx);
+    o.start(t0 + d);
+    o.stop(t0 + d + 0.1);
+  }
+}
+export function trainHiss(vol) {
+  if (!ctx || !soundsOn || vol < 0.02) return;
+  gust(3200, 1500, 1.5, 0.045 * vol, 0.4);
+}
+// El silbato: tres tubos de madera a la vez, que suben al empezar y caen al irse. Largo: tuu-tuuuu.
+export function trainWhistle(vol = 1, long = true) {
+  if (!ctx || !soundsOn || vol < 0.02) return;
+  const t0 = ctx.currentTime;
+  for (const [at, len] of long ? [[0, 0.34], [0.48, 1.05]] : [[0, 0.5]]) {
+    const t = t0 + at;
+    for (const [f, a] of [[392, 0.05], [466.2, 0.04], [587.3, 0.034]]) {
+      const o = ctx.createOscillator();
+      o.type = 'triangle';
+      o.frequency.setValueAtTime(f * 0.93, t);
+      o.frequency.exponentialRampToValueAtTime(f, t + 0.09);
+      o.frequency.setValueAtTime(f, t + len);
+      o.frequency.exponentialRampToValueAtTime(f * 0.9, t + len + 0.22);
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.exponentialRampToValueAtTime(a * vol, t + 0.07);
+      g.gain.setValueAtTime(a * vol, t + len);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + len + 0.26);
+      o.connect(g).connect(sfx);
+      o.start(t);
+      o.stop(t + len + 0.3);
+    }
+    setTimeout(() => ctx && gust(1500, 1300, len + 0.2, 0.012 * vol, 1.2), at * 1000);
+  }
+}
+// La campana del andén.
+export function stationBell(vol = 1) {
+  if (!ctx || !soundsOn) return;
+  for (let i = 0; i < 4; i++) {
+    const t = ctx.currentTime + i * 0.2;
+    for (const [f, a, d] of [[1046, 0.05, 1.1], [2217, 0.02, 0.6], [3130, 0.012, 0.35]]) {
+      const o = ctx.createOscillator();
+      o.frequency.value = f;
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.exponentialRampToValueAtTime(a * vol, t + 0.005);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + d);
+      o.connect(g).connect(sfx);
+      o.start(t);
+      o.stop(t + d + 0.05);
+    }
+  }
+}

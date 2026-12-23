@@ -372,7 +372,7 @@ function stringBetween(a, b, sag, step, pts, wire) {
 }
 
 // ---------- piezas ----------
-function kitMaterial(tier, opts = {}) {
+export function kitMaterial(tier, opts = {}) {
   const m = tier.ultra
     ? new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.82, metalness: 0, ...opts })
     : new THREE.MeshLambertMaterial({ vertexColors: true, ...Object.fromEntries(Object.entries(opts).filter(([k]) => k !== 'roughness' && k !== 'metalness')) });

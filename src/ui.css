@@ -115,6 +115,13 @@ dialog.hub.framed::after { display: none; }
 .hub-today > .today-count { grid-area: 1 / 1; text-align: center; font-size: 14px; font-weight: 800; }
 .hub-today > span b { display: block; font-size: 15.5px; }
 .hub-today > span small { display: block; font-size: 12.8px; color: var(--ink-soft); line-height: 1.3; }
+.hub-train { position: relative; display: grid; grid-template-columns: 46px 1fr 12px; align-items: center; gap: 13px; width: 100%; margin-top: 9px; padding: 8px 16px 8px 12px; text-align: left; border: 0; border-radius: 20px; color: inherit; font: inherit;
+  background: linear-gradient(100deg, rgba(190, 54, 66, .5), rgba(120, 40, 80, .34) 60%, rgba(70, 90, 80, .34)); box-shadow: inset 0 0 0 1px rgba(255, 214, 140, .26), inset 0 1px 0 rgba(255, 240, 214, .16); }
+.hub-train[hidden] { display: none !important; }
+.hub-train .ic { font-size: 34px; line-height: 1; display: grid; place-items: center; }
+.hub-train > span b { display: block; font-size: 15.5px; }
+.hub-train > span small { display: block; font-size: 12.8px; color: var(--ink-soft); line-height: 1.3; }
+.hub-train:active { transform: scale(.97); }
 i.go { width: 9px; height: 9px; border: solid var(--em); border-width: 2.4px 2.4px 0 0; transform: rotate(45deg); border-radius: 1px; }
 .hub-grid { margin-top: 10px; }
 .hub-grid button, .hub-row button, .hub-foot button { background: var(--pieza); box-shadow: var(--pieza-luz); border: 0; }

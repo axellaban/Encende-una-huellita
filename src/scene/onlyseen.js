@@ -76,6 +76,7 @@ export function createOnlySeen(scene, salonView = null) {
   let on = false;
   const api = {
     enabled: true,
+    add, // para lo que se suma después de armar el jardín
     items,
     begin(camera) {
       if (!api.enabled || on) return;

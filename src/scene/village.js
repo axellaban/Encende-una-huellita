@@ -14,6 +14,7 @@ import * as THREE from 'three';
 import { GARDEN_RADIUS, inWater, openBridgeInfo, uTime, WIND_DIR, setOpenReserve } from './world.js';
 import { terrainNear } from './mountains.js';
 import { inClearing, lakeNear, mirrorNear, regionAt, vnoise } from './regions.js';
+import { onRails } from './rails.js';
 
 const TYPES = ['house_a', 'house_b', 'house_c', 'house_d'];
 // Choques de cada casa (medio ancho x, medio fondo z y corrimiento en z del centro: la galería de troncos sale adelante).
@@ -81,7 +82,7 @@ function ringHouses(two) {
       const r = R + (r01(h, 8) - 0.5) * 4;
       const x = Math.sin(a) * r;
       const z = Math.cos(a) * r;
-      if (onArrival(x, z) || !dry(x, z, 6.5)) continue;
+      if (onArrival(x, z) || !dry(x, z, 6.5) || onRails(x, z, 5.6)) continue; // (por afuera pasa el tren)
       const rot = Math.atan2(-x, -z) + (r01(h, 16) - 0.5) * 0.3; // de frente al jardín
       out.push(makeHouse(x, z, rot, h));
     }
@@ -111,7 +112,7 @@ function cellHouses(cx, cz) {
       const d = n === 1 ? 0 : 7.6;
       const x = ox + Math.cos(a) * d;
       const z = oz + Math.sin(a) * d;
-      if (!dry(x, z, 6)) continue;
+      if (!dry(x, z, 6) || onRails(x, z, 6.5)) continue;
       const rot = n === 1 ? r01(h, 17) * Math.PI * 2 : Math.atan2(ox - x, oz - z);
       list.push(makeHouse(x, z, rot, hash(cx, cz, 11 + k)));
     }
@@ -191,7 +192,7 @@ const HOUSE_BUMP = `#include <normal_fragment_maps>
 // Un poco de luz propia: la que derraman las ventanas y los faroles del pueblo (de noche las casas no quedan negras).
 const HOUSE_EMIT = '#include <emissivemap_fragment>\ntotalEmissiveRadiance += vec3(1.6, 1.7, 1.9) * hSpark + diffuseColor.rgb * vec3(0.11, 0.085, 0.06);';
 
-function houseMaterial(tier, kitMaterial) {
+export function houseMaterial(tier, kitMaterial) {
   const m = kitMaterial(tier, { roughness: 0.86 });
   m.onBeforeCompile = (sh) => {
     sh.vertexShader = HOUSE_VERT_HEAD + sh.vertexShader.replace('#include <begin_vertex>', HOUSE_VERT);
@@ -205,7 +206,7 @@ function houseMaterial(tier, kitMaterial) {
 }
 
 // Luz de las casas: vidrios cálidos (por casa, un poco más o menos encendida) y lamparitas que titilan.
-function glowMaterial() {
+export function glowMaterial() {
   const m = new THREE.MeshBasicMaterial({ vertexColors: true, color: new THREE.Color(1.95, 1.75, 1.6) });
   m.onBeforeCompile = (sh) => {
     sh.uniforms.uTime = uTime;
@@ -292,6 +293,7 @@ export function createVillage(parent, { kit, tier, colliders, kitMaterial, pixel
   // Los árboles, faroles y flores del mundo abierto no se plantan en el terreno de una casa.
   setOpenReserve((x, z) => {
     if (Math.hypot(x, z) < GARDEN_RADIUS + 6) return false;
+    if (onRails(x, z, 1.1)) return true; // ni en la vía del tren
     for (const hs of housesAround(x, z)) if (Math.hypot(x - hs.x, z - hs.z) < 8.5) return true;
     if (lakeNear(x, z, 4) || mirrorNear(x, z, 6)) return true; // ni en el hielo ni en el espejo
     if (terrainNear(x, z, 1)) return true; // ni en las faldas de una montaña

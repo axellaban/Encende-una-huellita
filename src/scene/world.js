@@ -163,6 +163,8 @@ export const waterY = (x, z) => (Math.abs(x) <= 70 && creekIn(x, z) > -0.7 ? riv
 // Adentro de una casita del pueblito (indoors.js) el piso es uno solo, esté donde esté la casa.
 let roomFloor = null;
 export const setRoomFloor = (y) => { roomFloor = y; };
+let deck = null; // los andenes de las estaciones del tren (rails.js)
+export const setDeck = (fn) => { deck = fn; };
 export function groundY(x, z, up = false) {
   if (roomFloor !== null) return roomFloor;
   if (!up && onBridge(x, z, 0.15)) {
@@ -175,6 +177,8 @@ export function groundY(x, z, up = false) {
   }
   if (insideHall(x, z)) return 0.16;
   if (up) return 0;
+  const d = deck ? deck(x, z) : 0;
+  if (d > 0) return d;
   const h = terrainY ? terrainY(x, z) : 0;
   if (h > 0) return h;
   // La barranca del río del jardín: baja hasta el agua; en Navidad, el hielo de la orilla te sostiene.

@@ -256,8 +256,9 @@ async function full(b, tag, dev) {
   const b2 = await pos();
   if (process.env.RECORRIDO_DEBUG) console.log('palanca', await p.evaluate(() => { const C = window.__huellita.controls; const el = document.elementFromPoint(80, innerHeight - 170); return { top: el && (el.id || el.className || el.tagName), parent: el?.parentElement?.id || el?.parentElement?.className, stk: window.__stk, mode: C.mode, fly: C.flying, sheet: document.querySelector('#sheet').hidden, cls: document.body.className, dlg: [...document.querySelectorAll('dialog[open]')].map((d) => d.id) }; }));
   check(tag, touch ? 'caminar con la palanca invisible' : 'caminar con el teclado', Math.hypot(b2[0] - a[0], b2[1] - a[1]) > (touch ? 2 : 1), `${Math.hypot(b2[0] - a[0], b2[1] - a[1]).toFixed(1)} m`);
-  await wait(p, 600);
-  const kind = await p.evaluate(() => document.querySelector('#act-btn').dataset.kind);
+  // De vuelta a un lugar abierto: si se caminó mucho se llega al árbol y el botón ofrece (bien) una de sus fotos.
+  await p.evaluate(() => { const H = window.__huellita; H.controls.placePlayer(new H.THREE.Vector3(0, 0, 36), new H.THREE.Vector3(0, 0, 10)); H.controls.snapFollow(); });
+  const kind = await p.waitForFunction(() => document.querySelector('#act-btn').dataset.kind === 'ball', null, { timeout: 9000 * SLOW }).then(() => 'ball', () => p.evaluate(() => document.querySelector('#act-btn').dataset.kind));
   if (kind === 'ball') {
     await tap(p, tag, '#act-btn', 'botón de acción (pelota)');
     await wait(p, 1500);

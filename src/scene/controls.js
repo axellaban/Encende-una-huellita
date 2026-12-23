@@ -493,6 +493,8 @@ export function createControls(camera, dom, colliders, { reduced = false } = {})
     get flying() { return !!fly; },
     get mode() { return mode; },
     get yaw() { return yaw; },
+    // Gira la vista con lo que te lleva (el tren que dobla), sin pelearse con el dedo.
+    turnView(a) { yaw += a; },
     get looked() { return looked; },
     setJoystick: setJoy,
     walkTo(point) {
