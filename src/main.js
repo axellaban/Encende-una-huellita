@@ -442,7 +442,7 @@ function setupRenderer() {
     bloomPass = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.52, 0.48, 0.89);
     composer.addPass(bloomPass);
     composer.addPass(new OutputPass());
-    if (ultra) composer.addPass(ultra.mod.createGrade());
+    if (ultra) composer.addPass((gradePass = ultra.mod.createGrade()));
     // Bordes suaves: en la compu en Alta ya hay MSAA 4x; en el celular (y en Media) no había nada y los
     // bordes se veían serruchados. FXAA: no pide memoria extra (SMAA sumaba dos lienzos más y en el
     // iPhone cada megabyte cuenta).
@@ -1025,8 +1025,8 @@ async function buildScene() {
     heaven.update(dt, t);
     hourT -= dt;
     if (hourT < 0) { hourT = 20; syncHour(); }
-    // De día, los bordes de la pantalla no se oscurecen casi nada (ensuciaban el cielo).
-    { const v = (0.45 - 0.33 * DAY_U.uDay.value).toFixed(2); if (v !== vigNow) document.documentElement.style.setProperty('--vig', (vigNow = v)); }
+    // De día (y en los pisos del cielo), los bordes de la pantalla no se oscurecen casi nada: ensuciaban el cielo.
+    { const lit = Math.max(DAY_U.uDay.value, Math.min(1, heaven.k * 1.4)); const v = (0.45 - 0.33 * lit).toFixed(2); if (v !== vigNow) document.documentElement.style.setProperty('--vig', (vigNow = v)); if (gradePass) gradePass.uniforms.vignette.value = 0.3 - 0.2 * lit; }
     indoors?.update(dt, t);
     mist?.update(world.fog);
     hall.animate(t);
@@ -2671,6 +2671,7 @@ let hourT = 20;
 let nightUntil = 0; // la Nochebuena se enciende de noche, sea la hora que sea
 const skyChoice = () => (store.get('huellita.sky') in MOODS ? store.get('huellita.sky') : 'auto');
 let vigNow = '0.45';
+let gradePass = null; // el último toque de color, sólo en Ultra
 function syncHour(instant = false) {
   if (!heaven) return;
   const mood = skyChoice();

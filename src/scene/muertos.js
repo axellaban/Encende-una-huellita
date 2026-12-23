@@ -465,7 +465,10 @@ function picadoMaterial() {
           objectNormal = vec3(0.0, sin(pkA), cos(pkA));`)
         .replace('#include <begin_vertex>', `vec3 transformed = vec3(position.x - position.y * pkB, position.y * cos(pkA) + position.x * pkB, position.y * -sin(pkA));`);
       let f = sh.fragmentShader.replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
-          totalEmissiveRadiance *= vColor.rgb;`);
+          totalEmissiveRadiance *= vColor.rgb;`)
+        // Papel, no lámpara: pegado a un farol, el blanco pasaba de 1 y el resplandor borraba el dibujo.
+        .replace('#include <opaque_fragment>', `outgoingLight *= min(1.0, 0.9 / max(0.001, max(outgoingLight.r, max(outgoingLight.g, outgoingLight.b))));
+          #include <opaque_fragment>`);
       // Ultra: papel de china. Se ve la fibra, se transluce con la luz de atrás y los bordes recortados brillan un poquito.
       if (ultraFlowers) {
         f = f.replace('totalEmissiveRadiance *= vColor.rgb;', `totalEmissiveRadiance *= vColor.rgb;
@@ -477,7 +480,7 @@ function picadoMaterial() {
       }
       sh.fragmentShader = f;
     };
-    mat.customProgramCacheKey = () => `picado-hoja-1${k}`;
+    mat.customProgramCacheKey = () => `picado-hoja-2${k}`;
     peek(mat, { hang: true });
     picadoMats.set(k, mat);
   }

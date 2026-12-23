@@ -656,7 +656,8 @@ Node 22. Sin dependencias de servidor (sólo `three` y `vite`).
     el resto (celulares, Media) un pase FXAA después de `OutputPass`. Nada de MSAA ni SMAA en el celular (se
     comen memoria gráfica y el iPhone cierra la pestaña: el 3/12 dejó de cargar en iPhone).
     **Sombras de contacto** (`src/scene/ao.js`, GTAO de three.js): sólo en la compu en Alta, justo después del
-    `RenderPass`. Vuelve a dibujar la escena para sacar profundidad y normales; deja afuera lo transparente,
+    `RenderPass`. Vuelve a dibujar la escena para sacar profundidad y normales (no lee recortes: lo que lleva `alphaTest` con dibujo queda afuera,
+    si no salen los cartones enteros; y el cielo de arriba va con `noAO`, si no los pilares se veían a través de las nubes); deja afuera lo transparente,
     lo aditivo, los sprites, puntos y líneas (si no, cada halo de luz deja una mancha), y su mezcla no oscurece
     lo que brilla (velas, faroles: si no, se apaga el bloom). Si la calidad baja a Media, se apaga (`aoPass.enabled`).
     **Calidad: Alta por defecto.** Lo que elige la persona en Opciones queda en `huellita.quality.v3`.

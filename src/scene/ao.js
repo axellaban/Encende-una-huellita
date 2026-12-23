@@ -9,6 +9,8 @@ import { GTAOPass } from 'three/examples/jsm/postprocessing/GTAOPass.js';
 function seeThrough(mat) {
   if (!mat) return true;
   if (Array.isArray(mat)) return mat.some(seeThrough);
+  // Lo recortado por su dibujo (hojas, helechos, papel): este pase no lee el recorte y saldrían los cartones enteros.
+  if (mat.alphaTest > 0 && mat.map) return true;
   return mat.transparent || mat.depthWrite === false || mat.blending === THREE.AdditiveBlending || mat.visible === false;
 }
 

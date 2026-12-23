@@ -218,6 +218,7 @@ export function createHeaven(scene, world, { renderer, bloom = null, hideUp = []
     const rnd2 = () => { s2 = (s2 * 16807) % 2147483647; return s2 / 2147483647; };
     const group = new THREE.Group();
     group.name = 'cielo-de-arriba';
+    group.userData.noAO = true; // las sombras de contacto no ven las nubes: mostraban los pilares del valle a través de ellas
     const sea = cloudSea();
     // El valle del cielo: pilares de piedra con árboles en flor, puentes y cascadas (valley.js).
     const valley = createValley(group, { tier });
