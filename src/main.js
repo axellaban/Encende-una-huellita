@@ -862,7 +862,7 @@ async function buildScene() {
     },
   });
   $('#home-exit').onclick = () => indoors.leave();
-  if (new URLSearchParams(location.search).has('debug')) window.__huellita = { controls, get train() { return train; }, get trainKit() { return trainKit; }, goTrain, get lightField() { return lightField; }, get salonView() { return salonView; }, get onlySeen() { return onlySeen; }, get firstSteps() { return firstSteps; }, get mount() { return mount; }, get sky() { return sky; }, get mirror() { return mirror; }, get moves() { return moves; }, get butterflies() { return butterflies; }, get jumpFx() { return jumpFx; }, get heaven() { return heaven; }, get sunShade() { return sunShade; }, camera, scene, renderer, get aoPass() { return aoPass; }, THREE, get xmas() { return xmas; }, boardSleigh: () => boardSleigh(), get wings() { return wings; }, boardWings, regions: (x, z, R) => regionsNear(x, z, R), eve: () => { eveTest = true; eveAt = -1e9; }, lanterns, get sleighing() { return sleighing; }, spirits, get offerFx() { return offerFx; }, elevator, get indoors() { return indoors; }, get me() { return me; }, get cold() { return cold; }, get snowballs() { return snowballs; }, throwSnow: () => throwSnow(), findNow: () => { findT = 0; }, get stories() { return stories; }, beginStory: (id) => beginStory(id), invite: () => { inviteIn = 0; }, get world() { return world; }, hall, qualityMonitor, adaptive, get quality() { return activeTierName; }, startWalk: (id) => startWalk(memorials.find((m) => m.id === id)),
+  if (new URLSearchParams(location.search).has('debug')) window.__huellita = { controls, get train() { return train; }, get trainKit() { return trainKit; }, goTrain, get lightField() { return lightField; }, get salonView() { return salonView; }, get onlySeen() { return onlySeen; }, get firstSteps() { return firstSteps; }, get mount() { return mount; }, get sky() { return sky; }, get mirror() { return mirror; }, get moves() { return moves; }, get butterflies() { return butterflies; }, get jumpFx() { return jumpFx; }, get heaven() { return heaven; }, get sunShade() { return sunShade; }, camera, scene, renderer, get aoPass() { return aoPass; }, THREE, get xmas() { return xmas; }, boardSleigh: () => boardSleigh(), get wings() { return wings; }, boardWings, regions: (x, z, R) => regionsNear(x, z, R), eve: () => { eveTest = true; eveAt = -1e9; }, lanterns, get sleighing() { return sleighing; }, spirits, get offerFx() { return offerFx; }, elevator, get indoors() { return indoors; }, get me() { return me; }, get cold() { return cold; }, get snowballs() { return snowballs; }, throwSnow: () => throwSnow(), findNow: () => { findT = 0; }, get stories() { return stories; }, beginStory: (id) => beginStory(id), invite: () => { inviteT = 0; inviteIn = 0; }, get world() { return world; }, hall, qualityMonitor, adaptive, get quality() { return activeTierName; }, startWalk: (id) => startWalk(memorials.find((m) => m.id === id)),
     goFloor: (f) => goFloor(f, true, true),
     gardenLight: setGardenLight,
     ogCard: async (id) => { const m = memorials.find((x) => x.id === id); return (await drawOgCard(m, photoSrc(m))).toDataURL('image/jpeg', 0.88); } };
@@ -995,7 +995,7 @@ async function buildScene() {
         // Lejos y sin el trineo: lo llamás y baja del cielo al lado tuyo.
         const R0 = activeRide();
         $('#call-sleigh').hidden = !(farOut && R0?.comeTo && !R0.upper && !sleighing && R0.mode === 'parked' && R0.boardDistance(P.pos) > 24 && !indoors?.on);
-        if (farOut && $('#return-dist')) $('#return-dist').textContent = `· ${distHall} m`;
+        if (farOut && $('#return-dist')) $('#return-dist').textContent = `${distHall} m`;
       }
     }
     const busy = introDone && (P.moving || controls.sticking || controls.flying);
@@ -5249,7 +5249,7 @@ function mountTick(dt, t) {
     mount = M.createMount({
       scene, controls, camera, colliders: world.colliders, spirits, moves, tween, haptic, reduced, getMe: () => me,
       coarse: !matchMedia('(pointer: fine)').matches,
-      busy: () => !introDone || sleighing || moves?.on || world.colliders.up || !!indoors?.on || !!stories?.on || !!obit || !sheetEl.hidden,
+      busy: () => !introDone || sleighing || moves?.on || train?.riding || world.colliders.up || !!indoors?.on || !!stories?.on || !!obit || !sheetEl.hidden,
       place: (p) => (xmas?.wonders ? regionsNear(p.x, p.z, 2600).find((r) => r.type !== 'jardin' && !places[r.key]) ?? null : null),
       petals: () => lakePetals,
       wet: (x, z) => inWet(x, z),
@@ -5312,6 +5312,7 @@ function goTrain() {
   controls.follow();
   stationBell(0.9);
   train.call(st);
+  controls.snapFollow();
   setTimeout(() => toast('🚂 Esperá en el andén: el trencito ya viene.', null, true), 900);
 }
 // ---------- el mapa de tus viajes ----------

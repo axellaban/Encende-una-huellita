@@ -208,8 +208,9 @@ export function createMoves({ controls, camera, colliders, spirits, getMe, hapti
     },
     petTo,
     // La cámara vuelve atrás tuyo rodeándote (en línea recta te atravesaba).
-    back() {
-      if (controls.mode === 'follow') return;
+    // `force`: aunque el vuelo a donde miraba todavía no haya terminado.
+    back(force = false) {
+      if (controls.mode === 'follow' && !force) return;
       const a0 = Math.atan2(camera.position.x - P.pos.x, camera.position.z - P.pos.z);
       const d = Math.atan2(Math.sin(P.heading + Math.PI - a0), Math.cos(P.heading + Math.PI - a0));
       const path = Math.abs(d) < 1 ? null : [0.35, 0.7].map((k) => new THREE.Vector3(P.pos.x + Math.sin(a0 + d * k) * 3.9, P.pos.y + 2.1, P.pos.z + Math.cos(a0 + d * k) * 3.9));

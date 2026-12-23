@@ -23,6 +23,7 @@ export function createRailway({ train, controls, camera, colliders, spirits, mov
   let v = 0;
   let dwell = 0; // segundos que le quedan parado
   let at = null; // en qué estación está parado
+  let gone = null; // de cuál acaba de salir (hasta que se aleja, no vuelve a parar ahí)
   let called = null; // la estación donde lo están esperando
   let riding = false;
   let busy = false; // subiendo o bajando
@@ -35,6 +36,7 @@ export function createRailway({ train, controls, camera, colliders, spirits, mov
   let boarded = -99;
   const seat = { pos: new THREE.Vector3(), heading: 0, quat: new THREE.Quaternion() };
   const p = new THREE.Vector3();
+  const last = new THREE.Vector3(); // dónde ibas sentado en el cuadro anterior
   const car = () => train.cars[LAST];
 
   const loud = (c = 0) => {
@@ -78,7 +80,7 @@ export function createRailway({ train, controls, camera, colliders, spirits, mov
     seatOf(mySide * 0.42, P.pos);
     P.heading = car().yaw;
     seat.heading = car().yaw;
-    seatOf(-mySide * 0.42, seat.pos).y += 0.42;
+    train.at(LAST, -mySide * 0.42, SEAT_Y + 0.42, SEAT_Z + 0.24, seat.pos);
     seat.quat.copy(car().root.quaternion);
   }
   let mySide = 1;
@@ -112,7 +114,7 @@ export function createRailway({ train, controls, camera, colliders, spirits, mov
           // Si se había quedado curioseando lejos, primero viene.
           if (c.pos.distanceTo(P.pos) > 3) { const g = train.at(LAST, side * 1.9, 0, 0.5); await moves.petTo(g.x, g.z, 2.6); }
           seat.heading = car().yaw;
-          seatOf(-side * 0.42, seat.pos).y += 0.42;
+          train.at(LAST, -side * 0.42, SEAT_Y + 0.42, SEAT_Z + 0.24, seat.pos);
           await new Promise((res) => { if (!spirits.hop({ to: () => seat.pos, seat, dur: 0.6, h: 0.75, done: res })) { spirits.seat(seat); res(); } setTimeout(res, 1700); });
           haptic(8);
         }
@@ -128,8 +130,10 @@ export function createRailway({ train, controls, camera, colliders, spirits, mov
     stopNow = false;
     laps = 0;
     boarded = uTime.value;
+    last.copy(P.pos);
     controls.held = true;
-    if (controls.mode !== 'follow') moves.back();
+    document.body.classList.add('en-tren');
+    moves.back(true);
     lastYaw = car().yaw;
     me.sitting = true;
     me.smile(5);
@@ -138,13 +142,24 @@ export function createRailway({ train, controls, camera, colliders, spirits, mov
     const pet = spirits.companion;
     if (pet && pet.state !== 'ride' && !pet.d.orb) spirits.seat(seat);
     setTimeout(() => { if (riding) giveMug(); }, 1400);
-    say(pet && !pet.d.orb ? `🚂 ¡Todos a bordo! ${pet.m?.name ?? 'Tu mascota'} va del lado de la ventanilla. Tocá el tren para hacerlo silbar.` : '🚂 ¡Todos a bordo! Tocá el tren para hacerlo silbar.');
+    say(pet && !pet.d.orb ? `🚂 ¡Todos a bordo! ${pet.name ?? 'Tu mascota'} va del lado de la ventanilla. Tocá el tren para hacerlo silbar.` : '🚂 ¡Todos a bordo! Tocá el tren para hacerlo silbar.');
+  }
+  // Si algo te lleva a otro lado mientras viajás (visitar una huellita, volver al salón, cambiar de piso), el viaje termina ahí.
+  function drop() {
+    if (!riding) return;
+    riding = stopNow = false;
+    document.body.classList.remove('en-tren');
+    getMe().sitting = false;
+    controls.held = false;
+    if (spirits.companion?.state === 'ride' && spirits.companion.d.seat === seat) spirits.unseat(controls.freeSpot(P.pos.clone().add(p.set(Math.sin(P.heading), 0, Math.cos(P.heading))), 3));
+    dwell = Math.min(dwell, 1.5);
   }
   async function leave() {
     if (!riding || busy) return;
     busy = true;
     riding = false;
     stopNow = false;
+    document.body.classList.remove('en-tren');
     const me = getMe();
     // Del lado del andén o, si no, del que esté seco y libre.
     const tryOut = (sd) => { const g = train.at(LAST, sd * 2.25, 0, 0); g.y = 0; return g; };
@@ -181,7 +196,7 @@ export function createRailway({ train, controls, camera, colliders, spirits, mov
     const d = Math.hypot(car().root.position.x - P.pos.x, car().root.position.z - P.pos.z);
     if (v < 0.05 && (d < 3.7 || (at && onDeck(P.pos) === at))) {
       const c = spirits.companion;
-      const pet = c && !c.d.orb ? c.m?.name : null;
+      const pet = c && !c.d.orb ? c.name : null;
       return { kind: 'train', ic: '🚂', lbl: pet ? `Subir al tren con ${pet}` : 'Subir al tren', key: `train:on:${pet || ''}`, run: board };
     }
     const st = onDeck(P.pos);
@@ -191,7 +206,7 @@ export function createRailway({ train, controls, camera, colliders, spirits, mov
 
   function update(dt, t, height) {
     if (!awake()) {
-      if (riding && !busy) { riding = false; getMe().sitting = false; controls.held = false; if (spirits.companion?.state === 'ride' && spirits.companion.d.seat === seat) spirits.unseat(P.pos.clone()); }
+      if (riding && !busy) drop();
       if (train.group.visible) train.hide();
       return;
     }
@@ -207,10 +222,11 @@ export function createRailway({ train, controls, camera, colliders, spirits, mov
       if (busy) dwell = Math.max(dwell, 1);
       // Si estás parado en el andén, espera a que te decidas.
       if (!riding && at && onDeck(P.pos) === at && waited < 26) { waited += dt; dwell = Math.max(dwell, 1.2); }
-      if (dwell <= 0) { at = null; waited = 0; whistle(false); }
+      if (dwell <= 0) { gone = at; at = null; waited = 0; whistle(false); }
     } else {
       for (const [i, st] of STATIONS.entries()) {
         const d = ahead(s, stopAt(st));
+        if (st === gone) { if (d > 4 && d < RAIL_LEN - 4) gone = null; else continue; }
         if (d > 60 && d < RAIL_LEN - 0.6) continue;
         const near = d > RAIL_LEN / 2 ? 0 : d;
         if (near < 0.12 && v < 0.6 && at !== st) {
@@ -251,9 +267,11 @@ export function createRailway({ train, controls, camera, colliders, spirits, mov
     if (train.chuffs(v, dt)) sound.chuff(loud() * (0.35 + 0.65 * run), v);
     clack += ds;
     if (clack > 2.4) { clack %= 2.4; sound.clack((riding ? 0.55 : 0.8) * loud(LAST) * run); }
+    if (riding && !busy && Math.hypot(P.pos.x - last.x, P.pos.z - last.z) > 2.5) drop();
     if (riding && !busy) {
       controls.held = true;
       settle();
+      last.copy(P.pos);
       getMe().sitting = true;
       const y = car().yaw;
       controls.turnView(Math.atan2(Math.sin(y - lastYaw), Math.cos(y - lastYaw)));
@@ -283,6 +301,7 @@ export function createRailway({ train, controls, camera, colliders, spirits, mov
     station: STATIONS[0],
     nearest,
     leave: () => { if (v < 0.05) leave(); else stopNow = true; },
+    drop,
     near: () => loud() > 0.12,
   };
 }

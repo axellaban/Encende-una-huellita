@@ -338,3 +338,17 @@ body.moving .hop-btn, body.moving .snow-btn { opacity: .8; }
 @keyframes lookHere { 0% { transform: scale(.86); opacity: 0; } 35% { opacity: .95; } 100% { transform: scale(1.32); opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { .act-btn.look::before { animation: none; } }
 @media (pointer: fine) { .hint { white-space: nowrap; max-width: none; font-size: 14.5px; padding: 11px 20px; } }
+
+/* Viajando en el tren: sólo el paisaje, el menú y «Bajarse» */
+body.en-tren .return-hall, body.en-tren .hop-btn, body.en-tren .snow-btn, body.en-tren .joy-ghost, body.en-tren #walk-call, body.en-tren #walk-treat, body.en-tren #call-sleigh, body.en-tren .tick { opacity: 0 !important; pointer-events: none !important; }
+/* «Llamar al trineo» y «Volver al salón» van juntos (tenían el mismo lugar y uno tapaba al otro) */
+.return-hall b::before { content: '· '; }
+.call-sleigh { bottom: calc(var(--safe-b) + 108px); }
+@media (max-width: 760px), (pointer: coarse) and (max-height: 540px) {
+  .call-sleigh { bottom: auto; left: calc(50% + 4px); right: auto; transform: none; }
+  .call-sleigh:active { transform: scale(.94); }
+  .call-sleigh:not([hidden]) + .return-hall { left: auto; right: calc(50% + 4px); transform: none; }
+  .call-sleigh:not([hidden]) + .return-hall:active { transform: scale(.94); }
+  .call-sleigh:not([hidden]) + .return-hall span { display: none; }
+  .call-sleigh:not([hidden]) + .return-hall b::before { content: ''; }
+}

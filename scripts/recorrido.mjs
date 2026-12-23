@@ -443,6 +443,20 @@ async function full(b, tag, dev) {
     check(tag, 'Navidad: chocolate junto al fuego (sentarse y levantarse)', fireBtn && held && dropped);
   }
 
+  // El trencito: desde el menú te deja en el andén, viene, te subís, arranca (con una taza en la mano) y te bajás donde querés.
+  // Sin dibujar: sin GPU el viaje iría en cámara lenta.
+  if (await p.evaluate(() => !!window.__huellita.xmas)) {
+    const home = await p.evaluate(() => { const r = window.__huellita.renderer; window.__draw = r.render; r.render = () => {}; const P = window.__huellita.controls.player.pos; return [P.x, P.z]; });
+    const armed = await p.waitForFunction(() => !!window.__huellita.train, null, { timeout: 60000 * SLOW }).then(() => true, () => false);
+    if (armed) await p.evaluate(() => window.__huellita.goTrain());
+    const came = armed && await p.waitForFunction(() => /Subir al tren/.test(document.querySelector('#act-btn')?.textContent || ''), null, { timeout: 60000 * SLOW }).then(() => true, () => false);
+    if (came) await p.evaluate(() => document.querySelector('#act-btn').click());
+    const rode = came && await p.waitForFunction(() => { const H = window.__huellita; return H.train.riding && H.train.speed > 4 && H.me.sitting && H.controls.mode === 'follow'; }, null, { timeout: 60000 * SLOW }).then(() => true, () => false);
+    const off = rode && await p.evaluate(() => { document.querySelector('#act-btn').click(); return true; }) && await p.waitForFunction(() => { const H = window.__huellita; return !H.train.riding && !H.train.busy && !H.me.sitting && !H.controls.held && !H.moves.on; }, null, { timeout: 40000 * SLOW }).then(() => true, () => false);
+    check(tag, 'Navidad: el trencito (llamarlo, subir, viajar y bajarse)', rode && off, `armado ${armed}, vino ${came}, viaja ${rode}, baja ${off}`);
+    await p.evaluate(([x, z]) => { const H = window.__huellita; H.renderer.render = window.__draw; if (H.train?.riding) H.train.drop(); H.controls.placePlayer(new H.THREE.Vector3(x, 0, z), new H.THREE.Vector3(x, 0, z - 5)); H.controls.snapFollow(); }, home);
+  }
+
   // Navidad: la manada de afuera (se queda quieta al acercarte y se deja acariciar) y las pisadas en la nieve.
   if (await p.evaluate(() => !!window.__huellita.xmas?.wonders.herd)) {
     const home = await p.evaluate(() => { const P = window.__huellita.controls.player.pos; return [P.x, P.z]; });

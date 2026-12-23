@@ -34,6 +34,30 @@ const SNOW = '#e6ecfa';
 
 // ---------- armar piezas ----------
 // Junta geometrías de three en una sola, con color por vértice; lo que mira para abajo va más oscuro (sombra barata).
+// Una tabla con el canto de arriba gastado y sin la cara de abajo: 18 triángulos (la redondeada tiene 108 y acá hay miles).
+function plank(w, h, d, c = 0.02) {
+  const x = w / 2;
+  const z = d / 2;
+  const y = h / 2;
+  const X = x - c;
+  const Z = z - c;
+  const Y = y - c * 0.7;
+  const v = [];
+  const quad = (a, b, e, f) => v.push(...a, ...b, ...e, ...a, ...e, ...f);
+  quad([-X, y, Z], [X, y, Z], [X, y, -Z], [-X, y, -Z]);
+  quad([-x, Y, z], [x, Y, z], [X, y, Z], [-X, y, Z]);
+  quad([x, Y, -z], [-x, Y, -z], [-X, y, -Z], [X, y, -Z]);
+  quad([x, Y, z], [x, Y, -z], [X, y, -Z], [X, y, Z]);
+  quad([-x, Y, -z], [-x, Y, z], [-X, y, Z], [-X, y, -Z]);
+  quad([-x, -y, z], [x, -y, z], [x, Y, z], [-x, Y, z]);
+  quad([x, -y, -z], [-x, -y, -z], [-x, Y, -z], [x, Y, -z]);
+  quad([x, -y, z], [x, -y, -z], [x, Y, -z], [x, Y, z]);
+  quad([-x, -y, -z], [-x, -y, z], [-x, Y, z], [-x, Y, -z]);
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(v, 3));
+  g.computeVertexNormals();
+  return g;
+}
 function builder() {
   const parts = [];
   const m = new THREE.Matrix4();
@@ -61,6 +85,7 @@ function builder() {
   };
   const api = {
     push,
+    plank: (w, h, d, x, y, z, color, c) => push(plank(w, h, d, c), color, x, y, z),
     box: (w, h, d, x, y, z, color, r = 0.03, rot = [0, 0, 0]) => push(r ? new RoundedBoxGeometry(w, h, d, 1, Math.min(r, w * 0.49, h * 0.49, d * 0.49)) : new THREE.BoxGeometry(w, h, d), color, x, y, z, ...rot),
     // Cilindro: `ax` es hacia dónde apunta ('x', 'y' o 'z').
     cyl: (r0, r1, h, x, y, z, color, { ax = 'y', n = 16, open = false } = {}) => push(new THREE.CylinderGeometry(r1, r0, h, n, 1, open), color, x, y, z, ax === 'z' ? Math.PI / 2 : 0, 0, ax === 'x' ? -Math.PI / 2 : 0),
@@ -376,18 +401,18 @@ function trackGeometry(bridge) {
     B.push(g, SNOW, 0, 0, -len / 2);
   } else {
     // Puente de troncos: dos vigas, tablero y barandas con luces.
-    for (const x of [-0.72, 0.72]) B.box(0.22, 0.26, len, x, 0.06, 0, DARKWOOD, 0.04);
+    for (const x of [-0.72, 0.72]) B.plank(0.22, 0.26, len, x, 0.06, 0, DARKWOOD, 0.04);
     for (const x of [-1.28, 1.28]) {
-      B.box(0.09, 0.1, len, x, 0.92, 0, WOOD, 0.03);
-      B.box(0.075, 0.035, len, x, 0.985, 0, SNOW, 0.012);
-      B.box(0.07, 0.08, len, x, 0.52, 0, WOOD, 0.02);
-      for (const z of [-SEG / 4, SEG / 4]) { B.box(0.12, 1.0, 0.12, x, 0.5, z, DARKWOOD, 0.03); B.push(new THREE.CylinderGeometry(0.12, 0.13, 1.5, 9), '#5b3a28', x * 0.72, -0.72, z); }
+      B.plank(0.09, 0.1, len, x, 0.92, 0, WOOD, 0.03);
+      B.plank(0.075, 0.035, len, x, 0.985, 0, SNOW, 0.012);
+      B.plank(0.07, 0.08, len, x, 0.52, 0, WOOD, 0.02);
+      for (const z of [-SEG / 4, SEG / 4]) { B.plank(0.12, 1.0, 0.12, x, 0.5, z, DARKWOOD, 0.03); B.push(new THREE.CylinderGeometry(0.12, 0.13, 1.5, 9), '#5b3a28', x * 0.72, -0.72, z); }
     }
-    for (let i = 0; i < 8; i++) B.box(2.7, 0.05, SEG / 8.6, 0, 0.185, -SEG / 2 + (i + 0.5) * SEG / 8, i % 3 ? WOOD : '#9a6038', 0.012);
+    for (let i = 0; i < 8; i++) B.plank(2.7, 0.05, SEG / 8.6, 0, 0.185, -SEG / 2 + (i + 0.5) * SEG / 8, i % 3 ? WOOD : '#9a6038', 0.012);
   }
-  for (let i = 0; i < 4; i++) { const z = -SEG / 2 + (i + 0.5) * SEG / 4; B.box(1.72, 0.1, 0.22, 0, 0.185, z, i % 2 ? DARKWOOD : '#6b4028', 0.03); }
+  for (let i = 0; i < 4; i++) { const z = -SEG / 2 + (i + 0.5) * SEG / 4; B.plank(1.72, 0.1, 0.22, 0, 0.185, z, i % 2 ? DARKWOOD : '#6b4028', 0.03); }
   if (!bridge) for (const x of [-1, 1]) B.push(new THREE.CylinderGeometry(0.2, 0.2, len, 8, 1, true), SNOW, x * 0.94, 0.12, 0, Math.PI / 2, 0, 0, [1.25, 1, 0.72]);
-  for (const x of [-GAUGE, GAUGE]) { B.box(0.07, 0.09, len, x, 0.255, 0, '#5b5f6e', 0.012); B.box(0.075, 0.012, len, x, TOP - 0.003, 0, '#aeb7c9', 0); }
+  for (const x of [-GAUGE, GAUGE]) { B.plank(0.07, 0.09, len, x, 0.255, 0, '#5b5f6e', 0.012); B.plank(0.075, 0.012, len, x, TOP - 0.003, 0, '#aeb7c9', 0); }
   return B.build();
 }
 
@@ -398,7 +423,7 @@ function stationGeometry(flower) {
   const L = builder();
   const W = DECK_W;
   const n = 26;
-  for (let i = 0; i < n; i++) B.box(W, 0.07, DECK_L / n - 0.015, 0, DECK - 0.035, -DECK_L / 2 + (i + 0.5) * DECK_L / n, i % 4 === 1 ? '#9a6038' : i % 3 ? WOOD : '#7d4a2b', 0.015);
+  for (let i = 0; i < n; i++) B.plank(W, 0.07, DECK_L / n - 0.015, 0, DECK - 0.035, -DECK_L / 2 + (i + 0.5) * DECK_L / n, i % 4 === 1 ? '#9a6038' : i % 3 ? WOOD : '#7d4a2b', 0.015);
   B.box(W - 0.1, 0.3, DECK_L - 0.1, 0, 0.13, 0, DARKWOOD, 0.02);
   B.box(0.16, 0.06, DECK_L, -W / 2 + 0.07, DECK + 0.012, 0, GOLD, 0.02);
   // Techito a dos aguas sobre cuatro postes, con nieve.
@@ -602,6 +627,7 @@ export async function createTrain(parent, { tier, colliders, pixelRatio = 1, red
     im.computeBoundingSphere();
     im.name = k ? 'puentes-del-tren' : 'via';
     im.userData.seen = {};
+    if (!k) im.userData.noSun = true; // apoyada en el suelo: su sombra no se ve
     group.add(im);
     onlySeen?.add(im);
   }
