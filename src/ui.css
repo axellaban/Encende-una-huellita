@@ -314,6 +314,20 @@ body.moving .hop-btn, body.moving .snow-btn { opacity: .8; }
   .hub-row button { gap: 7px; padding: 0 8px; font-size: 13px; }
   .hub-row button span { font-size: 21px; }
 }
+/* La bandeja nunca se va de la pantalla: si no entra, se desliza. En los teléfonos bajitos, todo un poco más junto. */
+.emote-tray { max-height: calc(100dvh - var(--safe-b) - var(--safe-t) - 152px); overflow-y: auto; overscroll-behavior: contain; }
+@media (max-height: 620px) and (orientation: portrait) {
+  .emote-tray { bottom: calc(var(--safe-b) + 128px); padding: 11px; }
+  .moves { margin-bottom: 9px; }
+  .moves button { min-height: 58px; padding: 6px 1px 5px; }
+  .moves i { font-size: 24px; }
+  .moves span { font-size: 10.5px; }
+  .emotes { margin-bottom: 8px; }
+  .emotes button { width: 39px; height: 39px; }
+  .sayings { gap: 5px; }
+  .sayings button { padding: 5px 9px; min-height: 32px; font-size: 12px; }
+  #photo-btn { margin-top: 9px; }
+}
 /* Acostado: los gestos van al lado de los botones, a lo ancho, y si no entran se deslizan (antes se cortaban arriba). */
 @media (max-height: 460px) and (orientation: landscape) {
   .emote-tray { right: calc(env(safe-area-inset-right, 0px) + 150px) !important; bottom: calc(var(--safe-b) + 14px) !important; width: min(430px, calc(100vw - 330px)); max-height: calc(100dvh - 28px); overflow-y: auto; overscroll-behavior: contain; }

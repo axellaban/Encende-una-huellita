@@ -42,7 +42,7 @@ export function createGestures({ controls, camera, colliders, spirits, getMe, mo
   // ---------- la cámara ----------
   function look(shot) {
     const tall = camera.aspect < 1;
-    const h = P.heading;
+    const h = rest.h;
     const s = rest.pet ? 0.38 * rest.side : 0;
     let see;
     let eye;
@@ -65,10 +65,10 @@ export function createGestures({ controls, camera, colliders, spirits, getMe, mo
 
   // Tu mascota se acomoda al lado.
   function join(c) {
-    const p = at(P.heading, rest.kind === 'sky' ? -0.35 : 0.05, 0.82 * rest.side);
+    const p = at(rest.h, rest.kind === 'sky' ? -0.35 : 0.05, 0.82 * rest.side);
     rest.px = p.x;
     rest.pz = p.z;
-    cue.yaw = rest.kind === 'sky' ? wrap(P.heading + Math.PI - 0.35 * rest.side) : wrap(P.heading - 0.3 * rest.side);
+    cue.yaw = rest.kind === 'sky' ? wrap(rest.h + Math.PI - 0.35 * rest.side) : wrap(rest.h - 0.3 * rest.side);
     cue.look = null;
     cue.goal = null;
     rest.pet = spirits.direct(cue) ? c : null;
@@ -81,10 +81,9 @@ export function createGestures({ controls, camera, colliders, spirits, getMe, mo
     if (!r) { say('🌿 Acá no hay lugar para estirarse. Prueben unos pasos más allá.'); return false; }
     controls.stop();
     me.holdMug?.(null);
-    P.heading = r.h;
     const angel = kind === 'sky' && !!snow?.(P.pos.x, P.pos.z);
     me.settle(kind, angel);
-    rest = { kind, t: 0, pet: c, side: r.side, shot: 0, angel };
+    rest = { kind, t: 0, pet: c, side: r.side, shot: 0, angel, h: r.h, x: P.pos.x, z: P.pos.z };
     if (c) join(c);
     look(0);
     haptic(10);
@@ -152,7 +151,7 @@ export function createGestures({ controls, camera, colliders, spirits, getMe, mo
       done = true;
     });
     spirits.direct(null);
-    if (controls.mode === 'focus') controls.follow({ duration: 0.9 });
+    if (controls.mode === 'focus' && fx.free()) controls.follow({ duration: 0.9 });
     if (done) say(`🐾 ${c.name} te dio la patita.`);
     return done;
   }
@@ -169,7 +168,7 @@ export function createGestures({ controls, camera, colliders, spirits, getMe, mo
       const eye = eyes.sort((a, b) => a.distanceToSquared(camera.position) - b.distanceToSquared(camera.position))[0];
       controls.flyTo(eye, at(P.heading, 0.25, 0, tall ? 1.75 : 1.45), null, { duration: 0.95 });
       const n = ++shotN;
-      nap(4.3).then(() => { if (n === shotN && !rest && !moves.on && controls.mode === 'focus' && !P.moving) controls.follow({ duration: 1.1 }); });
+      nap(4.3).then(() => { if (n === shotN && !rest && !moves.on && fx.free() && controls.mode === 'focus' && !P.moving) controls.follow({ duration: 1.1 }); });
     }
     // Cuando el brazo sube, sale una lucecita y se pierde arriba; de noche, el cielo contesta.
     nap(1.15).then(() => {
@@ -215,8 +214,10 @@ export function createGestures({ controls, camera, colliders, spirits, getMe, mo
     update(dt) {
       for (let i = naps.length - 1; i >= 0; i--) if ((naps[i].t -= dt) <= 0) naps.splice(i, 1)[0].res();
       if (!rest) return;
-      if (getMe()?.resting !== rest.kind) { end(true); return; } // se fue caminando o saltó
+      // Se fue caminando, saltó, abrió una huellita o algo lo llevó a otro lado.
+      if (getMe()?.resting !== rest.kind || !fx.free() || Math.hypot(P.pos.x - rest.x, P.pos.z - rest.z) > 0.7) { end(true); return; }
       rest.t += dt;
+      if (rest.t < 1.2) P.heading += wrap(rest.h - P.heading) * Math.min(1, dt * 6); // se acomoda girando de a poco
       const c = rest.pet;
       if (c && spirits.companion !== c) rest.pet = null;
       else if (!c) { const late = petNow(); if (late) { rest.side = rest.side || 1; join(late); look(rest.shot); } } // venía de lejos y recién llega

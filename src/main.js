@@ -3551,7 +3551,7 @@ function tappedOn(at, tall, wide) {
 // Los gestos de cuerpo entero (gestures.js): tu personaje y tu mascota.
 let gestures = null;
 const canMove = () => !!(gestures && introDone && me && !me.sitting && !sleighing && !mount?.ridden && !controls.skating && !controls.gliding && !indoors?.on && !stories?.on && !obit && !moves?.on
-  && !train?.riding && ['follow', 'focus'].includes(controls.mode) && !(world.colliders.up ? 0 : wadeDepth(controls.player.pos.x, controls.player.pos.z) > 0.01));
+  && !train?.riding && !document.body.classList.contains('riding') && ['follow', 'focus'].includes(controls.mode) && !(world.colliders.up ? 0 : wadeDepth(controls.player.pos.x, controls.player.pos.z) > 0.01));
 function setupGestures() {
   gestures = createGestures({
     controls, camera, colliders: world.colliders, spirits, moves, haptic, reduced, getMe: () => me,
@@ -3564,6 +3564,7 @@ function setupGestures() {
       wish: (cam) => { const d = cam.getWorldDirection(new THREE.Vector3()); if (heaven.wish(Math.atan2(d.x, d.z))) starChime(1); },
     },
     fx: {
+      free: () => sheetEl.hidden && !obit && !sleighing && !document.body.classList.contains('riding'),
       sparkle: (v, n) => spirits.sparkle(v, new THREE.Color(1.7, 1.2, 0.8), n),
       rise: (v, h) => offerFx.hug(v, new THREE.Vector3(v.x + Math.sin(h) * 1.6, v.y + 3.4, v.z + Math.cos(h) * 1.6)),
       angel: (x, z, h) => xmas?.angel?.(x, z, h),
