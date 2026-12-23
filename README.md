@@ -252,6 +252,11 @@ src/audio.js            Música, grillos y efectos con Web Audio
 src/scene/world.js      Plano del jardín, cielo, luna, colinas, pasto con viento, árboles, faroles, luciérnagas
 src/scene/hall.js       Muro con ventanitas, pérgola, guirnaldas, ofrenda y atril de Luca
 src/scene/muertos.js    Papel picado, cempasúchil, calaveritas, pan de muerto, pueblito
+src/firststeps.js       Primera visita: un renglón por vez
+src/mount.js            El alebrije de luz que te lleva por el mundo infinito
+src/scene/skylake.js    El lago de las constelaciones (cada huellita, una)
+src/scene/reflect.js    Tu reflejo en el agua y en el hielo
+src/scene/sunshade.js   Sombras del sol y de la luna
 src/scene/cozy.js       Camino de pétalos, frasco de gracias, alebrijes, Prado de los espíritus
 src/scene/river.js      El río, el Puente del Arcoíris y el arco de entrada al jardín
 src/scene/elevator.js   La torre del ascensor y su cabina

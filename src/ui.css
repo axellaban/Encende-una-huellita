@@ -309,3 +309,25 @@ body.moving .hop-btn, body.moving .snow-btn { opacity: .8; }
 .place-card.low b::after { margin: 7px auto 4px; }
 .place-card.low span { font-size: clamp(13px, 3.4vw, 15.5px); }
 @media (orientation: portrait) { .place-card.low { bottom: calc(var(--safe-b) + 17vh); } }
+
+/* ---------- la primera visita: tres caminos y, después, un renglón por vez ---------- */
+.hello .sub { margin-bottom: 14px; }
+.path { display: grid; grid-template-columns: 52px 1fr 14px; grid-template-rows: auto auto; column-gap: 12px; align-items: center; width: 100%; text-align: left; padding: 14px 16px; margin-bottom: 11px; border: 0; border-radius: 20px; background: var(--pieza); box-shadow: var(--pieza-luz); color: var(--ink); transition: transform .15s var(--ease), filter .2s; }
+.path::after { content: ''; grid-column: 3; grid-row: 1 / 3; width: 9px; height: 9px; border: solid var(--oro); border-width: 2px 2px 0 0; transform: rotate(45deg); }
+.path > span { grid-row: 1 / 3; font-size: 40px; line-height: 1; display: grid; place-items: center; }
+.path b { font-size: 16.5px; line-height: 1.2; align-self: end; }
+.path b i { font-style: normal; }
+.path small { font-size: 13px; opacity: .82; align-self: start; margin-top: 2px; }
+.path:active { transform: scale(.98); }
+.path:hover { filter: brightness(1.12); }
+.path.main { background: var(--cera); box-shadow: var(--cera-luz); color: #fff; text-shadow: 0 1px 2px rgba(110, 20, 16, .5); }
+.path.main small { opacity: .95; }
+.path.main::after { border-color: #fff3d8; }
+.hello-foot { margin: 14px 0 2px; text-align: center; font-size: 13px; opacity: .92; }
+.linkish { display: inline; padding: 6px 2px; background: none; border: 0; color: #ffd086; font: inherit; font-weight: 700; text-decoration: underline; text-underline-offset: 3px; }
+.hint { z-index: 6; }
+.hint kbd { display: inline-block; min-width: 1.7em; padding: 2px 6px; margin: 0 1px; text-align: center; border-radius: 7px; background: linear-gradient(180deg, #fff3da, #e9c48d); color: #4a1430; font: inherit; font-size: .9em; box-shadow: 0 2px 0 #a66f3c; }
+.act-btn.look::before { content: ''; position: absolute; inset: -9px; border-radius: 50%; border: 3px solid #ffd98a; animation: lookHere 1.5s ease-out infinite; pointer-events: none; }
+@keyframes lookHere { 0% { transform: scale(.86); opacity: 0; } 35% { opacity: .95; } 100% { transform: scale(1.32); opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .act-btn.look::before { animation: none; } }
+@media (pointer: fine) { .hint { white-space: nowrap; max-width: none; font-size: 14.5px; padding: 11px 20px; } }

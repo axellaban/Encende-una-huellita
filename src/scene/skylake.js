@@ -129,7 +129,7 @@ function linesMat(U, lit) {
           float r = length(vec2(vQ.x, vQ.y * 0.5));
           float k = max(0.0, 1.0 - r);
           float n = wn(vQ * vec2(2.2, 1.1) + vL.z * 7.0 + uTime * 0.05);
-          c = mix(vec3(0.14, 0.2, 0.5), vec3(0.5, 0.26, 0.1), n) * k * k * (0.35 + n * 0.8) * (0.1 + 0.36 * smoothstep(0.2, 1.0, vL.x));
+          c = mix(vec3(0.14, 0.2, 0.5), vec3(0.5, 0.26, 0.1), n) * k * k * (0.35 + n * 0.8) * (0.1 + 0.36 * smoothstep(0.2, 1.0, vL.x)) * (1.0 - uDay * 0.8);
         } else {
           float x = abs(vQ.x);
           float at = vL.x * 1.08;
@@ -204,7 +204,7 @@ function waterMat(U, rip) {
         float far = smoothstep(0.04, 0.2, R.y);
         sky += (layer(sp * 9.0, 0.86 - milky * 0.2, 90.0) * 0.9 + layer(sp * 19.0 + 4.0, 0.8 - milky * 0.25, 60.0) * 0.5) * far;
         float m = max(dot(R, uMoon), 0.0);
-        sky += vec3(1.0, 0.95, 0.85) * (pow(m, 420.0) * 2.0 + pow(m, 24.0) * 0.14);
+        sky += vec3(1.0, 0.95, 0.85) * (smoothstep(0.99915, 0.99945, m) * (0.95 + 0.25 * wn(R.xz * 60.0)) + pow(m, 700.0) * 0.4 + pow(m, 40.0) * 0.1);
         sky = daySky(sky, R.y);
         sky = wtMirror(vW, R, 420.0, sky);
         float fres = 0.8 + 0.2 * pow(1.0 - clamp(-V.y, 0.0, 1.0), 3.0);
@@ -229,10 +229,20 @@ function createMedal() {
   const g = new THREE.CircleGeometry(0.62, 48);
   const uv = g.attributes.uv;
   for (let i = 0; i < uv.count; i++) uv.setY(i, 0.14 + uv.getY(i) * 0.8); // las fotos son 4:5: se recorta arriba y abajo
-  const photo = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ color: '#c9c0ba', transparent: true, side: THREE.DoubleSide }));
+  const photo = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ color: '#b3a9a2', transparent: true, side: THREE.DoubleSide }));
   photo.position.z = 0.03;
   const back = new THREE.Mesh(new THREE.CircleGeometry(0.7, 48), new THREE.MeshBasicMaterial({ color: '#3a1426', transparent: true, side: THREE.DoubleSide }));
-  const ring = new THREE.Mesh(new THREE.TorusGeometry(0.68, 0.045, 10, 56), new THREE.MeshBasicMaterial({ color: new THREE.Color(1.15, 0.72, 0.26), transparent: true }));
+  // Oro viejo, con brillo de un lado y sombra del otro (un color plano parecía plástico).
+  const ring = new THREE.Mesh(new THREE.TorusGeometry(0.665, 0.042, 12, 64), new THREE.ShaderMaterial({
+    uniforms: { uK: { value: 0 } }, transparent: true,
+    vertexShader: 'varying vec3 vN; varying float vA; void main(){ vN = normalize(normalMatrix * normal); vA = atan(position.y, position.x); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+    fragmentShader: `varying vec3 vN; varying float vA; uniform float uK;
+      void main(){ vec3 N = normalize(vN); float l = clamp(dot(N, normalize(vec3(-0.45, 0.7, 0.6))) * 0.5 + 0.5, 0.0, 1.0); float bead = 0.86 + 0.14 * sin(vA * 72.0);
+        vec3 c = mix(vec3(0.2, 0.07, 0.03), vec3(0.82, 0.47, 0.13), l * l) * bead + vec3(1.0, 0.82, 0.5) * exp(-(1.0 - l) * 26.0) * 0.9;
+        gl_FragColor = vec4(c, uK);
+        ${END}
+      }`,
+  }));
   const halo = new THREE.Mesh(new THREE.PlaneGeometry(4.2, 4.2), new THREE.ShaderMaterial({
     uniforms: { uK: { value: 0 } }, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
     vertexShader: 'varying vec2 vQ; void main(){ vQ = position.xy / 2.1; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
@@ -246,7 +256,7 @@ ${END}
   photo.userData.half = 0.74; // para encuadrarla en el obituario
   photo.renderOrder = 8;
   group.visible = false;
-  return { group, photo, set(k) { halo.material.uniforms.uK.value = k; for (const m of [photo, back, ring]) m.material.opacity = Math.min(1, k * 1.4); } };
+  return { group, photo, set(k) { halo.material.uniforms.uK.value = k; ring.material.uniforms.uK.value = photo.material.opacity = back.material.opacity = Math.min(1, k * 1.4); } };
 }
 
 export function createSkyLake(root, U0, { petTexture, reduced = false }) {
@@ -384,6 +394,7 @@ export function createSkyLake(root, U0, { petTexture, reduced = false }) {
 
   return {
     group, water, stars, lines,
+    hold: false,
     get region() { return region; },
     get list() { return list; },
     get current() { return cur; },
@@ -457,7 +468,7 @@ export function createSkyLake(root, U0, { petTexture, reduced = false }) {
         medal.set(medalK);
         const a = Math.atan2(P.x - region.x - medal.group.position.x, P.z - region.z - medal.group.position.z);
         const da = Math.atan2(Math.sin(a - medal.group.rotation.y), Math.cos(a - medal.group.rotation.y));
-        medal.group.rotation.y += da * Math.min(1, dt * 3);
+        if (!this.hold) medal.group.rotation.y += da * Math.min(1, dt * 3); // con el obituario abierto se queda quieta, de frente a la cámara
       }
       // La que sube al cielo.
       if (riseT >= 0 && riseFrom) {

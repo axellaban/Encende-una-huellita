@@ -10,8 +10,13 @@ Prioridad: **P0** = verificar/arreglar antes de mostrarlo a más gente, **P1** =
       mariposas que se posan, río con profundidad.
 - [x] Interfaz nueva: íconos propios, menú por grupos, hojas con la cruz siempre a la vista, miniaturas en 3D (AGENTS → La interfaz nueva).
 - [ ] Mirarla en un teléfono real: tamaño de los botones para el pulgar y saltar con un dedo mientras el otro camina.
-- [ ] **Ideas para el mundo infinito, a elegir por el dueño (no empezar sin su elección).** Recomendadas: lago donde se reflejan las constelaciones y
-      alebrijes de luz. También: mercado de Día de Muertos en la nieve, aguas termales, tren iluminado, cueva de cristales, buzón, zorro blanco.
+- [x] Sombras del sol y de la luna, monte bajo, pilares pintados (AGENTS → Sombras de verdad).
+- [x] Mundo infinito: el lago de las constelaciones y el alebrije de luz que te lleva (AGENTS).
+- [x] Primera visita: bienvenida corta y un renglón por vez mientras caminás.
+- [ ] **El mundo infinito sólo existe en la temporada de Navidad** (1/12 al 6/1): montañas, regiones, trineo, lago de las constelaciones y alebrije dependen de
+      `navidad.js`/`wonders.js`. Antes del 6/1 hay que decidir cómo sigue el resto del año (por ejemplo, el mismo mundo en verde, con las monarcas).
+- [ ] Las palabras de Luca (`server/seed.js`, «Siempre en nuestro corazón.») las tiene que escribir su familia: una frase propia vale más que cualquier efecto.
+- [ ] Más ideas para el mundo infinito, a elegir por el dueño: mercado de Día de Muertos en la nieve, aguas termales, tren iluminado, cueva de cristales, buzón, zorro blanco.
 
 ## 🏔️ 22/12/2026: que se sienta más real
 

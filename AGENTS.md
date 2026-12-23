@@ -76,6 +76,23 @@ Node 22. Sin dependencias de servidor (sólo `three` y `vite`).
     el regalito que sale de la mano y se apoya en la repisa (`hall.holdGift` lo esconde mientras vuela)
     y los corazones del abrazo. `hall.offerPos(key, kind)` dice dónde cae cada gesto; en `main.js`,
     `offerGesture()` gira al personaje, hace `me.offer()`/`me.hug()` y lanza el efecto.
+  - **Sombras de verdad** (23/12, `src/scene/sunshade.js`, todos los niveles menos Ahorro según `quality.js`): dos mapas de profundidad propios (lo quieto, que se rehace
+    cada tanto; lo que se mueve, por cuadro), leídos en el pedacito de luces compartido: **no se usa `castShadow` de three** (prenderlo recompila todo).
+    Quién proyecta se elige solo; a mano, en `userData`: `sunDyn` (se mueve), `noSun`, `sunMat`. Lo que se deforma en el shader lleva además `noAO`
+    (si no, el pase de sombras de contacto lo dibuja sin deformar y sale un polígono negro).
+  - **Monte bajo** (`undergrowth.js`): helechos, crestas de gallo, nochebuenas, arbustos y piedras con musgo, un dibujo por especie. **Pilares** del arco: `pillar.js`.
+  - **Alebrije de luz** (23/12, `src/scene/alebrijes.js` = el bicho; `src/mount.js` = el viaje; se baja recién a más de 84 m del jardín; se mira en `/lab/alebrijes.html`): a pie y
+    lejos (más de 128 m) llega solo a los ~9 s y te espera. `state`: away → coming → wait → ridden → leaving. `controls.mount` (velocidad, planeo del salto, cámara más atrás) lo
+    maneja. Un camino de pétalos (`createPetalTrail`) lleva al próximo lugar sin descubrir. Tu mascota corre al lado. No entra al agua ni cerca del jardín
+    (`EDGE`). Diseño propio: no parecerse a ninguno de *Coco*.
+  - **El lago de las constelaciones** (23/12, región `espejo`; `src/scene/skylake.js`, se baja al acercarte): cada huellita es una constelación bajo tus pies. Al pisarla se dibuja con
+    notas, sale su medallón con la foto (el botón de acción abre su obituario ahí mismo) y una copia sube al cielo. Las tuyas y las destacadas van en
+    el centro; si no sumaste a nadie, hay una libre que invita. No hay puntaje. Se camina, no se patina (`setIceOver(hielo, patinar)`).
+    **Tu reflejo** (`reflect.js`): gemelos dados vuelta de tu personaje, tu mascota y el alebrije, con la misma malla y los mismos huesos (también en el hielo
+    del lago de patinar). El reflejo del paisaje sigue siendo `mirror.js`.
+  - **Primera visita** (23/12, `#hello` y `src/firststeps.js`): una hoja corta con tres caminos (sumar a tu mascota, una vela a la destacada, recorrer) y después **un
+    renglón por vez** en `#hint`, que se va al hacerlo: caminar, mirar, el botón que cambia, saltar y los pétalos hasta la plazoleta. Se guarda en `huellita.pasos`
+    ('ok' = terminado). «Cómo funciona» (`#help`) sigue en el menú. Si sumás algo que tape la pantalla, agregalo a `busy` en `setupFirstSteps`.
   - **Interfaz "modo juego"** (casi nada fijo en pantalla): arriba a la derecha `#hub-btn` abre la hoja
     de menú `#hub` (íconos grandes; ahí están "acá ahora", tu personaje, la música y todo lo que era
     la barra de abajo, que ya no existe). Abajo a la derecha, **un solo botón de acción** (`#act-btn`):

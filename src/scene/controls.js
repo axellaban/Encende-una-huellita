@@ -95,6 +95,7 @@ export function createControls(camera, dom, colliders, { reduced = false } = {})
   let vYaw = 0;
   let vPitch = 0;
   let lastDrag = -10;
+  let looked = 0; // cuánto giraste la cámara con el dedo (radianes, siempre suma)
   let walkTarget = null;
   let legs = []; // los puntos que faltan para rodear lo que haya en el medio
   let rerouted = false;
@@ -253,6 +254,7 @@ export function createControls(camera, dom, colliders, { reduced = false } = {})
       if (drag.moved && mode !== 'fixed' && !fly) {
         const k = e.pointerType === 'touch' ? 0.0068 : 0.0048;
         yaw -= dx * k;
+        looked += Math.abs(dx * k);
         pitch = clampPitch(pitch + dy * k);
         vYaw = (-dx * k) / dt;
         vPitch = (dy * k) / dt;
@@ -491,6 +493,7 @@ export function createControls(camera, dom, colliders, { reduced = false } = {})
     get flying() { return !!fly; },
     get mode() { return mode; },
     get yaw() { return yaw; },
+    get looked() { return looked; },
     setJoystick: setJoy,
     walkTo(point) {
       if (mode === 'focus') leaveFocus();

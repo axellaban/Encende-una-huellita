@@ -122,7 +122,7 @@
     <button class="return-hall" id="return-hall" hidden aria-label="Volver al salón">🏛️ <span>Volver al salón</span> <b id="return-dist"></b></button>
     <div class="confetti" id="confetti" aria-hidden="true"></div>
 
-    <div class="hint" id="hint"><span class="hand">👆</span><span id="hint-text">Tocá el piso para caminar · Arrastrá para mirar</span></div>
+    <div class="hint gone" id="hint" role="status"><span class="hand">👆</span><span id="hint-text"></span></div>
 
     <!-- ---------- pie (compu) ---------- -->
     <footer class="bottom desk">
@@ -237,10 +237,22 @@
     </div>
 
     <!-- ---------- bienvenida ---------- -->
-    <dialog class="modal" id="help">
+    <!-- La primera vez: por dónde empezar. Lo demás se aprende caminando (src/firststeps.js). -->
+    <dialog class="modal small-modal hello" id="hello">
       <button class="x" data-close aria-label="Cerrar">✕</button>
       <p class="eyebrow">Un lugar para recordar</p>
       <h2>Te damos la <em>bienvenida</em></h2>
+      <p class="sub">¿Por dónde querés empezar?</p>
+      <button class="path main" data-close data-then="add"><span>🐾</span><b>Darle un lugar a mi mascota</b><small>Su foto, su nombre y su historia</small></button>
+      <button class="path" data-close data-then="featured" id="hello-featured"><span>🕯️</span><b>Encenderle una vela a <i id="hello-name">Luca</i></b><small>El primero en tener su luz acá</small></button>
+      <button class="path" data-close><span>🌼</span><b>Recorrer el jardín</b><small>Aprendés mientras caminás</small></button>
+      <p class="hello-foot">¿Estás pasando un momento difícil? <button class="linkish" data-close data-then="guide">La sexta etapa del duelo</button></p>
+    </dialog>
+
+    <dialog class="modal" id="help">
+      <button class="x" data-close aria-label="Cerrar">✕</button>
+      <p class="eyebrow">Un lugar para recordar</p>
+      <h2>Cómo <em>funciona</em></h2>
       <p class="sub">Un jardín tranquilo para recordar a las mascotas que amamos.</p>
       <ul class="steps">
         <li><span>👆</span><div><b>Caminá.</b> Apoyá el pulgar a la izquierda y arrastrá (o tocá el piso). A la derecha, deslizá para mirar. Con la flecha (o tocándote) saltás.</div></li>

@@ -23,7 +23,7 @@ import { connect, myTokens } from './api.js';
 import { downloadDemoBackup } from './migrate.js';
 import { regionsNear, regionAt, TYPES as PLACE_TYPES, mirrorNear } from './scene/regions.js';
 import { crossedTogether, crossedLabel } from './bridge.js';
-import { buildWorld, SPAWN, HALL_CENTER, ROOM_R, uTime, creekZ, CREEK_HALF, onPath, insideHall, inCorridor, onBridge, inWet, groundY, wadeDepth, waterY, setIceLake, onIce } from './scene/world.js';
+import { buildWorld, SPAWN, PLAZA, HALL_CENTER, ROOM_R, uTime, creekZ, CREEK_HALF, onPath, insideHall, inCorridor, onBridge, inWet, groundY, wadeDepth, waterY, setIceLake, onIce } from './scene/world.js';
 import { buildHall, SLOTS_PER_FLOOR, EASEL_POS } from './scene/hall.js';
 import { createControls, createBlocker } from './scene/controls.js';
 import { createLanterns, setXmasLanterns } from './scene/lanterns.js';
@@ -48,6 +48,7 @@ import { createSparkles } from './scene/sparkles.js';
 import { createAir } from './scene/air.js';
 import { createMist } from './scene/mist.js';
 import { FURS, PATTERNS, COATS, EARS, TAILS, EYES, SIZES, SNOUTS, PERSONALITIES } from '../server/looks.js';
+import { createFirstSteps } from './firststeps.js';
 import { arrival, viaRef, myRef, shareUrl, uploadOgCard, drawOgCard, drawKeepsake, OG_VERSION } from './share.js';
 import { contentRect, drawCover } from './photoTrim.js';
 import { createTome } from './scene/tome.js';
@@ -840,7 +841,7 @@ async function buildScene() {
     },
   });
   $('#home-exit').onclick = () => indoors.leave();
-  if (new URLSearchParams(location.search).has('debug')) window.__huellita = { controls, get mount() { return mount; }, get sky() { return sky; }, get mirror() { return mirror; }, get moves() { return moves; }, get butterflies() { return butterflies; }, get jumpFx() { return jumpFx; }, get heaven() { return heaven; }, get sunShade() { return sunShade; }, camera, scene, renderer, get aoPass() { return aoPass; }, THREE, get xmas() { return xmas; }, boardSleigh: () => boardSleigh(), get wings() { return wings; }, boardWings, regions: (x, z, R) => regionsNear(x, z, R), eve: () => { eveTest = true; eveAt = -1e9; }, lanterns, get sleighing() { return sleighing; }, spirits, get offerFx() { return offerFx; }, elevator, get indoors() { return indoors; }, get me() { return me; }, get cold() { return cold; }, get snowballs() { return snowballs; }, throwSnow: () => throwSnow(), findNow: () => { findT = 0; }, get stories() { return stories; }, beginStory: (id) => beginStory(id), invite: () => { inviteIn = 0; }, get world() { return world; }, hall, qualityMonitor, adaptive, get quality() { return activeTierName; }, startWalk: (id) => startWalk(memorials.find((m) => m.id === id)),
+  if (new URLSearchParams(location.search).has('debug')) window.__huellita = { controls, get firstSteps() { return firstSteps; }, get mount() { return mount; }, get sky() { return sky; }, get mirror() { return mirror; }, get moves() { return moves; }, get butterflies() { return butterflies; }, get jumpFx() { return jumpFx; }, get heaven() { return heaven; }, get sunShade() { return sunShade; }, camera, scene, renderer, get aoPass() { return aoPass; }, THREE, get xmas() { return xmas; }, boardSleigh: () => boardSleigh(), get wings() { return wings; }, boardWings, regions: (x, z, R) => regionsNear(x, z, R), eve: () => { eveTest = true; eveAt = -1e9; }, lanterns, get sleighing() { return sleighing; }, spirits, get offerFx() { return offerFx; }, elevator, get indoors() { return indoors; }, get me() { return me; }, get cold() { return cold; }, get snowballs() { return snowballs; }, throwSnow: () => throwSnow(), findNow: () => { findT = 0; }, get stories() { return stories; }, beginStory: (id) => beginStory(id), invite: () => { inviteIn = 0; }, get world() { return world; }, hall, qualityMonitor, adaptive, get quality() { return activeTierName; }, startWalk: (id) => startWalk(memorials.find((m) => m.id === id)),
     goFloor: (f) => goFloor(f, true, true),
     gardenLight: setGardenLight,
     ogCard: async (id) => { const m = memorials.find((x) => x.id === id); return (await drawOgCard(m, photoSrc(m))).toDataURL('image/jpeg', 0.88); } };
@@ -857,6 +858,7 @@ async function buildScene() {
   let hudAway = false;
   let firstFrame = false;
   setupStick();
+  setupFirstSteps();
   mark('armado');
   // Compilar los shaders antes de dibujar el primer cuadro. Con KHR_parallel_shader_compile el navegador los
   // compila todos a la vez sin frenar la página (mientras, llegan la lista y las fotos); si el primer cuadro
@@ -935,6 +937,7 @@ async function buildScene() {
     me.group.position.copy(P.pos);
     me.group.rotation.y = P.heading;
     mountTick(dt, t);
+    firstSteps?.update(dt, t);
     if (mount?.ridden) mount.seatWorld(me.group.position);
     if (sleighing && sleighRide) me.group.quaternion.copy(sleighRide.mode === 'crash' ? sleighRide.thrown.quat : sleighRide.seatQuat);
     me.leashing = !!(walking && spirits.leash.on);
@@ -2732,12 +2735,26 @@ function toast(text, action = null, soft = false) {
   toastTimer = setTimeout(() => { el.hidden = true; }, action ? 5200 : 3400);
 }
 
-let hintTimer;
+// La pista de arriba la maneja `firststeps.js` (sólo en las primeras visitas).
+let firstSteps = null;
 function hideHint() {
-  $('#hint').classList.add('gone');
-  clearTimeout(hintTimer);
+  if (!firstSteps?.on) $('#hint').classList.add('gone');
 }
-$('#hint-text').textContent = coarse ? 'Deslizá a la derecha para mirar alrededor' : 'WASD o clic para caminar · Shift corre · Espacio salta · Arrastrá para mirar';
+// A dónde llevan los pétalos la primera vez: de la ofrenda a la plazoleta, por la puerta del salón.
+function firstGoal() {
+  if (currentFloor() !== 0 || indoors?.on) return null;
+  const z = PLAZA.z;
+  return { x: 0, z, r: 9.5, way: [{ x: 0, z: 3 }, { x: 0, z: z - PLAZA.r - 3 }] };
+}
+function setupFirstSteps() {
+  firstSteps = createFirstSteps({
+    store, coarse, controls, hint: $('#hint'), text: $('#hint-text'), button: $('#act-btn'), action: () => actionNow, goal: firstGoal,
+    busy: () => !introDone || !sheetEl.hidden || !!obit || !!document.querySelector('dialog[open]') || sleighing || !!moves?.on || !!stories?.on || !!indoors?.on || controls.held || controls.mode !== 'follow' || document.body.classList.contains('riding') || document.body.classList.contains('photo-mode'),
+    trail: () => import('./scene/alebrijes.js').then((m) => m.createPetalTrail(scene, { max: 90, ground: (x, z) => (world.colliders.up ? 0 : groundY(x, z)) })),
+  });
+  // Ya conocía el jardín antes de que existieran los primeros pasos.
+  if (store.get('huellita.welcomed') && !store.get('huellita.pasos')) firstSteps.known();
+}
 
 function timeAgo(at) {
   const s = Math.round((Date.now() - at) / 1000);
@@ -3407,6 +3424,7 @@ $$('[data-jar]').forEach((b) => { b.onclick = () => { b.closest('dialog')?.close
   act.onclick = () => {
     if (pressT === -1) { pressT = 0; return; }
     haptic(8);
+    firstSteps?.pressed();
     const c = actionNow;
     if (!c || c.kind === 'gestures') { tray.hidden = !tray.hidden; return; }
     tray.hidden = true;
@@ -5145,6 +5163,7 @@ function skyTick(dt, t) {
     if (sky) { sky.setRegion(near); if (near) sky.setMemorials(memorials, isMine); }
   }
   if (!sky) return;
+  sky.hold = !!obit;
   sky.update(dt, t, P, renderer.domElement.height, camera.aspect, skyEvents);
   const wet = onSkyLake(P.x, P.z);
   const ice = !wet && !sleighing && controls.skating;
@@ -6311,18 +6330,27 @@ function finishIntro() {
   checkCandleHour();
   if (openFromHash()) return;
   // Sin 3D no tiene sentido explicar cómo caminar: el aviso ya ofrece ver las huellitas.
-  if (!store.get('huellita.welcomed') && renderer) {
+  const first = !store.get('huellita.welcomed') && renderer;
+  if (first) {
     store.set('huellita.welcomed', '1');
-    setTimeout(() => $('#help').showModal(), 250);
-  }
-  hintTimer = setTimeout(hideHint, 14_000);
+    const f = memorials.find((m) => m.featured);
+    $('#hello-featured').hidden = !f;
+    if (f) $('#hello-name').textContent = f.name;
+    setTimeout(() => $('#hello').showModal(), 250);
+    firstSteps?.start();
+  } else if (!firstSteps?.start()) hideHint();
   checkMuertos();
   const st = game.visit();
   setTimeout(() => {
+    if (first) return; // la bienvenida va sola, sin avisos encima
     if (NAVIDAD && !sessionStorage.getItem('huellita.navidad.saludo')) {
       try { sessionStorage.setItem('huellita.navidad.saludo', '1'); } catch { /* nada */ }
       toast('🎄 Nieva en el jardín. ¡Feliz Navidad! Hay un árbol enorme en la plazoleta y renos esperándote.');
     } else if (awayMsg) toast(awayMsg);
+    else if (firstSteps?.newcomer === false && !store.get('huellita.nuevo.salto')) {
+      store.set('huellita.nuevo.salto', '1');
+      toast(coarse ? '✨ Nuevo: tocá a tu personaje (o la flecha) y salta' : '✨ Nuevo: con Espacio saltás y con Shift corrés');
+    }
     else if (st.isNew && st.n > 1) toast(`🌙 ${st.n} noches seguidas visitando el jardín`);
   }, 1200);
 }

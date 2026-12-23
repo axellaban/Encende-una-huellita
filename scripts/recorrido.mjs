@@ -115,7 +115,7 @@ async function full(b, tag, dev) {
   const { ctx, p, errs } = await context(b, dev, { welcomed: false });
   const touch = dev !== 'compu' && dev !== 'ultra';
   await enter(p, { welcomed: false });
-  check(tag, 'entrar y bienvenida', await isOpen(p, '#help'));
+  check(tag, 'entrar y bienvenida', await isOpen(p, '#hello'));
   if (dev === 'ultra') check(tag, 'Ultra activo (cielo horneado como luz)', await p.evaluate(() => !!window.__huellita?.scene?.environment));
   // Carga: los shaders de la escena y de los pases de la imagen se precompilan contra el mismo destino que usa
   // cada cuadro (`precompile` y `precompilePasses` en main.js). El primer cuadro sólo compila lo poco que trae la
@@ -125,7 +125,7 @@ async function full(b, tag, dev) {
   const extra = (marks['primer-cuadro'] ?? 0) - (marks.shaders ?? 0);
   check(tag, 'shaders precompilados (el primer cuadro no recompila)', marks.shaders > 0 && extra <= 8, `al precompilar ${marks.shaders}, en el primer cuadro +${extra}`);
   await wait(p, 1200);
-  await tap(p, tag, '#help [data-then="featured"]', 'Conocer a Luca');
+  await tap(p, tag, '#hello-featured', 'Conocer a Luca');
   await wait(p, 6000);
   check(tag, 'visitar a Luca', (await visible(p, '#sheet')) && (await text(p, '#s-name')) === 'Luca');
   // Modo obituario: Luca a pantalla completa, con su nombre, sus visitas y los gestos abajo.
@@ -190,6 +190,10 @@ async function full(b, tag, dev) {
   await p.evaluate(() => document.querySelector('#obit-back').click());
   await wait(p, 2500);
   check(tag, '"‹" vuelve al jardín', await p.evaluate(() => document.querySelector('#obit').hidden && !document.body.classList.contains('sheet-open')));
+  // Primeros pasos: ya sin nada abierto, el primer renglón enseña a caminar; al terminar no vuelven más.
+  const taught = await p.waitForFunction(() => !document.querySelector('#hint').classList.contains('gone') && /camin/i.test(document.querySelector('#hint-text').textContent), null, { timeout: 20000 * SLOW }).then(() => true, () => false);
+  check(tag, 'primeros pasos: enseña a caminar', taught, await p.evaluate(() => document.querySelector('#hint-text').textContent));
+  await p.evaluate(() => window.__huellita.firstSteps.known());
 
   // Sumar una mascota con foto y "cómo era".
   await hub(p, tag, '[data-then="add"]', 'Sumar mascota');
@@ -476,6 +480,46 @@ async function full(b, tag, dev) {
     const d2 = await sky('night');
     await p.evaluate(() => document.querySelector('#opt-sky [data-sky="auto"]').click());
     check(tag, 'el jardín amanece y anochece', d1 && d2, `día ${d1}, noche ${d2}`);
+  }
+
+  // Lejos del jardín: el lago de las constelaciones (se dibuja sola, sale la foto, abre su obituario, te reflejás) y el
+  // alebrije (llega, te subís, galopa, salta planeando y te bajás).
+  if (await p.evaluate(() => !!window.__huellita.xmas?.wonders)) {
+    const at = await p.evaluate(() => { const H = window.__huellita; const r = H.regions(0, 0, 3000).find((q) => q.type === 'espejo');
+      H.controls.placePlayer(new H.THREE.Vector3(r.x + 13, 0, r.z), new H.THREE.Vector3(r.x, 0, r.z)); H.controls.snapFollow(); return [r.x, r.z]; });
+    const ready = await p.waitForFunction(() => !!window.__huellita.sky?.region, null, { timeout: 40000 * SLOW }).then(() => true, () => false);
+    if (ready) await p.evaluate(([x, z]) => { const H = window.__huellita; H.controls.walkTo(new H.THREE.Vector3(x + 1, 0, z)); }, at);
+    const drawn = ready && await p.waitForFunction(() => window.__huellita.sky.current?.m && window.__huellita.sky.medalOut, null, { timeout: 60000 * SLOW }).then(() => true, () => false);
+    check(tag, 'Constelaciones: pisarla la dibuja y sale su foto', drawn, `lago ${ready}`);
+    check(tag, 'Constelaciones: te reflejás en el agua', ready && await p.evaluate(() => window.__huellita.mirror.on));
+    const vis = drawn && await p.waitForFunction(() => document.querySelector('#act-btn').dataset.kind === 'visit', null, { timeout: 15000 * SLOW }).then(() => true, () => false);
+    if (vis) await p.evaluate(() => document.querySelector('#act-btn').click());
+    const openObit = vis && await p.waitForFunction(() => !document.querySelector('#obit').hidden, null, { timeout: 15000 * SLOW }).then(() => true, () => false);
+    check(tag, 'Constelaciones: abre su obituario ahí mismo', openObit, String(vis));
+    if (openObit) { await p.evaluate(() => document.querySelector('#obit-back').click()); await p.waitForFunction(() => document.querySelector('#obit').hidden, null, { timeout: 15000 * SLOW }).catch(() => {}); }
+    await p.evaluate(() => { const H = window.__huellita; H.controls.placePlayer(new H.THREE.Vector3(150, 0, 60), new H.THREE.Vector3(190, 0, 70)); H.controls.snapFollow(); });
+    await p.waitForFunction(() => !!window.__huellita.mount, null, { timeout: 30000 * SLOW }).catch(() => {});
+    const came = await p.evaluate(() => { const M = window.__huellita.mount; if (!M) return false; if (M.state === 'away') M.summon(); return true; })
+      && await p.waitForFunction(() => window.__huellita.mount.state === 'wait', null, { timeout: 60000 * SLOW }).then(() => true, () => false);
+    if (came) await p.evaluate(() => window.__huellita.mount.climb());
+    const up = came && await p.waitForFunction(() => window.__huellita.mount.ridden && !window.__huellita.moves.on, null, { timeout: 40000 * SLOW }).then(() => true, () => false);
+    let ran = 0;
+    let glide = 0;
+    if (up) {
+      const a0 = await p.evaluate(() => { const q = window.__huellita.controls.player.pos; return [q.x, q.z]; });
+      await p.keyboard.down('w');
+      await wait(p, 2500);
+      await p.evaluate(() => window.__huellita.controls.jump());
+      glide = await p.waitForFunction(() => window.__huellita.controls.leap.h > 1.6 && window.__huellita.controls.leap.h, null, { timeout: 12000 * SLOW, polling: 30 }).then((h) => h.jsonValue(), () => 0);
+      await p.keyboard.up('w');
+      ran = await p.evaluate(([x, z]) => { const q = window.__huellita.controls.player.pos; return Math.hypot(q.x - x, q.z - z); }, a0);
+      await p.waitForFunction(() => !window.__huellita.controls.leap.on, null, { timeout: 20000 * SLOW }).catch(() => {});
+      await p.evaluate(() => window.__huellita.mount.getOff());
+    }
+    const off = up && await p.waitForFunction(() => { const H = window.__huellita; return !H.mount.ridden && !H.me.sitting && !H.moves.on && !H.controls.mount; }, null, { timeout: 30000 * SLOW }).then(() => true, () => false);
+    check(tag, 'Alebrije: subir, galopar, saltar planeando y bajar', came && up && ran > 3 && glide > 1.6 && off, `llega ${came}, sube ${up}, corre ${ran.toFixed(1)} m, salta ${Number(glide).toFixed(1)} m, baja ${off}`);
+    await p.evaluate(() => { const H = window.__huellita; H.mount?.drop(); H.controls.placePlayer(new H.THREE.Vector3(0, 0, 24), new H.THREE.Vector3(0, 0, 0)); H.controls.snapFollow(); });
+    await wait(p, 500);
   }
 
   // Navidad: el pueblito (casas alrededor del jardín), patinar en el lago de hielo y el trineo volador.
