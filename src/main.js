@@ -4832,7 +4832,7 @@ async function boardWings() {
       if (all) {
         store.set('huellita.wings.best', String(total));
         toast(`🦋 Las juntaste a todas. ${WING_TIPS[1]}`);
-      } else if (n === 1) toast('🦋 ¡Se sumaron a tu vuelo! Seguí la flechita hasta el próximo enjambre.');
+      } else if (n === 1) toast(out0 ? '🦋 ¡Se sumaron a tu vuelo! Hay más dando vueltas cerca del jardín.' : '🦋 ¡Se sumaron a tu vuelo! Seguí la flechita hasta el próximo enjambre.');
       else if (n === 5) toast(`🦋 ${WING_TIPS[0]}`, null, true);
       else if (n === 9) toast(`🦋 ${WING_TIPS[2]}`, null, true);
     },
