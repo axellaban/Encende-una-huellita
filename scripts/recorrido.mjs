@@ -529,7 +529,7 @@ async function full(b, tag, dev) {
       // Los gestos de cuerpo entero, desde la bandeja: la patita, sentarse en el piso, acostarse a mirar el cielo (y el ángel) y un beso.
       {
         await p.evaluate(() => { const H = window.__huellita; H.controls.placePlayer(new H.THREE.Vector3(-9, 0, 30), new H.THREE.Vector3(-9, 0, 24)); H.controls.snapFollow(); });
-        const petReady = () => p.waitForFunction(() => { const H = window.__huellita; const c = H.spirits.companion; return c && !H.moves.on && !c.d.orb && c.fade > 0.6 && ['follow', 'idle', 'watch', 'rest'].includes(c.state); }, null, { timeout: 30000 * SLOW }).then(() => true, () => false);
+        const petReady = () => p.waitForFunction(() => { const H = window.__huellita; const c = H.spirits.companion; return c && !H.moves.on && !c.d.orb && c.fade > 0.6 && ['follow', 'idle', 'watch', 'rest'].includes(c.state) && c.pos.distanceTo(H.controls.player.pos) < 5; }, null, { timeout: 90000 * SLOW }).then(() => true, () => false);
         const move = async (id, fn) => {
           await petReady();
           await p.evaluate((k) => { const t = document.querySelector('#emote-tray'); if (t.hidden) document.querySelector('#emote-btn').click(); document.querySelector(`#moves [data-move="${k}"]`).click(); }, id);
@@ -939,6 +939,29 @@ async function full(b, tag, dev) {
       return out;
     }, SLOW);
     check(tag, 'Piso 99: bajar en una meseta y volver al salón', sky.fly && sky.offer && sky.down && sky.high && sky.edge && sky.back, JSON.stringify(sky));
+  } else {
+    // El resto del año se baja en las mesetas con las alas. (Sin dibujar.)
+    await p.evaluate(() => { const H = window.__huellita; H.controls.placePlayer(new H.THREE.Vector3(-2, 0, 36), new H.THREE.Vector3(-2, 0, 60)); H.controls.snapFollow(); });
+    await p.waitForFunction(() => document.querySelector('#act-btn')?.dataset.kind === 'wings', null, { timeout: 20000 * SLOW }).catch(() => {});
+    const sky = await p.evaluate(async (slow) => {
+      const H = window.__huellita; const W = H.wings; const draw = H.renderer.render; H.renderer.render = () => {};
+      const until = async (f, ms) => { const t = performance.now(); while (!f() && performance.now() - t < ms * slow) await new Promise((r) => setTimeout(r, 150)); return !!f(); };
+      const out = {};
+      try {
+        document.querySelector('#act-btn').click();
+        out.fly = await until(() => W.flying && !H.moves.on, 45000);
+        W.rig.position.set(0, 40, 110);
+        out.offer = await until(() => !document.querySelector('#sh-land').hidden, 15000);
+        document.querySelector('#sh-land').click();
+        out.down = await until(() => W.mode === 'parked' && !H.sleighing && !H.moves.on && !H.controls.held, 60000);
+        const q = H.controls.player.pos; const it = H.world.colliders.skyAt(q.x, q.z);
+        out.high = !!it && q.y > 3;
+        document.querySelector('#return-hall').click();
+        out.back = await until(() => Math.hypot(q.x, q.z) < 12 && q.y < 1, 20000);
+      } finally { H.renderer.render = draw; }
+      return out;
+    }, SLOW);
+    check(tag, 'Piso 99: bajar en una meseta con las alas y volver al salón', sky.fly && sky.offer && sky.down && sky.high && sky.back, JSON.stringify(sky));
   }
   await p.evaluate(() => window.__huellita.goFloor(0));
   await wait(p, 2500);

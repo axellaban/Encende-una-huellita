@@ -281,7 +281,7 @@ function steam(U, seed, N) {
         float r = length(q) * 2.0;
         q = mat2(cos(vR), -sin(vR), sin(vR), cos(vR)) * q;
         float n = wn(q * 5.0 + vR * 3.0) * 0.6 + wn(q * 11.0 - vR) * 0.4;
-        float a = (1.0 - smoothstep(0.0, 1.0, r + (n - 0.5) * 0.55)) * vA * mix(0.4, 0.66, uDay);
+        float a = (1.0 - smoothstep(0.0, 1.0, r + (n - 0.5) * 0.55)) * vA * mix(0.4, 0.42, uDay);
         if (a < 0.004) discard;
         vec3 c = dayLit(mix(vec3(0.34, 0.4, 0.58), vec3(0.52, 0.56, 0.72), n) * mix(0.62, 1.0, uDay));
         gl_FragColor = vec4(wHaze(min(c, vec3(0.94)), vW), a);

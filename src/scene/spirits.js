@@ -1152,7 +1152,7 @@ export function createSpirits(scene, { blocked, tier }) {
         a.goal = { ...(free[0] || { x: a.pos.x, z: a.pos.z }), speed: 3.4 * a.s, stop: 0.2, face: player.pos };
       },
       tick(a, dt) {
-        if (player.moving) return true;
+        if (player.moving || dist2(a.pos, player.pos) > 6) return true; // caminaste, o ya estás en otro lado
         if (!a.d.on) { if (arrived(a, 0.25) || a.t > 2.6) { a.d.on = a.t; a.goal = null; } else return false; }
         const t = a.t - a.d.on;
         const T = (t % 3.1) / 3.1;

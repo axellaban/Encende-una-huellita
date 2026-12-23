@@ -397,6 +397,39 @@ function terrainMaterial(U) {
           c = mix(c, c * vec3(0.84, 0.95, 1.12), nearK * smoothstep(0.0, 0.7, -wave) * 0.8);
           float grain = hh3(floor(vW * 90.0));
           c *= 1.0 + (grain - 0.5) * 0.05 * nearK * (1.0 - smoothstep(4.0, 12.0, dCam));
+        }
+        // Fuera de Navidad, de cerca: matas de pasto con su sombra, manchones más dorados, la brisa que pasa y florcitas sueltas.
+        float lawn = cap * (1.0 - uSnow) * step(vInfo.z, 1.5) * (1.0 - smoothstep(30.0, 85.0, dCam)) * smoothstep(0.5, 0.85, ng.y);
+        if (lawn > 0.01) {
+          float wind = n3(vec3(vW.xz * 0.11 - vec2(0.82, 0.57) * uTime * 0.35, 2.0));
+          vec2 q = vW.xz + vec2(0.82, 0.57) * wind * 0.22;
+          float tuft = n3(vec3(q.x * 1.1, 1.0, q.y * 1.1)) * 0.4 + n3(vec3(q.x * 5.3, 6.0, q.y * 5.3)) * 0.6;
+          float blade = n3(vec3(dot(q, vec2(0.8, 0.6)) * 19.0, 4.0, dot(q, vec2(-0.6, 0.8)) * 15.0));
+          float fine = 1.0 - smoothstep(7.0, 24.0, dCam);
+          float k = tuft * 0.62 + mix(0.5, blade, fine) * 0.38;
+          vec3 grass = mix(vec3(0.21, 0.4, 0.14), vec3(0.45, 0.64, 0.24), smoothstep(0.2, 0.8, k));
+          grass = mix(grass, grass * vec3(1.3, 1.06, 0.62), smoothstep(0.5, 0.78, n3(vW * 0.16 + 4.0)) * 0.7);
+          grass *= 0.9 + 0.28 * smoothstep(0.42, 0.8, wind);
+          // Florcitas: una cada tanto, en manchones; blancas, amarillas, rosadas y naranjas.
+          vec2 fc = floor(vW.xz / 0.42);
+          float fh = hh3(vec3(fc, 7.0));
+          float patchK = smoothstep(0.5, 0.66, n3(vW * 0.27 + 21.0));
+          if (fh < 0.34 * patchK && dCam < 34.0) {
+            vec2 o = (fract(vW.xz / 0.42) - 0.5 - (vec2(hh3(vec3(fc, 1.0)), hh3(vec3(fc, 2.0))) - 0.5) * 0.6) * 0.42;
+            float r = length(o);
+            float R = 0.05 + 0.03 * hh3(vec3(fc, 3.0));
+            float pet = R * (0.74 + 0.26 * cos(atan(o.y, o.x + 1e-5) * 5.0 + fh * 40.0));
+            float fk = hh3(vec3(fc, 5.0));
+            vec3 fcol = fk < 0.34 ? vec3(0.86, 0.84, 0.78) : fk < 0.56 ? vec3(0.88, 0.66, 0.14) : fk < 0.78 ? vec3(0.84, 0.42, 0.56) : vec3(0.9, 0.42, 0.1);
+            float aa = max(fwidth(r), 0.004);
+            grass *= 1.0 - 0.35 * (1.0 - smoothstep(R, R * 1.9, r));
+            grass = mix(grass, fcol, 1.0 - smoothstep(pet - aa, pet + aa, r));
+            grass = mix(grass, vec3(0.78, 0.5, 0.1), 1.0 - smoothstep(R * 0.26 - aa, R * 0.26 + aa, r));
+          }
+          c = mix(c, grass * (0.42 + 0.78 * sun), lawn);
+        }
+        nearK = max(nearK, lawn);
+        if (nearK > 0.01) {
           // Tu sombra y la de tu mascota, estiradas para el lado contrario al sol.
           vec2 away = -normalize(uSun.xz);
           for (int i = 0; i < 3; i++) {
@@ -405,7 +438,7 @@ function terrainMaterial(U) {
             float al = dot(rr, away) - 0.42;
             float cr2 = dot(rr, vec2(-away.y, away.x));
             float sh = exp(-(al * al * 1.9 + cr2 * cr2 * 10.0)) * 0.5 + exp(-dot(rr, rr) * 14.0) * 0.3;
-            c *= 1.0 - uFeet[i].z * sh * nearK * vec3(0.85, 0.72, 0.52);
+            c *= 1.0 - uFeet[i].z * sh * nearK * mix(vec3(0.85, 0.72, 0.52), vec3(0.62, 0.52, 0.4), step(uSnow, 0.5));
           }
         }
         // Destellos de la nieve al sol: puntitos de cerca, un poco más grandes de lejos.
@@ -498,6 +531,15 @@ function lakeMaterial(U) {
         ice += vec3(0.8) * step(0.9972, hh3(floor(gp))) * (1.0 - smoothstep(0.1, 0.5, length(gf))) * (0.45 + 0.55 * sin(uTime * 2.0 + hh3(floor(gp) + 5.0) * 40.0));
         vec3 c = mix(water, ice, uSnow);
         vec3 shore = mix(vec3(0.34, 0.56, 0.26), vec3(0.78, 0.82, 0.88), uSnow);
+        // Sin nieve: el agua se aclara en la orilla, después piedritas húmedas y recién ahí el pasto (el mismo de la meseta).
+        if (uSnow < 0.5) {
+          float gr = n3(vec3(vW.x * 5.3, 6.0, vW.z * 5.3)) * 0.6 + n3(vec3(vW.x * 1.1, 1.0, vW.z * 1.1)) * 0.4;
+          vec3 pst = mix(vec3(0.21, 0.4, 0.14), vec3(0.45, 0.64, 0.24), smoothstep(0.2, 0.8, gr)) * (0.42 + 0.78 * max(uSun.y, 0.0));
+          float peb = n3(vec3(vW.x * 7.0, 2.0, vW.z * 7.0));
+          vec3 sand = mix(vec3(0.42, 0.37, 0.29), vec3(0.72, 0.66, 0.54), smoothstep(0.3, 0.7, peb));
+          shore = mix(sand, pst, smoothstep(edge + 0.035, edge + 0.075, rr + (gr - 0.5) * 0.05));
+          c = mix(c, vec3(0.3, 0.56, 0.54), smoothstep(edge - 0.2, edge - 0.02, rr) * 0.55);
+        }
         c = mix(c, shore, smoothstep(edge - 0.04, edge + 0.02, rr));
         gl_FragColor = vec4(haze(c, vW), 1.0);
         #include <tonemapping_fragment>
