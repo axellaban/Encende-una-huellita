@@ -12,10 +12,11 @@ import * as THREE from 'three';
 import { gardenLamp } from './gardenlight.js';
 import { createDeer } from './deer.js';
 import {
-  uTime, HALL_CENTER, HALL_RADIUS, ROOM_R, ROOM_WALL_H, ROOM_ARCS, CORRIDOR, corridorFrame, CORRIDOR_DEG, PLAZA, LAMP_SPOTS,
+  uTime, rand, HALL_CENTER, HALL_RADIUS, ROOM_R, ROOM_WALL_H, ROOM_ARCS, CORRIDOR, corridorFrame, CORRIDOR_DEG, PLAZA, LAMP_SPOTS,
   setTerrainY, PATH_HALF, PATH_START, BRIDGE, WIND_DIR, ELEVATOR_POSITIONS, LIFT_DEGS, LIFT_WIDTH, groundY, onPath, inFeature, inWater, insideHall, nearCreek, MEADOW, MEADOW_R, ICE_LAKE, setIceOver } from './world.js';
 import { glowTexture } from './textures.js';
 import { setFrost } from './flora.js';
+import { rockGeometry, mossRock } from './undergrowth.js';
 import { peek } from './peek.js';
 import { createOrnaments } from './ornaments.js';
 import { pineSprigs } from './pine.js';
@@ -229,19 +230,21 @@ export function snowCover(roots) {
     const amt = { value: m.userData.snowAmt ?? (m.side === THREE.DoubleSide ? 0.45 : 1) };
     // Ganchos por material: `snowLift` (suma a cuánto mira para arriba), `snowTint` (multiplica el blanco),
     // `snowGround` (relieve de médanos) y `snowPath` (camino barrido).
-    const { snowLift = '', snowTint = '', snowGround = false, snowPath = '' } = m.userData;
+    // `snowLast`: la nieve va después de todo lo que el material le hace al color (si no, la piedra la vuelve a oscurecer).
+    const { snowLift = '', snowTint = '', snowGround = false, snowPath = '', snowLast = false } = m.userData;
     const frag = (snowPath ? `#define SNOW_PATH ${snowPath}\n` : '') + SNOW_FRAG.replace('SNOW_LIFT', snowLift).replace('SNOW_TINT', snowTint) + (snowGround ? SNOW_DUNE_COLOR : '');
     m.onBeforeCompile = (sh, r) => {
       prev.call(m, sh, r);
       Object.assign(sh.uniforms, SNOW_U, { uSnowCover: cover, uSnowAmt: amt });
       sh.vertexShader = `varying vec3 vSnowW; varying vec3 vSnowN;\n${sh.vertexShader}`
         .replace('#include <worldpos_vertex>', `#include <worldpos_vertex>\n${SNOW_VERT}`);
-      let f = `${SNOW_FRAG_HEAD}${snowGround ? SNOW_DUNE_HEAD : ''}${sh.fragmentShader}`.replace('#include <color_fragment>', `#include <color_fragment>\n${frag}`);
+      let f = `${SNOW_FRAG_HEAD}${snowGround ? SNOW_DUNE_HEAD : ''}${sh.fragmentShader}`;
+      f = snowLast ? f.replace('#include <alphamap_fragment>', `${frag}\n#include <alphamap_fragment>`) : f.replace('#include <color_fragment>', `#include <color_fragment>\n${frag}`);
       if (snowGround) f = f.replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>\n${SNOW_DUNE_NORMAL}`);
       if (m.isMeshStandardMaterial) f = f.replace('#include <metalnessmap_fragment>', `#include <metalnessmap_fragment>\n${SNOW_PBR}`);
       sh.fragmentShader = f.replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>\n${SNOW_GLINT}`);
     };
-    m.customProgramCacheKey = () => `${prevKey ? prevKey.call(m) : prevStr}|nieve2${snowLift}${snowTint}${snowGround}${snowPath}`;
+    m.customProgramCacheKey = () => `${prevKey ? prevKey.call(m) : prevStr}|nieve3${snowLast ? 'u' : ''}${snowLift}${snowTint}${snowGround}${snowPath}`;
     m.needsUpdate = true;
   };
   const walk = (o) => {
@@ -1214,29 +1217,21 @@ function createIceLake(root, colliders, tier, kit, glowTex, reduced) {
     const bank = new THREE.Mesh(ring, snowM);
     g.add(bank);
     // Piedras con nieve y totoras saliendo de la orilla.
-    const stoneGeo = new THREE.DodecahedronGeometry(1, 0);
-    const stoneMat = new THREE.MeshLambertMaterial({ color: '#5d5f6b' });
-    stoneMat.userData.noSnow = true;
     const nS = big ? 26 : 16;
-    const stones = new THREE.InstancedMesh(stoneGeo, stoneMat, nS);
-    const caps = new THREE.InstancedMesh(new THREE.SphereGeometry(1, 8, 5, 0, Math.PI * 2, 0, Math.PI / 2), snowM, nS);
+    const stones = new THREE.InstancedMesh(rockGeometry(rand(611), 0.66, 2), mossRock(), nS);
+    stones.userData.seen = {};
     const o = new THREE.Object3D();
     for (let i = 0; i < nS; i++) {
       const a = (i / nS) * Math.PI * 2 + Math.sin(i * 7.1) * 0.12;
       const r = L.r + 0.35 + ((i * 37) % 10) / 10 * 0.8;
-      const s = 0.18 + ((i * 13) % 7) * 0.04;
-      o.position.set(Math.cos(a) * r, 0.08, Math.sin(a) * r);
-      o.rotation.set(i, i * 2, 0);
-      o.scale.set(s * 1.3, s * 0.8, s);
+      const s = 0.42 + ((i * 13) % 7) * 0.085;
+      o.position.set(Math.cos(a) * r, 0.06, Math.sin(a) * r);
+      o.rotation.set(Math.sin(i * 3.1) * 0.18, i * 2.4, Math.cos(i * 1.7) * 0.18);
+      o.scale.set(s * 1.25, s * (0.85 + ((i * 5) % 4) * 0.1), s);
       o.updateMatrix();
       stones.setMatrixAt(i, o.matrix);
-      o.position.y += s * 0.5;
-      o.rotation.set(0, i, 0);
-      o.scale.set(s * 1.05, s * 0.35, s * 0.85);
-      o.updateMatrix();
-      caps.setMatrixAt(i, o.matrix);
     }
-    g.add(stones, caps);
+    g.add(stones);
     const reedMat = new THREE.MeshLambertMaterial({ color: '#6b5a3a' });
     const headMat = new THREE.MeshLambertMaterial({ color: '#4a2e1c' });
     reedMat.userData.noSnow = headMat.userData.noSnow = true;

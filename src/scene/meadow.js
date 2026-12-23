@@ -204,9 +204,11 @@ export function createMeadow(parent, { tier, ground, allow, lush }) {
         float gd = distance(gw, uC);
         vec2 gm = texture2D(uMask, gw / ${SPAN.toFixed(1)}).rg;
         // Al borde se van achicando (y las de lejos dejan lugar a las tupidas de cerca).
-        float gk = smoothstep(0.16, 0.42, gm.r) * (1.0 - smoothstep(T * 0.36, T * 0.485, gd)) * (1.0 - smoothstep(24.0, 41.0, cameraPosition.y));
         float patchy = mdN(gw * 0.075) * 0.68 + mdN(gw * 0.31 + 7.0) * 0.32;
-        float gh = aK.x * mix(0.42, 1.6, patchy) * mix(0.55, 1.0, gm.r) * gk;
+        float gk = smoothstep(0.16, 0.42, gm.r) * (1.0 - smoothstep(T * 0.36, T * 0.485, gd)) * (1.0 - smoothstep(24.0, 41.0, cameraPosition.y));
+        // En invierno la nieve tapa casi todo: quedan penachos altos de pasto seco, enteros y en grupos (no puntas sueltas).
+        gk *= mix(1.0, step(aK.w, 0.46) * smoothstep(0.47, 0.6, patchy), uFrost);
+        float gh = aK.x * mix(mix(0.42, 1.6, patchy), 0.95 + aO.w * 0.7, uFrost) * mix(0.55, 1.0, gm.r) * gk;
         float cs = cos(aO.z), sn = sin(aO.z);
         mat2 rot = mat2(cs, -sn, sn, cs);
         vec3 transformed = vec3(rot * position.xz * aK.y * mix(0.4, 1.0, gk), position.y * gh);
@@ -217,7 +219,7 @@ export function createMeadow(parent, { tier, ground, allow, lush }) {
         transformed.x += bend * 0.2;
         transformed.z += bend * 0.14;
         transformed.y -= bend * 0.05;
-        transformed.y -= 0.11 * uFrost * gk; // en invierno la nieve tapa el pie de la mata
+        transformed.y -= 0.06 * uFrost * gk; // el pie, metido en la nieve
         for (int i = 0; i < 4; i++) {
           vec2 away = gw - uFeet[i].xy;
           float fd = length(away);
@@ -233,6 +235,7 @@ export function createMeadow(parent, { tier, ground, allow, lush }) {
         float pick = fract(aO.w * 7.31 + aPl.z * 0.37);
         float bloomy = mdN(gw * 0.06 + 31.0);
         vCell = pick < 0.55 ? 0.0 : pick < 0.8 ? 2.0 : bloomy > 0.6 ? 3.0 : patchy > 0.6 && bloomy < 0.42 && pick > 0.9 ? 1.0 : pick < 0.9 ? 2.0 : 0.0;
+        if (uFrost > 0.5) vCell = pick < 0.62 ? 1.0 : pick < 0.86 ? 0.0 : 2.0;
         vTan = normalize(normalMatrix * vec3(rot * aPl.xy, 0.0).xzy);
         vMV = vec3(aO.w, aK.w, bloomy);
         vMW = vec2(mdN(gw * 0.047 + 11.0) * 0.72 + mdN(gw * 0.19 + 3.0) * 0.28, mdN(gw * 0.036 + 53.0) * 0.75 + mdN(gw * 0.21 + 23.0) * 0.25);`)
@@ -270,11 +273,11 @@ uniform float uFrost; uniform float uDay; uniform vec3 uBase; uniform vec3 uMoon
           // El viento se ve pasar: la ráfaga da vuelta las puntas y brillan.
           c *= 1.0 + vG.z * t * 0.55;
           // Invierno: pasto seco y dorado con la punta escarchada, que asoma de la nieve.
-          vec3 dry = mix(vec3(0.42, 0.29, 0.14), vec3(0.4, 0.36, 0.3), vMV.x) * mix(0.55, 1.3, l);
-          vec3 cold = mix(dry, vec3(0.8, 0.87, 1.0), smoothstep(0.4, 0.95, t + (l - 0.45) * 0.4 + mdT.b * 0.4) * 0.8);
+          vec3 dry = mix(vec3(0.2, 0.1, 0.045), mix(vec3(0.86, 0.56, 0.22), vec3(0.8, 0.62, 0.36), vMV.x), clamp(t * 0.75 + l * 0.35, 0.0, 1.0)) * mix(0.62, 1.12, l);
+          vec3 cold = mix(dry, vec3(0.9, 0.94, 1.0), smoothstep(0.8, 1.15, t + (l - 0.5) * 0.45 + mdT.b * 0.1) * 0.75);
           c = mix(c, cold, uFrost);
           vec3 low = mix(uBase * mix(vec3(1.0, 0.9, 0.75), vec3(1.0), vG.w) * 0.8, vec3(0.86, 0.89, 0.98) * 0.92, uFrost);
-          diffuseColor.rgb = mix(low, c, smoothstep(mix(0.0, 0.2, uFrost), mix(0.34, 0.55, uFrost), t));
+          diffuseColor.rgb = mix(low, c, mix(smoothstep(0.0, 0.34, t), 1.0, uFrost));
         }`)
       // Cada hoja mira para su lado: la luz corre por la mata en vez de ser un recorte plano.
       .replace('#include <normal_fragment_begin>', `float faceDirection = 1.0;
@@ -289,7 +292,7 @@ uniform float uFrost; uniform float uDay; uniform vec3 uBase; uniform vec3 uMoon
           totalEmissiveRadiance += diffuseColor.rgb * vG.x * (0.1 + 0.5 * thru * thru * mix(0.35, 0.9, uDay)) * (1.0 - 0.6 * uFrost);
         }`);
   };
-  mat.customProgramCacheKey = () => 'pradera-2';
+  mat.customProgramCacheKey = () => 'pradera-3';
   const mesh = new THREE.Mesh(geo, mat);
   mesh.frustumCulled = false;
   mesh.name = 'pradera';

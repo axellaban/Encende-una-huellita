@@ -2,7 +2,7 @@
 // camino con balizas, faroles, bancos y luciérnagas. Todo procedural (sin modelos ni imágenes externas).
 import { salon } from './salonlight.js';
 import { gardenLamp, gardenShade } from './gardenlight.js';
-import { createUndergrowth, createIvy } from './undergrowth.js';
+import { createUndergrowth, createIvy, mossRock, rockGeometry } from './undergrowth.js';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { grassTexture, stoneTexture, woodTexture, floorTexture, glowTexture, blobShadowTexture, moonTexture } from './textures.js';
@@ -1437,21 +1437,19 @@ export function buildWorld(scene, tier, kit = null) {
 
   // ---------- canteros y estanque ----------
   {
-    const stoneMat = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true });
+    // Las mismas piedras gastadas y con musgo del monte bajo, en cinco formas.
+    const rr = rand(4242);
+    const ROCKS = Array.from({ length: 5 }, () => rockGeometry(rr, 0.8, tier.bloom ? 2 : 1));
     const soilMat = new THREE.MeshLambertMaterial({ color: '#3a2a20', emissive: '#120a06' });
     const stoneRing = (cx, cz, rad, n, size) => {
       const parts = [];
       for (let i = 0; i < n; i++) {
         const a = (i / n) * Math.PI * 2 + r() * 0.1;
-        const g = new THREE.DodecahedronGeometry(size * (0.8 + r() * 0.5), 0); // ya viene sin índice
-        g.deleteAttribute('uv');
-        g.scale(1.3, 0.7 + r() * 0.3, 1);
-        g.rotateY(-a);
-        g.translate(cx + Math.cos(a) * rad, size * 0.4, cz + Math.sin(a) * rad);
-        const c = new THREE.Color('#8f8794').multiplyScalar(0.8 + r() * 0.35);
-        const arr = new Float32Array(g.attributes.position.count * 3);
-        for (let v = 0; v < g.attributes.position.count; v++) c.toArray(arr, v * 3);
-        g.setAttribute('color', new THREE.BufferAttribute(arr, 3));
+        const s = size * 2.1 * (0.8 + r() * 0.5);
+        const g = ROCKS[i % 5].clone().rotateY(i * 1.9);
+        g.scale(s * 1.25, s * (0.85 + r() * 0.35), s);
+        g.rotateY(-a - (r() - 0.5) * 0.5);
+        g.translate(cx + Math.cos(a) * rad, -size * 0.15, cz + Math.sin(a) * rad);
         parts.push(g);
       }
       return parts;
@@ -1495,7 +1493,7 @@ export function buildWorld(scene, tier, kit = null) {
     groundRoot.add(fm);
     // Estanque: agua oscura que brilla con la luna, borde de piedras, nenúfares y juncos.
     stones.push(...stoneRing(POND.x, POND.z, POND.r + 0.1, 30, 0.16));
-    groundRoot.add(new THREE.Mesh(mergeGeometries(stones), stoneMat));
+    groundRoot.add(new THREE.Mesh(mergeGeometries(stones), mossRock()));
     const pondWater = new THREE.Mesh(new THREE.CircleGeometry(POND.r, tier.ultra ? 64 : 40).rotateX(-Math.PI / 2), pondMaterial());
     wantsMirror(pondWater);
     pondWater.position.set(POND.x, 0.04, POND.z);
@@ -1551,21 +1549,7 @@ export function buildWorld(scene, tier, kit = null) {
 
     const water = createOpenWater(groundRoot, { tier, fog: scene.fog, moon: new THREE.Vector3(-150, 150, -300), uTime, uFrost, dry: (x, z) => !!iceOver && iceOver(x, z) });
 
-    const stoneUnitGeo = new THREE.DodecahedronGeometry(0.24, 0);
-    stoneUnitGeo.scale(1.3, 0.55, 1.1);
-    const stoneReflectionMat = new THREE.MeshLambertMaterial({ color: '#7a7480', flatShading: true });
-    stoneReflectionMat.onBeforeCompile = (sh) => {
-      sh.uniforms.uTime = uTime;
-      sh.vertexShader = `varying vec3 vStPos;\n${sh.vertexShader}`.replace('#include <project_vertex>', 'vec4 sp = modelMatrix * vec4(transformed, 1.0);\n#ifdef USE_INSTANCING\n  sp = modelMatrix * instanceMatrix * vec4(transformed, 1.0);\n#endif\n  vStPos = sp.xyz;\n#include <project_vertex>');
-      sh.fragmentShader = `uniform float uTime;\nvarying vec3 vStPos;\n${sh.fragmentShader}`.replace(
-        '#include <emissivemap_fragment>',
-        `#include <emissivemap_fragment>
-         float caust = 0.5 + 0.5 * sin(uTime * 2.4 + vStPos.x * 3.8 - vStPos.z * 3.1);
-         totalEmissiveRadiance += vec3(0.08, 0.58, 0.92) * caust * 0.25;`,
-      );
-    };
-    stoneReflectionMat.customProgramCacheKey = () => 'stone-caustic-1';
-    const openStones = new THREE.InstancedMesh(stoneUnitGeo, stoneReflectionMat, MAX_STONES);
+    const openStones = new THREE.InstancedMesh(rockGeometry(rand(88), 0.6, tier.bloom ? 2 : 1).scale(0.66, 0.62, 0.6), mossRock(), MAX_STONES);
     openStones.frustumCulled = false;
     openStones.userData.seen = { tiny: 0.0016 };
 

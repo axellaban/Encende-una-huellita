@@ -247,8 +247,9 @@ function mist(r) {
   for (let i = 0; i < 5; i++) blade(o, { yaw: i * 2.399, len: 0.2, wid: 0.05, rise: 0.12, droop: 0.06, seg: 2, fold: 0.1, cell: 'punta', col: '#3c6a48', tip: '#7ba46a' });
   return bake(o);
 }
-function rockGeometry(r, squash) {
-  const g = new THREE.IcosahedronGeometry(0.5, 3);
+// `v`: cuántas vueltas de detalle (3 para verla de cerca).
+export function rockGeometry(r, squash, v3 = 3) {
+  const g = new THREE.IcosahedronGeometry(0.5, v3);
   const p = g.attributes.position;
   const v = V();
   const s = r() * 50;
@@ -345,6 +346,7 @@ export function mossRock() {
   if (rockMat) return rockMat;
   const m = new THREE.MeshLambertMaterial({ color: '#ffffff' });
   m.userData.snowCover = 0.8;
+  m.userData.snowLast = true;
   m.onBeforeCompile = (sh) => {
     sh.uniforms.uFrost = uFrost;
     sh.vertexShader = `varying vec3 vRkP; varying vec3 vRkN; varying vec3 vRkR;\n${sh.vertexShader}`

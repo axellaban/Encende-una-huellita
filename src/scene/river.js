@@ -4,9 +4,9 @@
 // del cielo, pétalos y velitas que flotan, y bruma.
 import * as THREE from 'three';
 import { gatePillar } from './pillar.js';
-import { mossRock } from './undergrowth.js';
+import { mossRock, rockGeometry } from './undergrowth.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { CREEK_HALF, BRIDGE, creekZ, uTime, lampGlass, riverLevel, riverBed } from './world.js';
+import { CREEK_HALF, BRIDGE, creekZ, uTime, lampGlass, riverLevel, riverBed, rand } from './world.js';
 import { peek } from './peek.js';
 import { DAY_U, DAY_GLSL } from './daylight.js';
 import { WATER_GLSL } from './waterfx.js';
@@ -327,7 +327,10 @@ export function buildRiver({ ground, animated, colliders, r, density = 1, kit = 
   // ---------- piedras en la orilla y algunas en el agua ----------
   {
     const stones = [];
-    const pal = ['#7d7682', '#8c8478', '#5f5a63', '#9a9184'].map((c) => new THREE.Color(c));
+    // Las mismas piedras gastadas del monte bajo (undergrowth.js), en ocho formas: chicas livianas y grandes con más detalle.
+    const rr = rand(977);
+    const small = Array.from({ length: 5 }, () => rockGeometry(rr, 0.62, 1));
+    const large = Array.from({ length: 3 }, () => rockGeometry(rr, 0.72, 2));
     for (let i = 0; i < 300 * density; i++) {
       const t = r();
       const sd = (r() < 0.5 ? -1 : 1) * (widthAt(t) + (r() < 0.25 ? -0.4 - r() * 0.6 : 0.1 + r() * 0.9));
@@ -335,44 +338,20 @@ export function buildRiver({ ground, animated, colliders, r, density = 1, kit = 
       if (nearBridge(p.x, p.z)) continue;
       const wet = Math.abs(sd) < widthAt(t);
       const big = r() < 0.12;
-      const sg = new THREE.DodecahedronGeometry((big ? 0.32 : 0.1) + r() * (big ? 0.3 : 0.16), big ? 1 : 0); // ya viene sin índice
-      sg.deleteAttribute('uv');
-      sg.scale(1 + r() * 0.5, wet ? 0.7 + r() * 0.3 : 0.45 + r() * 0.3, 1 + r() * 0.4);
+      const s = ((big ? 0.32 : 0.1) + r() * (big ? 0.3 : 0.16)) * 2.1;
+      const sg = (big ? large[i % 3] : small[i % 5]).clone();
+      sg.scale(s * (1 + r() * 0.5), s * (0.85 + r() * 0.35), s * (1 + r() * 0.4));
       sg.rotateY(r() * 6);
-      sg.translate(p.x, wet ? riverLevel(p.x) - 0.06 : riverBed(Math.min(0, widthAt(t) - Math.abs(sd)), p.x) + 0.02, p.z);
-      const c = pal[i % pal.length].clone().multiplyScalar((wet ? 0.45 : 0.85) + r() * 0.3);
-      const arr = new Float32Array(sg.attributes.position.count * 3);
-      for (let v = 0; v < sg.attributes.position.count; v++) {
-        // Musgo arriba de las piedras grandes.
-        const top = sg.attributes.position.getY(v) > 0.18 && big;
-        (top ? new THREE.Color('#4f6a3a') : c).toArray(arr, v * 3);
-      }
-      sg.setAttribute('color', new THREE.BufferAttribute(arr, 3));
+      sg.translate(p.x, (wet ? riverLevel(p.x) - 0.06 : riverBed(Math.min(0, widthAt(t) - Math.abs(sd)), p.x)) - s * 0.08, p.z);
       stones.push(sg);
     }
     // Las grandes de adentro del agua (las que abren la corriente).
-    for (const k of rocks) {
-      const sg = new THREE.IcosahedronGeometry(k.z, 2);
-      sg.deleteAttribute('uv');
-      const ps = sg.attributes.position;
-      const arr = new Float32Array(ps.count * 3);
-      const c = new THREE.Color();
-      for (let v = 0; v < ps.count; v++) {
-        const x = ps.getX(v) / k.z;
-        const y = ps.getY(v) / k.z;
-        const z = ps.getZ(v) / k.z;
-        const b = 1 + 0.16 * Math.sin(x * 3.1 + k.x) * Math.cos(z * 2.7 + k.y) + 0.07 * Math.sin(y * 7 + x * 5);
-        ps.setXYZ(v, x * k.z * b * 1.15, Math.max(-0.2, y * k.z * b * 0.8), z * k.z * b);
-        // Mojada y oscura contra el agua, clara arriba.
-        c.set('#8d8790').multiplyScalar(0.34 + 0.62 * THREE.MathUtils.smoothstep(ps.getY(v), 0.05, 0.16));
-        if (y > 0.55 && b > 1.02) c.lerp(new THREE.Color('#4f6a3a'), 0.6);
-        c.toArray(arr, v * 3);
-      }
-      sg.computeVertexNormals();
-      sg.setAttribute('color', new THREE.BufferAttribute(arr, 3));
-      stones.push(sg.translate(k.x, riverLevel(k.x) - 0.015, k.y));
-    }
-    ground.add(new THREE.Mesh(mergeGeometries(stones), new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true })));
+    rocks.forEach((k, i) => {
+      const sg = large[i % 3].clone().rotateY(k.x * 3 + k.y);
+      sg.scale(k.z * 2.3, k.z * 2.1, k.z * 2.15);
+      stones.push(sg.translate(k.x, riverLevel(k.x) - k.z * 0.42, k.y));
+    });
+    ground.add(new THREE.Mesh(mergeGeometries(stones), mossRock()));
   }
 
   // ---------- juncos y totoras que se mecen ----------

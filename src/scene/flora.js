@@ -376,6 +376,7 @@ export function barkMaterial() {
   if (barkMat) return barkMat;
   barkMat = new THREE.MeshLambertMaterial({ color: '#6f5a48', emissive: '#100c0a' });
   barkMat.userData.snowCover = 0.5;
+  barkMat.userData.snowLast = true;
   barkMat.onBeforeCompile = (sh) => {
     sh.uniforms.uTime = uTime;
     // El tronco se dobla con la misma cuenta que la copa: las ramas no se despegan de las hojas.
