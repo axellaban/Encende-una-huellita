@@ -93,7 +93,7 @@ ofrenda, encendé una vela, dejá flores y firmá su libro de visitas.
   troncos para sentarse, mantas, tazas de chocolate humeante y carámbanos en el muro.
   Además, un **trineo volador** al que te subís (con tu mascota al lado, si la estás paseando) para volar para cualquier
   lado, subir bien alto, hacer la vuelta al mundo y piruetas, y juntar estrellas en el cielo (y otro en el piso 99, para volar por un valle nevado infinito de montañas y
-  cascadas), un **lago de hielo para patinar** y un **pueblito** de casitas con ventanas encendidas alrededor del
+  cascadas), un **lago de hielo para patinar**, un **trencito a vapor** que da la vuelta con chocolate y las fotos de todos, y un **pueblito** de casitas con ventanas encendidas alrededor del
   jardín y en las afueras, con humo en las chimeneas.
 - **El jardín vive**: amanece y anochece con la hora de tu reloj (en Opciones → «Cielo del jardín» se puede elegir otra); paseando, tu
   mascota olfatea algo, escarba y **te trae cositas** que quedan guardadas en «Lo que me trajo»; en la nieve se pueden **tirar bolas de
@@ -255,6 +255,7 @@ src/scene/muertos.js    Papel picado, cempasúchil, calaveritas, pan de muerto, 
 src/firststeps.js       Primera visita: un renglón por vez
 src/mount.js            El alebrije de luz que te lleva por el mundo infinito
 src/scene/skylake.js    El lago de las constelaciones (cada huellita, una)
+src/scene/train.js      El trencito (con rails.js, el recorrido, y src/railway.js, el viaje)
 src/scene/reflect.js    Tu reflejo en el agua y en el hielo
 src/scene/sunshade.js   Sombras del sol y de la luna
 src/scene/clouds.js     Nubes de algodón del cielo del jardín

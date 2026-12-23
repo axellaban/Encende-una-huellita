@@ -90,6 +90,14 @@ Node 22. Sin dependencias de servidor (sólo `three` y `vite`).
     el centro; si no sumaste a nadie, hay una libre que invita. No hay puntaje. Se camina, no se patina (`setIceOver(hielo, patinar)`).
     **Tu reflejo** (`reflect.js`): gemelos dados vuelta de tu personaje, tu mascota y el alebrije, con la misma malla y los mismos huesos (también en el hielo
     del lago de patinar). El reflejo del paisaje sigue siendo `mirror.js`.
+  - **El trencito** (23/12, sólo Navidad; `src/scene/rails.js` = el recorrido, `src/scene/train.js` = vía, puentes, estación y vagones, `src/railway.js`
+    = llamarlo, subir, viajar y bajarse; se baja recién al acercarte o desde el menú). Una vuelta por el pueblito con las fotos de las huellitas en los
+    vagones y una taza de chocolate en la mano; tu mascota va sentada al lado. `createRailway` devuelve `{ update, action, call, board, whistle, drop… }`.
+    Mientras viajás: `body.en-tren` esconde lo que sobra, la palanca no camina, tocar el tren hace sonar el silbato y arrastrar mira para los costados
+    (`controls.turnView`). Si algo te teletransporta, `drop()` te suelta solo. `gone` = la estación de la que acaba de salir (sin eso volvía a frenar ahí).
+    Todo lo repetido (durmientes, tablas) sale de `plank()`: 18 triángulos. `onRails(x, z)` le deja lugar en el pueblito y la pradera. Lo que se mueve
+    lleva la nieve modelada y `noSnow` (`snowCover` usa coordenadas del mundo). Aviso de la primera vez: `huellita.tren`. En pruebas:
+    `__huellita.goTrain()`, `__huellita.train`.
   - **Primera visita** (23/12, `#hello` y `src/firststeps.js`): una hoja corta con tres caminos (sumar a tu mascota, una vela a la destacada, recorrer) y después **un
     renglón por vez** en `#hint`, que se va al hacerlo: caminar, mirar, el botón que cambia, saltar y los pétalos hasta la plazoleta. Se guarda en `huellita.pasos`
     ('ok' = terminado). «Cómo funciona» (`#help`) sigue en el menú. Si sumás algo que tape la pantalla, agregalo a `busy` en `setupFirstSteps`.
@@ -121,6 +129,7 @@ Node 22. Sin dependencias de servidor (sólo `three` y `vite`).
     (`setK(k)` desde `heaven.js`). La Vía Láctea, las nebulosas y los cirros están en el shader del
     cielo de `world.js`. `watercolor.js`: el pase final de acuarela (Opciones → Estilo acuarela).
   - `src/floors.js`: nombres propios de los 99 pisos y de los 10 pasillos (no usar los del original).
+  - Fotos en 3D: siempre con `photoMaterial()` (`hall.js`), que guarda un poco lo muy claro: si no, el brillo de la escena quema la foto.
   - Muro: cada lugar ocupado es una ventanita con postigos (un solo `InstancedMesh`, `updateShutters`).
   - **Modo obituario** (`#obit` en `index.html`, `setObit`/`fillObit`/`obitShot` en `main.js`): abrir una
     huellita la muestra a pantalla completa: el nicho en 3D encuadrado entre la cabecera (nombre, años,
@@ -534,6 +543,7 @@ Node 22. Sin dependencias de servidor (sólo `three` y `vite`).
     por un lado de la copa y sale por el otro. La corteza usa la misma cuenta: si se cambia una, las ramas se despegan de las hojas.
     **Pinares del mundo abierto** (`wonders.js`): a menos de 46 m (`PINE_NEAR`) cada pino es de ramas con agujas (`pineNearGeometry`, con
     `sprigTexture` de `pine.js`); más lejos, el liviano de siempre. El cambio lo decide el shader por instancia.
+    Los de al lado de las casas son los mismos (`village.onFirs` → `wonders.firs`); los lisos del paquete (`pine_snow`) quedan escondidos, sólo para dar sombra.
     Los bancos de bruma (`mist.js`) se abren a menos de ~70 m: si no, cortan los árboles que los cruzan.
     Faroles: `lampGlass()` en `world.js` (vidrio cálido con degradé, no un cubo blanco) y charcos de luz en la nieve.
   - **Dibujar menos** (23/12; todos los niveles). El celular dibuja un tercio de lo que dibujaba (plazoleta: de 2.100 dibujos y 2,8 M de triángulos a
@@ -547,7 +557,10 @@ Node 22. Sin dependencias de servidor (sólo `three` y `vite`).
     (5) `lod.js` (`farGeometry`): la manada de lejos con la cuarta parte de los triángulos. La pradera se recorta por parcelas (`crop` en `meadow.js`).
   - **Nubes** (23/12, `src/scene/clouds.js`): cúmulos esculpidos en una textura (rojo: luz de arriba; verde: hacia qué costado mira; azul: espesor) que lee el
     shader del cielo: el sol las ilumina del lado que corresponde y a la tarde se doran. Se arman de a 2 ms por cuadro después de entrar y aparecen de
-    a poco. En `daylight.js` hay un paso más, `LATE` (18 h): del celeste al naranja directo se pasaba por gris. De día la viñeta casi desaparece (`--vig`).
+    a poco. **Pisos altos**: `looseClouds()` esculpe cuatro cúmulos sueltos y `looseCumulus` (`heaven.js`) los pone alrededor, dos capas por nube, en un solo
+    dibujo (antes eran bolas con facetas: 280.000 triángulos). El mar de nubes tiene copetes de cerca y la sombra tuya y de tu mascota (`uFeet`); va con
+    `renderOrder` 0,5: después de las sombras de contacto (1) las tapaba. Pingüinos y muñecos de nieve: `addShade` en `penguins.js`.
+    En `daylight.js` hay un paso más, `LATE` (18 h): del celeste al naranja directo se pasaba por gris. De día la viñeta casi desaparece (`--vig`).
   - **Troncos y piedras** (23/12): `limb()` en `flora.js` armaba las caras para adentro (se veía la pared de atrás: parecía metal y la nieve quedaba
     abajo). Si armás geometría a mano, fijate que las caras miren para afuera. Todas las piedras del jardín salen de `rockGeometry` + `mossRock`
     (`undergrowth.js`). En `snowCover`: `userData.snowLast` pone la nieve después de que el material pinta, y `snowAfter` es GLSL para alisar abajo.
