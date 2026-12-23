@@ -12,6 +12,7 @@ import { createMountains, setTerrainOn, terrainHeight } from './mountains.js';
 import { greenPlaces, lakeInside, lakeNear, mirrorNear } from './regions.js';
 import { createWonders } from './wonders.js';
 import { createVillage, planVillage } from './village.js';
+import { createWingSpot } from './wingspot.js';
 import { MOON, createFarRange, widenGround } from './horizon.js';
 
 export function createWilds(scene, { tier, colliders, world, pixelRatio = 1, reduced = false }) {
@@ -29,11 +30,13 @@ export function createWilds(scene, { tier, colliders, world, pixelRatio = 1, red
   setIceOver((x, z) => lakeNear(x, z, 3) || mirrorNear(x, z, 5), () => false);
   setLakeWet(lakeInside);
   const wonders = createWonders(root, { tier, fog: scene.fog, moon: MOON, colliders, houses: plan.houseNear, cellHouses: plan.cellHouses, ring: plan.ring });
+  const ring = createWingSpot(root); // las alas de monarca: el resto del año se vuela con ellas
   const pickables = [];
   let village = null;
   let rise = 1; // las casitas asoman de a poco cuando llegan
   return {
     wonders,
+    ring,
     root,
     mountains,
     pickables,
@@ -53,7 +56,7 @@ export function createWilds(scene, { tier, colliders, world, pixelRatio = 1, red
     snowTargets: () => [],
     setTopFloor() {},
     update(dt, t, camPos, player, indoor = false, up = false) {
-      if (!up) mountains.update(camPos, scene.fog);
+      if (!up) { mountains.update(camPos, scene.fog); ring.update(t); }
       if (village) {
         village.update(player ? player.x : camPos.x, player ? player.z : camPos.z, up);
         if (rise < 1) { rise = Math.min(1, rise + dt / 2.6); village.group.position.y = -9 * (1 - rise) ** 3; }

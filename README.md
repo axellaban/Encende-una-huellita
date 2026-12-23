@@ -85,7 +85,8 @@ ofrenda, encendé una vela, dejá flores y firmá su libro de visitas.
 - **Estilo acuarela** (opcional, se prende en Opciones): todo parece pintado a mano (papel, pigmento en
   los bordes, lavados de color).
 - **Alas de mariposa** (piso 99): saltás de la terraza y planeás entre agujas de piedra y árboles en flor, con las monarcas que se
-  suman a tu vuelo y tu mascota al lado.
+  suman a tu vuelo y tu mascota al lado. Fuera de Navidad, otras alas te esperan en un círculo de flores del jardín: se vuela por
+  todo el mundo de afuera, se baja donde quieras y se vuelve.
 - **Navidad** (del 1/12 al 6/1, se apaga en Opciones): nieva, todo se cubre de nieve, un árbol gigante con
   luces y estrella en la plazoleta, renos con trineo, muñecos de nieve, coronas, bastones y aurora en el cielo;
   las pisadas quedan marcadas en la nieve, de vez en cuando un trineo cruza el cielo de noche por delante de la luna,

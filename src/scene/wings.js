@@ -6,10 +6,14 @@
 // se choca: las paredes y las copas te desvían y las nubes te devuelven para arriba.
 //
 // Por fuera se maneja igual que un trineo (sleighride.js): mismas funciones, así la pantalla del vuelo sirve para los dos.
+//
+// Fuera de Navidad también se vuela desde el jardín: `from(lugar, rumbo, aire)` con el aire de groundair.js. Ahí el piso es el
+// pasto (se lo puede rozar), se baja en cualquier claro (`land`) y «Volver» trae hasta el círculo de cempasúchil.
 import * as THREE from 'three';
 import { monarchTexture, wingGeometry } from './monarch.js';
 import { uTime, rand, HALL_CENTER } from './world.js';
 import { valleyClearance, valleyNearest } from './valley.js';
+import { DAY_U } from './daylight.js';
 
 const SWARMS = 12;
 const TRAIL = 16; // el camino por el que te acompañan los enjambres: de adelante tuyo hasta apenas atrás
@@ -160,8 +164,9 @@ export function createWings(scene, { low = false, reduced = false, flutter = () 
   one.instanceCount = N;
   const uSw = { value: Array.from({ length: SWARMS }, () => new THREE.Vector4(0, -900, 0, 0)) }; // xyz y cuánto se sumó a la estela
   const uTr = { value: Array.from({ length: TRAIL }, () => new THREE.Vector3()) };
+  const uLit = { value: 1 }; // de noche, en el jardín, las alas brillan menos
   const bug = new THREE.Mesh(one, new THREE.ShaderMaterial({
-    uniforms: { uTime, uSw, uTr, map: { value: tex } },
+    uniforms: { uTime, uSw, uTr, uLit, map: { value: tex } },
     side: THREE.DoubleSide,
     vertexShader: `uniform float uTime; uniform vec4 uSw[${SWARMS}]; uniform vec3 uTr[${TRAIL}];
       attribute vec4 aS; attribute float aW; varying vec2 vUv; varying float vD;
@@ -199,12 +204,13 @@ export function createWings(scene, { low = false, reduced = false, flutter = () 
         vD = -v.z;
         gl_Position = projectionMatrix * v;
       }`,
-    fragmentShader: `uniform sampler2D map; varying vec2 vUv; varying float vD;
+    fragmentShader: `uniform sampler2D map; uniform float uLit; varying vec2 vUv; varying float vD;
       void main(){
         vec4 c = texture2D(map, vUv);
         if (c.a < 0.5) discard;
         // Las alas dejan pasar el sol: un poco de luz propia, y de lejos más, para que el enjambre se vea.
         gl_FragColor = vec4(c.rgb * (1.05 + 0.5 * smoothstep(20.0, 120.0, vD)) + vec3(0.03, 0.02, 0.03), 1.0);
+        gl_FragColor.rgb *= uLit;
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
       }`,
@@ -215,6 +221,9 @@ export function createWings(scene, { low = false, reduced = false, flutter = () 
 
   // ---------- el vuelo ----------
   const home = new THREE.Vector3();
+  const base = new THREE.Vector3(); // el círculo del jardín
+  let G = null; // el aire del jardín (groundair.js), o null: el valle del cielo
+  let odo = 0;
   const rig = new THREE.Object3D(); // el centro del cuerpo
   const f = { mode: 'parked', t: 0, v: 0, pitch: 0, bank: 0, yawVel: 0, flapT: 0, flapK: 0, open: 0, roll: -1, dir: 1, loop: -1, tricks: 0, onStar: null, onDone: null, beat: 0, climb: 0 };
   let heading = 0;
@@ -234,6 +243,17 @@ export function createWings(scene, { low = false, reduced = false, flutter = () 
     const a0 = Math.atan2(home.x - HALL_CENTER.x, home.z - HALL_CENTER.z);
     swarms.forEach((s, i) => {
       const k = i / (SWARMS - 1);
+      s.got = false;
+      s.k = 0;
+      if (G) {
+        // Una vuelta grande que empieza adelante tuyo y termina cerca de donde saliste.
+        const a = heading + (k - 0.04) * 5.6;
+        const r = 52 + Math.sin(k * Math.PI) * 150;
+        s.p.set(home.x + Math.sin(a) * r, 0, home.z + Math.cos(a) * r);
+        s.p.y = Math.max(9 + ((i * 7) % 5) * 4.5, G.floor(s.p.x, s.p.z) + 5);
+        uSw.value[i].set(s.p.x, s.p.y, s.p.z, 0);
+        return;
+      }
       const a = a0 + Math.sin(k * Math.PI * 2) * 0.9;
       const r = 78 + Math.sin(k * Math.PI) * 250 + (i % 2) * 14;
       s.p.set(HALL_CENTER.x + Math.sin(a) * r, 16 + ((i * 7) % 5) * 5, HALL_CENTER.z + Math.cos(a) * r);
@@ -248,8 +268,6 @@ export function createWings(scene, { low = false, reduced = false, flutter = () 
       }
       const c = valleyClearance(s.p.x, s.p.z, 4);
       if (c > s.p.y - 3 && c < 60) s.p.y = c + 5;
-      s.got = false;
-      s.k = 0;
       uSw.value[i].set(s.p.x, s.p.y, s.p.z, 0);
     });
   }
@@ -286,6 +304,12 @@ export function createWings(scene, { low = false, reduced = false, flutter = () 
       pets.pose(f.open, Math.sin(f.flapT * 1.35 + 1) * (0.28 + 0.4 * f.flapK));
     }
   }
+  function toHome() {
+    f.mode = 'home';
+    f.t = 0;
+    // De muy lejos vuelve más rápido: nunca más de unos 20 segundos.
+    f.homeV = THREE.MathUtils.clamp(Math.hypot(home.x - rig.position.x, home.z - rig.position.z) / 13, 46, 320);
+  }
   function stop() {
     f.mode = 'parked';
     f.open = 0;
@@ -297,8 +321,8 @@ export function createWings(scene, { low = false, reduced = false, flutter = () 
   }
   return {
     wings: true,
-    upper: true,
-    away: false,
+    get upper() { return !G; },
+    get away() { return !!G && home.distanceToSquared(base) > 900; },
     danger: false,
     root,
     rig,
@@ -318,7 +342,24 @@ export function createWings(scene, { low = false, reduced = false, flutter = () 
     get canTrick() { return f.mode === 'fly' && f.roll < 0 && f.loop < 0; },
     get tricking() { return f.roll >= 0 || f.loop >= 0; },
     // Desde dónde se salta (y a dónde se vuelve).
-    from(p, yaw) { home.copy(p); heading = yaw; rig.position.copy(p).y += HOVER; },
+    from(p, yaw, air = null, garden = null) {
+      G = air;
+      home.copy(p);
+      base.copy(garden || p);
+      heading = yaw;
+      rig.position.copy(p).y += HOVER;
+      uLit.value = 1;
+    },
+    // Esperando en el círculo del jardín: se abren y se cierran despacito. `k`: cuánto se ven (0 a 1).
+    rest(p, yaw, t, k) {
+      if (f.mode !== 'parked') return;
+      root.visible = k > 0.01;
+      if (!root.visible) return;
+      bug.visible = pets.group.visible = false;
+      mine.group.position.set(p.x, p.y + 1.05 + (reduced ? 0 : Math.sin(t * 1.1) * 0.05), p.z);
+      mine.group.rotation.set(0.12, yaw, 0);
+      mine.pose(k * 1.12, 0.5 + (reduced ? 0 : Math.sin(t * 1.6) * 0.42));
+    },
     seatWorld(out, side = 1) {
       if (side !== 1) return out.copy(home);
       return out.set(0, -HOVER, 0).applyQuaternion(seatQuat).add(rig.position);
@@ -329,17 +370,37 @@ export function createWings(scene, { low = false, reduced = false, flutter = () 
       Object.assign(f, { mode: 'takeoff', t: 0, v: 0, pitch: 0, bank: 0, yawVel: 0, flapT: 0, flapK: 1, open: 0, roll: -1, loop: -1, tricks: 0, beat: 0, climb: 0, onStar, onDone });
       placeSwarms();
       for (const p of uTr.value) p.copy(rig.position);
-      root.visible = true;
+      root.visible = bug.visible = true;
+      odo = 0;
       pose(0, 0);
       return true;
     },
-    goHome() { if (f.mode === 'fly' || f.mode === 'takeoff') { f.mode = 'home'; f.t = 0; } },
-    land() { return false; },
+    goHome() { if (f.mode === 'fly' || f.mode === 'takeoff') { if (G) home.copy(base); toHome(); } },
+    // Bajar acá: el claro más cómodo que tengas adelante (o cerca).
+    land() {
+      if (!G || f.mode !== 'fly') return false;
+      const P = rig.position;
+      const D0 = 13 + Math.min(80, Math.max(0, P.y - G.ground(P.x, P.z))) * 1.05;
+      for (let ring = 0; ring < 9; ring++) {
+        const d = D0 + ring * (ring < 5 ? 9 : 30);
+        for (let k = 0; k < (ring < 5 ? 13 : 20); k++) {
+          const a = heading + ((k % 2 ? 1 : -1) * Math.ceil(k / 2) * Math.PI) / (ring < 5 ? 8 : 10);
+          const x = P.x + Math.sin(a) * d;
+          const z = P.z + Math.cos(a) * d;
+          if (!G.flat(x, z)) continue;
+          home.set(x, G.ground(x, z), z);
+          toHome();
+          return true;
+        }
+      }
+      return false;
+    },
     loop() { if (!this.canTrick) return false; f.loop = 0; f.tricks++; f.v = Math.max(f.v, 17); flutter(1); return true; },
     roll(dir = 0) { if (!this.canTrick) return false; f.roll = 0; f.dir = dir || (f.yawVel < -0.05 ? -1 : 1); f.tricks++; flutter(1); return true; },
     push() { f.beat = 1.2; },
     update(dt, t, input = { x: 0, y: 0 }) {
       if (f.mode === 'parked' || dt <= 0) return;
+      uLit.value = G ? 0.62 + 0.38 * DAY_U.uDay.value : 1;
       f.t += dt;
       f.beat = Math.max(0, f.beat - dt);
       const P = rig.position;
@@ -352,6 +413,7 @@ export function createWings(scene, { low = false, reduced = false, flutter = () 
         P.x += Math.sin(heading) * f.v * Math.cos(f.pitch) * dt * smooth(0.3, 0.9, f.t);
         P.z += Math.cos(heading) * f.v * Math.cos(f.pitch) * dt * smooth(0.3, 0.9, f.t);
         P.y += (7.5 * smooth(0.45, 1.4, f.t) + Math.sin(f.flapT) * 1.2 * k) * dt;
+        if (G) P.y += Math.max(0, G.glide(P, Math.sin(heading), Math.cos(heading), 60, odo) - P.y) * (1 - Math.exp(-dt * 2.4 * smooth(0.4, 2, f.t)));
         if (f.t > 3.4) f.mode = 'fly';
       } else {
         let x = THREE.MathUtils.clamp(input.x || 0, -1, 1);
@@ -360,25 +422,28 @@ export function createWings(scene, { low = false, reduced = false, flutter = () 
         if (!input.y) want = -0.05;
         const flap = !!input.boost;
         if (flap) f.beat = 0.25;
+        const lo = G ? G.glide(P, Math.sin(heading), Math.cos(heading), THREE.MathUtils.clamp(f.v * 5, 70, 620), odo) : LOW;
         if (f.mode === 'home') {
           // Vuelve solo: apunta a la terraza, alto mientras haya picos en el medio, y baja planeando.
           tmp.subVectors(home, P);
           const d = Math.hypot(tmp.x, tmp.z);
-          if (d > 6) x = THREE.MathUtils.clamp(-wrap(Math.atan2(tmp.x, tmp.z) - heading) * 1.6, -1, 1);
+          const turn = wrap(Math.atan2(tmp.x, tmp.z) - heading);
+          if (d > 6) x = THREE.MathUtils.clamp(-turn * 1.6, -1, 1);
           let yW = d > 60 ? Math.max(30, Math.min(70, d * 0.3)) : home.y + HOVER + 0.4 + d * 0.32;
           // Si hay un pico en el camino, lo pasa por arriba.
-          for (const a of [6, 16, 30, 48]) if (a < d) yW = Math.max(yW, valleyClearance(P.x + (tmp.x / d) * a, P.z + (tmp.z / d) * a, 3) + 3);
+          if (G) yW = d > 60 ? Math.max(lo + 5, Math.min(110, 10 + d * 0.24)) : Math.max(lo + 0.3, yW);
+          else for (const a of [6, 16, 30, 48]) if (a < d) yW = Math.max(yW, valleyClearance(P.x + (tmp.x / d) * a, P.z + (tmp.z / d) * a, 3) + 3);
           f.climb = Math.max(0, f.climb - dt);
           if (f.climb > 0) yW = P.y + 30;
           want = THREE.MathUtils.clamp((yW - P.y) * 0.06, -0.8, 0.95);
-          const vW = f.climb > 0 ? 18 : d > 160 ? 46 : Math.max(5.5, Math.min(30, d * 0.42));
-          f.v += (vW - f.v) * Math.min(1, dt * 1.6);
+          const vW = G ? Math.max(5.5, Math.min(f.homeV * (0.25 + 0.75 * Math.max(0, Math.cos(turn))), d * 0.42)) : f.climb > 0 ? 18 : d > 160 ? 46 : Math.max(5.5, Math.min(30, d * 0.42));
+          f.v += (vW - f.v) * Math.min(1, dt * (G ? 3 : 1.6));
           // Los últimos metros los hace derechito a su lugar.
           if (d < 9 || f.t > 70) {
             const l = 1 - Math.exp(-dt * 2.2);
             P.x += (home.x - P.x) * l;
             P.z += (home.z - P.z) * l;
-            P.y += (home.y + HOVER - P.y) * l;
+            P.y += Math.max((home.y + HOVER - P.y) * l, -dt * 13);
             f.v += (0 - f.v) * l;
             f.pitch += (0 - f.pitch) * l;
             f.bank += (0 - f.bank) * l;
@@ -395,7 +460,15 @@ export function createWings(scene, { low = false, reduced = false, flutter = () 
           if (f.v < 9.5 && !flap) want = Math.min(want, -0.12 + (f.v - 6.5) * 0.1);
         }
         // Las nubes te devuelven y arriba de todo no se sube más.
-        if (P.y < LOW + 5) want = Math.max(want, (LOW + 5 - P.y) * 0.13);
+        if (G) {
+          // Al ras del pasto, sí; adentro de la tierra, no. Cuanto más rápido bajás, antes empieza a enderezarse.
+          const r = 1.4 + Math.max(0, -Math.sin(f.pitch) * f.v) * 0.55;
+          const h = P.y - lo;
+          if (h < 0) want = Math.max(want, Math.min(0.95, 0.24 - h * 0.12));
+          else if (h < r) want = Math.max(want, (1 - h / r) * 0.62 - 0.12);
+          const top = G.ceil(P, Math.sin(heading), Math.cos(heading));
+          if (P.y > top - 3) want = Math.min(want, Math.max(-0.7, (top - 3 - P.y) * 0.12));
+        } else if (P.y < LOW + 5) want = Math.max(want, (LOW + 5 - P.y) * 0.13);
         if (P.y > CEIL) want = Math.min(want, -0.15);
         f.pitch += (want - f.pitch) * Math.min(1, dt * 2.3);
         f.yawVel += (-x * 1.25 - f.yawVel) * Math.min(1, dt * 3);
@@ -403,9 +476,14 @@ export function createWings(scene, { low = false, reduced = false, flutter = () 
         f.bank += (-f.yawVel * 0.62 - f.bank) * Math.min(1, dt * 4);
         fwd.set(Math.sin(heading) * Math.cos(f.pitch), Math.sin(f.pitch), Math.cos(heading) * Math.cos(f.pitch));
         P.addScaledVector(fwd, f.v * dt);
-        P.y = Math.max(LOW, P.y);
+        odo += f.v * dt;
+        if (G) {
+          G.push(P, fwd, f.v, dt);
+          if (P.y < lo) P.y += (lo - P.y) * (1 - Math.exp(-dt * 5));
+          P.y = Math.max(P.y, G.floor(P.x, P.z, P.y, false) - 0.6);
+        } else P.y = Math.max(LOW, P.y);
         // Las paredes te desvían y las copas te levantan (nunca te frenan en seco).
-        const n = valleyNearest(P.x, P.z, P.y);
+        const n = G ? null : valleyNearest(P.x, P.z, P.y);
         if (n && n.d < 4.5) {
           const dx = P.x - n.x;
           const dz = P.z - n.z;
@@ -421,15 +499,15 @@ export function createWings(scene, { low = false, reduced = false, flutter = () 
           const into = -(fwd.x * dx + fwd.z * dz) / l;
           if (into > 0) heading += Math.sign(cr || 1) * into * (0.6 + push * 0.5) * dt;
         }
-        const c = valleyClearance(P.x, P.z, 1.5);
+        const c = G ? -Infinity : valleyClearance(P.x, P.z, 1.5);
         if (c > P.y && c - P.y < 9) { P.y += Math.min(c - P.y, dt * 16); f.pitch = Math.max(f.pitch, 0.18); }
         // El salón y su terraza: por arriba.
         const dh = Math.hypot(P.x - HALL_CENTER.x, P.z - HALL_CENTER.z);
-        if (dh < 40 && f.mode === 'fly') { const top = 12 * (1 - smooth(33, 40, dh)); if (P.y < top) P.y += Math.min(top - P.y, dt * 14); }
+        if (!G && dh < 40 && f.mode === 'fly') { const top = 12 * (1 - smooth(33, 40, dh)); if (P.y < top) P.y += Math.min(top - P.y, dt * 14); }
         if (f.roll >= 0) { f.roll += dt / 0.95; if (f.roll >= 1) f.roll = -1; }
         if (f.loop >= 0) { f.loop += dt / 1.5; P.y += Math.sin(f.loop * Math.PI * 2) * 7 * dt; if (f.loop >= 1) f.loop = -1; }
         // ¿Venís bajando justo a la terraza? Entonces aterrizás.
-        if (f.mode === 'fly' && f.t > 9 && P.y < 7 && Math.hypot(P.x - home.x, P.z - home.z) < 13) { f.mode = 'home'; f.t = 0; }
+        if (!G && f.mode === 'fly' && f.t > 9 && P.y < 7 && Math.hypot(P.x - home.x, P.z - home.z) < 13) { toHome(); }
         wind(Math.min(1, f.v / 34));
       }
       // La estela: por dónde pasaste.
@@ -463,7 +541,7 @@ export function createWings(scene, { low = false, reduced = false, flutter = () 
       const back = (tall ? 8.2 : 6.6) + 2.2 * k;
       const cp = Math.cos(f.pitch * 0.55);
       tmp.set(rig.position.x - Math.sin(heading) * back * cp, rig.position.y + 1.7 - Math.sin(f.pitch * 0.55) * back, rig.position.z - Math.cos(heading) * back * cp);
-      tmp.y = Math.max(tmp.y, 2.6);
+      tmp.y = Math.max(tmp.y, G ? G.ground(tmp.x, tmp.z) + 1.1 : 2.6);
       const look = fwd.set(Math.sin(heading), 0, Math.cos(heading)).multiplyScalar(7).add(rig.position);
       look.y += Math.sin(f.pitch) * 5 + (tall ? 0.2 : 0.7);
       if (snap) { camPos.copy(cam.position); camLook.copy(rig.position); return; }

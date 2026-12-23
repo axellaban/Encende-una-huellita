@@ -579,6 +579,42 @@ async function full(b, tag, dev) {
     });
     check(tag, 'Verde: el lago es de agua y se hace pie', w.y < -0.2 && !w.patina, JSON.stringify(w));
     check(tag, 'Verde: mapa de viajes, y sin trineo que llamar', w.mapa && w.trineo);
+    // Las alas de monarca del jardín: esperan en el círculo de cempasúchil; se vuela, se baja en un claro lejos, desde ahí se
+    // vuelve a volar con el botón de arriba y «Volver» trae hasta el círculo. (El vuelo se adelanta a mano.)
+    await p.evaluate(() => { const H = window.__huellita; const q = H.xmas.ring.pos; H.controls.placePlayer(new H.THREE.Vector3(q.x, 0, q.z + 0.4), new H.THREE.Vector3(q.x, 0, q.z + 9)); H.controls.snapFollow(); });
+    const offered = await p.waitForFunction(() => document.querySelector('#act-btn')?.dataset.kind === 'wings', null, { timeout: 40000 * SLOW }).then(() => true, () => false);
+    const calm = () => p.waitForFunction(() => !window.__huellita.moves?.on && !window.__huellita.controls.held, null, { timeout: 30000 * SLOW }).catch(() => {});
+    const upNow = () => p.waitForFunction(() => window.__huellita.wings?.flying && !window.__huellita.moves?.on, null, { timeout: 30000 * SLOW }).then(() => true, () => false);
+    const fly = (btn, far) => p.evaluate(([sel, away]) => {
+      const W = window.__huellita.wings;
+      const step = (s, inp) => { for (let t = 0; t < s && W.flying; t += 1 / 30) W.update(1 / 30, performance.now() / 1000, inp); };
+      step(5, { x: 0, y: 0 });
+      for (let i = 0; i < 60 && Math.hypot(W.rig.position.x, W.rig.position.z) < away; i++) step(1, { x: 0, y: 0, boost: true });
+      let tries = 0;
+      for (; tries < 25 && W.mode === 'fly'; tries++) { document.querySelector(sel).click(); if (W.mode === 'fly') step(2, { x: 0, y: 0 }); }
+      let s = 0;
+      for (; s < 90 && W.flying; s++) step(1, { x: 0, y: 0 });
+      return { modo: W.mode, intentos: tries, segundos: s };
+    }, [btn, far]);
+    let out1 = null;
+    let chip = false;
+    let back = null;
+    if (offered) {
+      await p.evaluate(() => document.querySelector('#act-btn').click());
+      if (await upNow()) {
+        out1 = await fly('#sh-land', 170);
+        await calm();
+        chip = await p.waitForFunction(() => !document.querySelector('#call-sleigh').hidden, null, { timeout: 20000 * SLOW }).then(() => true, () => false);
+        out1.y = await p.evaluate(() => { const q = window.__huellita.controls.player.pos; return [+Math.hypot(q.x, q.z).toFixed(0), +q.y.toFixed(1)]; });
+        if (chip) await p.evaluate(() => document.querySelector('#call-sleigh').click());
+        if (chip && await upNow()) {
+          back = await fly('#sh-home', 0);
+          await calm();
+          back.d = await p.evaluate(() => { const H = window.__huellita; return +H.xmas.ring.distance(H.controls.player.pos).toFixed(1); });
+        }
+      }
+    }
+    check(tag, 'Verde: volar con alas desde el jardín, bajar lejos y volver', offered && out1?.modo === 'parked' && out1.y[0] > 60 && Math.abs(out1.y[1]) < 1 && chip && back?.modo === 'parked' && back.d < 4, JSON.stringify([offered, out1, chip, back]));
     await p.evaluate(() => { const H = window.__huellita; H.controls.placePlayer(new H.THREE.Vector3(0, 0, 30), new H.THREE.Vector3(0, 0, 0)); H.controls.snapFollow(); });
   }
   if (await p.evaluate(() => !!window.__huellita.xmas?.lake)) {

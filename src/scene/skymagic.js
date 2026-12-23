@@ -207,6 +207,8 @@ export function createSkyMagic(scene, { uTime, rnd = Math.random }) {
 
   let k = 0;
   let sun = 0; // de día en el jardín
+  const birdDay = new THREE.Color(0.2, 0.2, 0.3);
+  const birdUp = new THREE.Color(1.6, 1.5, 1.25);
   let shower = false;
   return {
     setDay(v) { if (v !== sun) { sun = v; this.setK(k); } },
@@ -225,7 +227,9 @@ export function createSkyMagic(scene, { uTime, rnd = Math.random }) {
       }
       high.visible = day > 0.01 || sun > 0.01;
       for (const b of banks) { b.sp.material.opacity = day * 0.8; b.sp.visible = day > 0.01; }
-      birdMat.opacity = Math.max(day, sun);
+      // Arriba, pájaros de luz; en el jardín de día, siluetas (blancos parecían papelitos).
+      birdMat.color.lerpColors(birdDay, birdUp, day);
+      birdMat.opacity = Math.max(day, sun * 0.75);
     },
     // Cometas y fugaces van con la cámara: están lejísimos.
     follow(p) { far.position.set(p.x, 0, p.z); },

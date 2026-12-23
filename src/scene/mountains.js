@@ -383,6 +383,7 @@ function build(shape, RS, HS) {
 // ---------------------------------------------------------------- material
 const VERT = /* glsl */ `
   attribute vec4 aInfo; // x: alto, y: semilla, z: tipo (0 montaña, 1 loma)
+  uniform float uView;
   varying vec3 vN; varying vec3 vW; varying vec4 vInfo;
   void main(){
     vInfo = aInfo;
@@ -390,6 +391,8 @@ const VERT = /* glsl */ `
     vec3 s2 = max(vec3(dot(im[0].xyz, im[0].xyz), dot(im[1].xyz, im[1].xyz), dot(im[2].xyz, im[2].xyz)), vec3(1e-6));
     vN = mat3(modelMatrix) * (mat3(im) * (normal / s2));
     vec4 w = modelMatrix * im * vec4(position, 1.0);
+    // Las lomas, al borde de lo que existe, se hunden en la pradera: desde el aire, fundirlas en niebla dejaba cúpulas pálidas.
+    if (aInfo.z > 0.5) w.y -= (w.y + 1.5) * smoothstep(uView - 330.0, uView - 90.0, distance(im[3].xz, cameraPosition.xz));
     vW = w.xyz;
     gl_Position = projectionMatrix * viewMatrix * w;
   }`;
@@ -481,7 +484,8 @@ const FRAG = /* glsl */ `
     // (De noche, azul profundo; de día, blanca con las sombras celestes.) De cerca, las olitas que peina el viento.
     float gl0 = max(dot(n, normalize(vec3(-0.45, 0.8, -0.4))), 0.0);
     vec3 gnd = mix(vec3(0.135, 0.165, 0.39), mix(vec3(0.25, 0.33, 0.6), vec3(0.43, 0.48, 0.67), smoothstep(0.35, 0.95, gl0)), uDay) * (0.72 + 0.45 * gl0);
-    vec3 lawn = grass * (0.3 + 0.3 * uDay + 0.6 * gl0);
+    // (Del verde de la pradera de al lado: más claro, la loma parecía apoyada encima.)
+    vec3 lawn = grass * vec3(0.62, 0.92, 0.5) * (0.3 + 0.3 * uDay + 0.6 * gl0);
     float rip = sin(dot(vW.xz, vec2(1.9, 1.1)) * 1.5 + vW.y * 2.2 + n3(vW * 0.21) * 9.0 + g3 * 0.8);
     gnd *= 1.0 + uFrost * (0.075 * rip + 0.16 * (w0 - 0.5) + 0.07 * (g3 - 0.5)) * cl;
     gnd = mix(lawn, gnd, uFrost);
@@ -499,9 +503,9 @@ const FRAG = /* glsl */ `
     float fogF = 1.0 - exp(-uDen * uDen * d * d);
     float alt = clamp(vW.y / 130.0, 0.0, 1.0);
     fogF *= mix(1.0, 0.32, alt * alt * (3.0 - 2.0 * alt));
-    fogF = max(fogF, smoothstep(200.0, uView, d) * 0.55);
+    fogF = max(fogF, smoothstep(200.0, uView, d) * 0.55 * (1.0 - hill));
     // Al borde de lo que existe, ya son niebla (no se nota cuando aparecen).
-    fogF = max(fogF, smoothstep(uView - 170.0, uView - 15.0, d));
+    fogF = max(fogF, smoothstep(uView - 170.0, uView - 15.0, d) * (1.0 - hill));
     c = mix(c, uFog, clamp(fogF, 0.0, 1.0));
     gl_FragColor = vec4(c, 1.0);
     #include <tonemapping_fragment>

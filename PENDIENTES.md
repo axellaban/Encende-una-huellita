@@ -20,7 +20,7 @@ Prioridad: **P0** = verificar/arreglar antes de mostrarlo a más gente, **P1** =
 - [x] El trencito del pueblito (estación, puentes, fotos en los vagones, chocolate), pinos de ramas junto a las casas, pisos altos con nubes esculpidas y
       piso de nube, obituario sin lamparitas sobre el nombre ni fotos quemadas (AGENTS).
 - [x] El mundo infinito vive todo el año: en Navidad, nevado; el resto, en verde (AGENTS → El mundo de afuera todo el año). Antes desaparecía el 6/1.
-- [ ] Fuera de Navidad falta una manera de volar cerca del jardín (el trineo es de Navidad): hoy se llega lejos caminando o con el alebrije de luz.
+- [x] Fuera de Navidad se vuela con las alas de monarca que esperan en un círculo de cempasúchil, al lado de la plazoleta (AGENTS → Alas de monarca).
 - [ ] Las palabras de Luca (`server/seed.js`, «Siempre en nuestro corazón.») las tiene que escribir su familia: una frase propia vale más que cualquier efecto.
 - [ ] Más ideas para el mundo infinito, a elegir por el dueño: mercado de Día de Muertos en la nieve, aguas termales, cueva de cristales, buzón, zorro blanco.
 

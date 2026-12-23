@@ -20,6 +20,9 @@ import { farGeometry } from './lod.js';
 import { clearOfRivers } from './streams.js';
 import { regionAt, regionsNear, lakeEdge, lakeNear, mirrorNear, rhash, vnoise, TYPES } from './regions.js';
 
+// Luz que de noche suma (alfa 0) y de día tapa (alfa del dibujo): color ya multiplicado por su alfa.
+const DAYGLOW = { blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor };
+
 export const HAZE = /* glsl */ `
   uniform vec3 uFog; uniform float uDen;
   uniform float uFrost; // 1: invierno (nieve, hielo, aurora); 0: el resto del año (verde, agua, flores)
@@ -581,8 +584,8 @@ function createGiants(root, U, tier) {
   pg.setAttribute('aAt', at);
   pg.instanceCount = 0;
   const pm = new THREE.ShaderMaterial({
-    uniforms: { ...U, uPx: { value: 400 } },
-    transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+    uniforms: { ...U, ...DAY_U, uPx: { value: 400 } },
+    transparent: true, depthWrite: false, ...DAYGLOW,
     vertexShader: /* glsl */ `
       uniform float uTime; uniform float uPx; uniform float uDen; attribute vec2 aS; attribute vec4 aAt; varying vec3 vC; varying float vF;
       void main(){
@@ -599,9 +602,11 @@ function createGiants(root, U, tier) {
         vC = mix(vec3(1.5, 0.85, 0.32), vec3(0.65, 1.35, 0.7), step(0.8, aS.x) * aS.y);
         gl_PointSize = clamp(3.1 * uPx * projectionMatrix[1][1] / max(d, 1.0), 2.0, uPx * 0.05);
       }`,
-    fragmentShader: `varying vec3 vC; varying float vF;
+    fragmentShader: `varying vec3 vC; varying float vF; uniform float uDay;
       void main(){ float r = length(gl_PointCoord - 0.5) * 2.0; float k = exp(-r * r * 5.0) * 0.45 + (1.0 - smoothstep(0.1, 0.32, r)) * 1.5;
-        gl_FragColor = vec4(vC * k * vF * (1.0 - smoothstep(0.8, 1.0, r)), 1.0);
+        // De día, lamparitas de color y no puntos blancos.
+        float da = min(k, 1.0) * 0.75;
+        gl_FragColor = vec4(mix(vC * k, vC * 0.62 * da, uDay) * vF, da * vF * uDay) * (1.0 - smoothstep(0.8, 1.0, r));
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
       }`,
@@ -1000,16 +1005,16 @@ function createTownLights(root, U, cellHouses, ring, tier) {
   g.setAttribute('aS', S);
   g.setDrawRange(0, 0);
   const mat = new THREE.ShaderMaterial({
-    uniforms: { ...U, uPx: { value: 400 } },
+    uniforms: { ...U, ...DAY_U, uPx: { value: 400 } },
     transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
     vertexShader: /* glsl */ `
-      uniform float uTime; uniform float uPx; uniform float uDen; attribute float aS; varying float vA; varying vec3 vC;
+      uniform float uTime; uniform float uPx; uniform float uDen; uniform float uDay; attribute float aS; varying float vA; varying vec3 vC;
       void main(){
         vec4 mv = viewMatrix * vec4(position, 1.0);
         gl_Position = projectionMatrix * mv;
         float d = -mv.z;
         float f = exp(-uDen * uDen * d * d * 0.42);
-        vA = f * smoothstep(75.0, 130.0, d) * (1.0 - smoothstep(560.0, 680.0, d)) * (0.82 + 0.18 * sin(uTime * (0.7 + aS) + aS * 60.0));
+        vA = f * smoothstep(75.0, 130.0, d) * (1.0 - smoothstep(560.0, 680.0, d)) * (0.82 + 0.18 * sin(uTime * (0.7 + aS) + aS * 60.0)) * (1.0 - 0.94 * uDay); // de día las ventanas no se ven de lejos
         vC = mix(vec3(1.6, 0.86, 0.34), vec3(1.5, 1.05, 0.6), aS);
         gl_PointSize = clamp(5.2 * uPx * projectionMatrix[1][1] / max(d, 1.0), 4.0, uPx * 0.045);
       }`,
@@ -1095,8 +1100,8 @@ function createStarTrails(root, U) {
   g.setAttribute('aS', S);
   g.setDrawRange(0, 0);
   const mat = new THREE.ShaderMaterial({
-    uniforms: { ...U, uPx: { value: 400 } },
-    transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+    uniforms: { ...U, ...DAY_U, uPx: { value: 400 } },
+    transparent: true, depthWrite: false, ...DAYGLOW,
     vertexShader: /* glsl */ `
       uniform float uTime; uniform float uPx; attribute vec2 aS; varying float vA; varying float vT;
       void main(){
@@ -1109,7 +1114,7 @@ function createStarTrails(root, U) {
         vT = uTime * 1.3 + aS.x * 3.0;
         gl_PointSize = clamp((6.4 + got * 9.0) * uPx * projectionMatrix[1][1] / max(d, 1.0), 5.0, uPx * 0.32);
       }`,
-    fragmentShader: /* glsl */ `varying float vA; varying float vT;
+    fragmentShader: /* glsl */ `varying float vA; varying float vT; uniform float uDay;
       void main(){
         vec2 q = (gl_PointCoord - 0.5) * 2.0; q.y = -q.y;
         float r = length(q);
@@ -1120,7 +1125,13 @@ function createStarTrails(root, U) {
         float edge = mix(0.46, 0.24, k);
         float body = 1.0 - smoothstep(edge - 0.05, edge, length(p));
         vec3 c = vec3(1.5, 1.0, 0.36) * exp(-r * r * 4.5) * 0.4 + mix(vec3(1.7, 1.05, 0.32), vec3(2.1, 1.75, 1.0), 1.0 - length(p) * 2.0) * body;
-        gl_FragColor = vec4(c * vA * (1.0 - smoothstep(0.85, 1.0, r)), 1.0);
+        // De noche suma luz; de día taparía el cielo de blanco, así que ahí es una estrella dorada de verdad.
+        float halo = exp(-r * r * 4.5) * 0.28;
+        vec3 dayC = mix(vec3(0.95, 0.5, 0.06), vec3(1.0, 0.82, 0.36), clamp(1.0 - length(p) * 2.2, 0.0, 1.0));
+        float da = max(body, halo);
+        c = mix(c, dayC * da, uDay);
+        float ed = vA * (1.0 - smoothstep(0.85, 1.0, r));
+        gl_FragColor = vec4(c * ed, da * ed * uDay);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
       }`,
@@ -1367,8 +1378,8 @@ function createHerd(root, kit, mats, hips, pivot, tier, colliders, print) {
 function createBeacon(root, U) {
   const g = new THREE.PlaneGeometry(1, 1);
   const mat = new THREE.ShaderMaterial({
-    uniforms: { ...U },
-    transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+    uniforms: { ...U, ...DAY_U },
+    transparent: true, depthWrite: false, ...DAYGLOW,
     vertexShader: /* glsl */ `
       varying vec2 vQ; varying float vF;
       void main(){
@@ -1384,14 +1395,17 @@ function createBeacon(root, U) {
         gl_Position = projectionMatrix * viewMatrix * vec4(w, 1.0);
       }`,
     fragmentShader: /* glsl */ `
-      uniform float uTime; varying vec2 vQ; varying float vF;
+      uniform float uTime; uniform float uDay; varying vec2 vQ; varying float vF;
       void main(){
         float x = (vQ.x - 0.5) * 2.0;
         float y = vQ.y;
         float dome = exp(-(x * x * 5.0 + (y - 0.045) * (y - 0.045) * 210.0)) * 0.95;
         float beam = exp(-x * x * 900.0 / (0.6 + y * 1.6)) * (1.0 - smoothstep(0.1, 0.95, y)) * smoothstep(0.03, 0.07, y) * (0.3 + 0.05 * sin(uTime * 0.7));
         vec3 c = vec3(1.0, 0.56, 0.24) * dome + vec3(1.0, 0.82, 0.52) * beam;
-        gl_FragColor = vec4(c * vF * smoothstep(0.0, 0.12, 1.0 - abs(x)), 1.0);
+        // De día, un dorado que tiñe (sumado al cielo claro era una mancha blanca que tapaba el jardín).
+        float da = clamp(dome * 0.34 + beam * 1.5, 0.0, 0.6);
+        c = mix(c, vec3(1.0, 0.7, 0.3) * da, uDay);
+        gl_FragColor = vec4(c, da * uDay) * vF * smoothstep(0.0, 0.12, 1.0 - abs(x));
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
       }`,

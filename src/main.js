@@ -45,6 +45,8 @@ import { createGrabPass } from './scene/mirror.js';
 import { setFrost, uFeet } from './scene/flora.js';
 import { navidadOn, setNavidadChoice, loadNavidadKit, applyWinter, snowCover, createNavidad, kitMaterial, SNOW_GOAL } from './scene/navidad.js';
 import { createWilds } from './scene/wilds.js';
+import { createGroundAir } from './scene/groundair.js';
+import { fogBeforeTone } from './scene/fogorder.js';
 import { createMoves } from './moves.js';
 import { createJumpFx } from './scene/jumpfx.js';
 import { createCharacter, setUltraCharacters, setXmasHats } from './scene/character.js';
@@ -259,6 +261,7 @@ let salonView = null; // qué parte del salón se ve desde donde está la cámar
 let onlySeen = null; // de lo que está repetido muchas veces, dibujar sólo las copias que entran en la pantalla (onlyseen.js)
 let sunShade = null; // las sombras del sol y de la luna (sunshade.js; en Ahorro, no)
 if (tier.bloom) installSunShade();
+else fogBeforeTone();
 let cozy;
 let avatars;
 let elevator;
@@ -764,6 +767,7 @@ async function buildScene() {
     if (spirits) spirits.pawPrint = xmas.pawPrint;
     avatars.onStep = (x, z, h, side) => { if (!world.colliders.up) xmas.footprint(x, z, h, side); };
   } else xmas = createWilds(scene, { tier, colliders: world.colliders, world, pixelRatio: renderer.getPixelRatio(), reduced });
+  if (xmas.ring) $('#call-sleigh').innerHTML = '🦋 <span>Volar</span>';
   setupWinterPlay(); // pasos de cempasúchil y paseos con historia (siempre); bolas de nieve y frío, sólo en Navidad
   bakeGardenLight(insideHall);
   // Bruma en capas sobre el río y a lo lejos (se esconde con el jardín en los pisos del cielo).
@@ -965,7 +969,8 @@ async function buildScene() {
       }
     }
     // En los pisos del cielo se ve correr el viento (las cintas de wings.js).
-    if (ribbons) ribbons.update(dt, world.colliders.up && heaven.k > 0.17 && !reduced ? (sleighing ? 1 : 0.55) : 0);
+    ringTick(dt, t);
+    if (ribbons) ribbons.update(dt, world.colliders.up && heaven.k > 0.17 && !reduced ? (sleighing ? 1 : 0.55) : sleighing && sleighRide?.wings && !reduced ? 0.6 : 0);
     if (!world.colliders.up) { world.updateOpen?.(P.pos.x, P.pos.z); world.meadow.update(camera); }
     // El pasto se abre bajo tus pies y los de tu mascota.
     uFeet.value[0].set(P.pos.x, P.pos.z, sleighing || controls.gliding ? 0 : 1);
@@ -1014,7 +1019,7 @@ async function buildScene() {
         retBtn.hidden = !farOut;
         // Lejos y sin el trineo: lo llamás y baja del cielo al lado tuyo.
         const R0 = activeRide();
-        $('#call-sleigh').hidden = !(farOut && R0?.comeTo && !R0.upper && !sleighing && R0.mode === 'parked' && R0.boardDistance(P.pos) > 24 && !indoors?.on);
+        $('#call-sleigh').hidden = xmas?.ring ? !(farOut && canFlyOut() && !stories?.on) : !(farOut && R0?.comeTo && !R0.upper && !sleighing && R0.mode === 'parked' && R0.boardDistance(P.pos) > 24 && !indoors?.on);
         if (farOut && $('#return-dist')) $('#return-dist').textContent = `${distHall} m`;
       }
     }
@@ -3660,6 +3665,7 @@ function computeAction() {
   }
   if (tome3d?.visible && Math.hypot(tome3d.pos.x - P.pos.x, tome3d.pos.z - P.pos.z) < 3.4) return { kind: 'book', ic: '📖', lbl: 'Leer el libro', key: 'book', run: openTome };
   if (elevator && elevator.nearestDist(P.pos) < 3.4) return { kind: 'lift', ic: '🛗', lbl: 'Ascensor', key: 'lift', run: () => callElevator() };
+  if (xmas?.ring && atRing() && canFlyOut()) return { kind: 'wings', ic: '🦋', lbl: walking ? `Volar con ${walking.name}` : 'Volar', key: `wings:${walking?.id || ''}`, run: () => boardWings() };
   if (activeRide() && !sleighing && activeRide().boardDistance(P.pos) < 2.6) {
     const pet = walking && spirits?.companion ? walking.name : null;
     return { kind: 'sleigh', ic: '🛷', lbl: pet ? `Subir al trineo con ${pet}` : 'Subir al trineo', key: `sleigh:${pet || ''}`, run: boardSleigh };
@@ -4749,13 +4755,56 @@ function canFly() {
   const p = controls.player.pos;
   return !insideHall(p.x, p.z) && !inCorridor(p.x, p.z);
 }
+// Fuera de Navidad, las mismas alas te esperan en el círculo de cempasúchil del jardín (scene/wingspot.js). Una vez afuera,
+// se vuela desde cualquier lado.
+let groundAir = null;
+let ringT = 6; // segundos de juego antes de ir a buscarlas
+let ringK = 0;
+let ringSaid = !!store.get('huellita.alas');
+const atRing = () => !!xmas?.ring && xmas.ring.distance(controls.player.pos) < 2.4;
+function canFlyOut() {
+  if (!xmas?.ring || !wings || sleighing || world.colliders.up || currentFloor() !== 0 || moves?.on || indoors?.on || mount?.ridden || me?.sitting || controls.gliding) return false;
+  const p = controls.player.pos;
+  return !insideHall(p.x, p.z) && (atRing() || (Math.hypot(p.x, p.z) > 62 && !inWet(p.x, p.z)));
+}
+function ringTick(dt, t) {
+  if (!xmas?.ring || !introDone) return;
+  if (!wings) { if (!wingsAsk && !world.colliders.up && (ringT -= dt) < 0) ensureWings(); return; }
+  if (wings.flying) return;
+  const d = xmas.ring.distance(controls.player.pos);
+  const want = !world.colliders.up && !indoors?.on && d < 48 && !(moves?.on && d < 3) ? 1 : 0;
+  ringK += (want - ringK) * Math.min(1, dt * 2.2);
+  wings.rest(xmas.ring.pos, xmas.ring.yaw, t, ringK);
+  if (!ringSaid && d < 7 && ringK > 0.8 && !document.querySelector('dialog[open]') && sheetEl.hidden && !stories?.on) {
+    ringSaid = true;
+    store.set('huellita.alas', '1');
+    toast('🦋 Esas alas te esperan a vos. Parate en el círculo de flores y salí a volar.', null, true);
+  }
+}
+// Para dónde conviene despegar: hacia donde mirás, salvo que ahí haya árboles o el salón.
+function clearHeading(look) {
+  const P = controls.player.pos;
+  let best = look;
+  let low = Infinity;
+  for (let k = 0; k < 16; k++) {
+    const off = ((k % 2 ? 1 : -1) * Math.ceil(k / 2) * Math.PI) / 8;
+    const a = look + off;
+    let cost = Math.abs(off) * 1.3;
+    let worst = 0;
+    for (let d = 2; d < 36; d += 2.5) worst = Math.max(worst, groundAir.floor(P.x + Math.sin(a) * d, P.z + Math.cos(a) * d) - 1.4 - d * 0.5);
+    cost += worst;
+    if (cost < low) { low = cost; best = a; }
+  }
+  return best;
+}
 const WING_TIPS = [
   'Dicen que las monarcas que llegan en noviembre son las almas que vienen de visita.',
   'Cada mariposa que te sigue es alguien que alguien quiso mucho.',
   'Las monarcas viajan miles de kilómetros para volver al mismo árbol.',
 ];
 async function boardWings() {
-  if (!canFly() || !me) return;
+  const out0 = canFlyOut();
+  if ((!canFly() && !out0) || !me) return;
   if (moves?.on) return;
   if (me.sitting) me.sitting = false;
   const P = controls.player;
@@ -4764,12 +4813,14 @@ async function boardWings() {
   camera.getWorldDirection(_v);
   const look = Math.atan2(_v.x, _v.z);
   const off = Math.atan2(Math.sin(look - out), Math.cos(look - out));
-  const yaw = out + THREE.MathUtils.clamp(off, -0.9, 0.9);
+  if (out0) groundAir ??= createGroundAir({ colliders: world.colliders });
+  const yaw = out0 ? clearHeading(look) : out + THREE.MathUtils.clamp(off, -0.9, 0.9);
   if (moves && !reduced) {
     await moves.scene(() => moves.runUp(yaw)).catch(() => {});
-    if (sleighing || !wings || !world.colliders.up) return;
+    if (sleighing || !wings || world.colliders.up === out0) return;
   }
-  wings.from(P.pos, yaw);
+  ringK = 0;
+  wings.from(P.pos, yaw, out0 ? groundAir : null, out0 ? xmas.ring.pos : null);
   const pet = walking?.name;
   boardSleigh(wings, {
     onStar: (n, total, all) => {
@@ -4895,7 +4946,8 @@ function sleighHud(dt) {
   $('#sh-alt-n').textContent = `${Math.round(alt)} m`;
   const J = !ride.upper && journeyTarget;
   $('#sh-ic').textContent = J ? PLACE_TYPES[J.type].ic : '';
-  if (ride.mode === 'home' || (!J && !ride.nextStar(_star))) { arrow.hidden = true; return; }
+  // (Mientras se lee el cartel de un lugar, la flecha espera: quedaba debajo de su dibujo.)
+  if (ride.mode === 'home' || placeT > 1 || (!J && !ride.nextStar(_star))) { arrow.hidden = true; return; }
   if (J) _star.set(J.x, Math.max(12, controls.player.pos.y), J.z);
   const dist = Math.round(_star.distanceTo(controls.player.pos));
   _v.copy(_star).project(camera);
@@ -4987,7 +5039,7 @@ async function leaveSleigh({ quiet = false } = {}) {
   if (!seen) controls.held = false;
   me.sitting = !!seen;
   me.group.quaternion.identity();
-  if (!seen) controls.placePlayer(out, ride.wings ? out.clone().add(new THREE.Vector3(HALL_CENTER.x - out.x, 0, HALL_CENTER.z - out.z)) : out.clone().multiplyScalar(2).sub(ride.home));
+  if (!seen) controls.placePlayer(out, ride.wings ? out.clone().add(ride.upper ? new THREE.Vector3(HALL_CENTER.x - out.x, 0, HALL_CENTER.z - out.z) : new THREE.Vector3(Math.sin(ride.yaw), 0, Math.cos(ride.yaw))) : out.clone().multiplyScalar(2).sub(ride.home));
   if (!seen) {
     spirits?.unseat(out.clone().add(new THREE.Vector3(Math.sin(P.heading + 1.6), 0, Math.cos(P.heading + 1.6))));
     controls.follow({ duration: 1.2 });
@@ -5031,8 +5083,10 @@ async function leaveSleigh({ quiet = false } = {}) {
   $('#sh-land').hidden = true;
   if (quiet) return;
   if (away) {
-    toast(sleighSaid.land ? '🛷 El trineo te espera acá' : '🛷 Bajaste. Caminá, mirá, quedate un rato: el trineo y los renos te esperan acá.');
-    sleighSaid.land = true;
+    if (ride.wings) toast(sleighSaid.wland ? '🦋 Cuando quieras, tocá «Volar» y seguimos' : '🦋 Bajaste. Caminá, mirá, quedate un rato: cuando quieras seguir, tocá «Volar» acá arriba.');
+    else toast(sleighSaid.land ? '🛷 El trineo te espera acá' : '🛷 Bajaste. Caminá, mirá, quedate un rato: el trineo y los renos te esperan acá.');
+    if (ride.wings) sleighSaid.wland = true;
+    else sleighSaid.land = true;
     return;
   }
   if (ride.wings) {
@@ -5399,13 +5453,13 @@ function openPlaces() {
   }
   $('#places-sub').textContent = list.length
     ? `${list.length === 1 ? 'Descubriste un lugar' : `Descubriste ${list.length} lugares`}. El mundo sigue: siempre hay otro más allá.`
-    : 'Todavía no saliste a volar. Subite al trineo de la plazoleta y seguí la flecha dorada: hay lugares esperándote para cualquier lado.';
+    : `Todavía no saliste a volar. ${NAVIDAD ? 'Subite al trineo de la plazoleta' : 'Buscá las alas de mariposa cerca de la plazoleta'} y seguí la flecha dorada: hay lugares esperándote para cualquier lado.`;
   $('#places').showModal();
 }
 // Aterrizar donde quieras: bajarse, caminar, patinar en un lago… y volver a subir.
 function landSleigh() {
   if (!sleighRide || !sleighing) return;
-  if (!sleighRide.land()) { toast('🏔️ Acá abajo no hay dónde apoyar los patines. Avanzá un poquito y probá de nuevo.'); return; }
+  if (!sleighRide.land()) { toast(sleighRide.wings ? '🏔️ Acá abajo no hay un claro donde bajar. Avanzá un poquito y probá de nuevo.' : '🏔️ Acá abajo no hay dónde apoyar los patines. Avanzá un poquito y probá de nuevo.'); return; }
   haptic(14);
   $('#sh-land').hidden = true;
   $('#sh-home').disabled = true;
@@ -5992,6 +6046,7 @@ $('#call-sleigh').onclick = () => {
   const P = controls.player.pos;
   haptic([8, 40, 8]);
   $('#call-sleigh').hidden = true;
+  if (xmas?.ring) { boardWings(); return; }
   if (xmas?.ride?.comeTo(P.x, P.z)) toast('🛷 ¡Ahí vienen! Los renos te escucharon.');
   else toast('🛷 Acá no hay lugar para que bajen. Buscá un claro y llamalos de nuevo.');
 };

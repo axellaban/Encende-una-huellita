@@ -612,6 +612,13 @@ Node 22. Sin dependencias de servidor (sólo `three` y `vite`).
     con sus alitas (`seat.run` en `spirits.js` = galopa en el aire). No se choca: `valleyNearest` desvía y las nubes devuelven. "Volver"
     trepa los picos que haya en el medio. `createWindRibbons`: las cintas de viento de todos los pisos altos. En la tradición, las monarcas
     son las almas que vuelven: no convertirlas en puntos ni premios.
+    **Desde el jardín, fuera de Navidad** (el trineo es de Navidad): las alas esperan abriéndose y cerrándose en el círculo de cempasúchil
+    (`WING_RING` en `world.js`, `wingspot.js`; `xmas.ring`), se bajan solas a los pocos segundos de entrar (`ringTick`) y se vuela desde ahí o, ya
+    afuera (a más de 62 m), con el botón de arriba (`#call-sleigh`, que en verde dice «Volar»). Es el mismo `wings.js` con el aire de `groundair.js`:
+    `from(lugar, rumbo, aire, círculo)`. Se roza el pasto, se baja en cualquier claro (`flat`) y «Volver» trae al círculo. `ride.upper` es falso ahí:
+    así andan las regiones, las estelas y tu mascota de estrellas. `clearHeading` elige para dónde despegar sin árboles.
+    **De día lo que brilla tapa en vez de sumar** (`DAYGLOW` en `wonders.js`): sumar luz sobre el cielo celeste daba puntos blancos.
+    **Ahorro**: `fogorder.js` mezcla la niebla de three antes del tono, como los shaders propios (si no, los pinos quedaban más pálidos que el suelo).
     **El valle** (22/12): agujas (`needleItem`, grilla de 46 m, zonas tupidas y abiertas, siempre lejos de lo que hay en su celda), islas
     flotantes (`isle`; reemplazan a las toscas de `skymagic.js`), arboledas al pie, relieve en la luz de la roca (`hgt` con `dFdx`) y aire en
     capas azules (`HAZE_GLSL`, `LOW_Y`). Los colores van en `HEAVEN` (`heaven.js`): nada pasa de ~0,9 o el bloom lava todo en blanco.
