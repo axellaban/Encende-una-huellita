@@ -795,6 +795,8 @@ Node 22. Sin dependencias de servidor (sólo `three` y `vite`).
     `/ultra/?v=` salen del dispositivo; **la página siempre de la red primero** (lo publicado se ve enseguida; la copia es sólo
     para cuando no hay red o tarda más de 5 s); la API nunca se guarda. Cada publicación borra lo de la anterior. Para
     apagarlo, publicar un `sw.js` que borre los caches y se desregistre (borrar el archivo no alcanza).
+    (6b) **Versión nueva con el jardín abierto** (23/12): lo que se baja al acercarte (termas, tren, mercado…) deja de existir al publicar. `vite:preloadError`
+    en `main.js` compara la página con la de ahora y, si cambió, ofrece «Actualizar»; si fue un corte de internet, no dice nada.
     (7) `vercel.json`: `/ultra/` un año (la versión va en `?v=`, `__ULTRA_V__`, cambia sola); `/huellitas/` y los íconos, una
     semana: **si cambiás una de esas imágenes, cambiale el nombre o el `?v=`**.
 - **Backend**: `server/core.js` (rutas, independiente del runtime) + `server/store.js` (lógica sobre

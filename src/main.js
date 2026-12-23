@@ -2836,6 +2836,17 @@ function toast(text, action = null, soft = false) {
   toastTimer = setTimeout(() => { el.hidden = true; }, action ? 5200 : 3400);
 }
 
+// Si el jardín quedó abierto mientras se publicaba una versión nueva, los pedazos que se bajan al acercarte (las termas, el tren…) ya no
+// están: se ofrece actualizar. Si fue sólo un corte de internet, no dice nada (se vuelve a pedir solo).
+let staleAt = -Infinity;
+addEventListener('vite:preloadError', async () => {
+  if (performance.now() - staleAt < 90_000) return;
+  staleAt = performance.now();
+  const mine = document.querySelector('script[type="module"][src*="/assets/"]')?.getAttribute('src');
+  const page = await fetch('/', { cache: 'no-store' }).then((r) => (r.ok ? r.text() : ''), () => '');
+  if (mine && page.includes('/assets/') && !page.includes(mine)) toast('🌼 Hay una versión nueva del jardín', { label: 'Actualizar', fn: () => location.reload() });
+});
+
 // La pista de arriba la maneja `firststeps.js` (sólo en las primeras visitas).
 let firstSteps = null;
 function hideHint() {
