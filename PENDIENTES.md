@@ -4,6 +4,15 @@ Lista para quien siga el proyecto (persona o IA). Leé primero [`AGENTS.md`](AGE
 Prioridad: **P0** = verificar/arreglar antes de mostrarlo a más gente, **P1** = lo que más suma,
 **P2** = completa el relevamiento del sitio de referencia, **P3** = deuda técnica y mejoras.
 
+## 🦋 23/12/2026: movimiento e interfaz
+
+- [x] Cámara más cerca, transiciones al subir y bajar del trineo, saltar (espacio, botón o tocarte), correr con Shift, correa que no se pierde,
+      mariposas que se posan, río con profundidad.
+- [x] Interfaz nueva: íconos propios, menú por grupos, hojas con la cruz siempre a la vista, miniaturas en 3D (AGENTS → La interfaz nueva).
+- [ ] Mirarla en un teléfono real: tamaño de los botones para el pulgar y saltar con un dedo mientras el otro camina.
+- [ ] **Ideas para el mundo infinito, a elegir por el dueño (no empezar sin su elección).** Recomendadas: lago donde se reflejan las constelaciones y
+      alebrijes de luz. También: mercado de Día de Muertos en la nieve, aguas termales, tren iluminado, cueva de cristales, buzón, zorro blanco.
+
 ## 🏔️ 22/12/2026: que se sienta más real
 
 - [x] Ríos nuevos en el mundo infinito, trineo que no salta cerca de las montañas ni atraviesa árboles o casas, bajarse y caminar en

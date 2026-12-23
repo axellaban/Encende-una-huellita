@@ -26,7 +26,7 @@ ofrenda, encendé una vela, dejá flores y firmá su libro de visitas.
 - **Tercera persona**: tenés tu propio personaje (cara de calaverita pintada, sarape de colores,
   sombrero o corona de cempasúchil y un farolito en la mano). Apoyá el pulgar a la izquierda y
   arrastrá (o tocá el piso) para caminar; deslizá para girar la cámara y pellizcá (o la rueda) para acercarla. En compu, WASD /
-  flechas (Shift corre) y Q/E giran la cámara. La cámara esquiva muros y postes, y al visitar una
+  flechas (Shift corre, espacio salta) y Q/E giran la cámara. En el celular se salta con el botón de la flecha o tocando a tu personaje. La cámara esquiva muros y postes, y al visitar una
   huellita enfoca su marco mientras tu personaje se para al lado. En el menú, tocá tu nombre para elegir el color
   de tu sarape y si llevás sombrero o corona de flores.
 - **Prado de los espíritus**: un claro a la derecha del camino donde juegan los espíritus de las
@@ -39,6 +39,7 @@ ofrenda, encendé una vela, dejá flores y firmá su libro de visitas.
   Los demás visitantes ven el espíritu que paseás.
 - **Paseos con una historia chiquita**: a veces tu mascota te invita a seguirla y pasa algo lindo: una vela que esperaba,
   una lucecita perdida, una semilla que después florece, su rincón preferido, una monarca con frío. Sin ganar ni perder.
+- **Mariposas monarca** que cruzan el jardín: si te quedás quieto, una se posa en tu cabeza o en el hocico de tu mascota.
 - **Recordatorios** (si los activás): un aviso en el teléfono el día de su cumpleaños, el día que partió, en Día de Muertos
   y cuando alguien le enciende una vela.
 - **Sumar a tu mascota**: tocá un lugar libre del muro (o el ＋), subí una foto (se recorta sola al

@@ -83,6 +83,13 @@ Node 22. Sin dependencias de servidor (sólo `three` y `vite`).
     ofrenda, marco, lugar libre, ascensor, frasco, tu mascota; si no, gestos). Si sumás algo tocable
     al jardín, sumalo ahí. `body.moving` desvanece la interfaz al caminar; `toast(texto, acción, true)`
     es un aviso "suave" que no sale mientras caminás. Los avisos van arriba: abajo está el pulgar.
+  - **La interfaz nueva** (23/12): (1) `src/ui.css` va **después** de `styles.css` y manda: terciopelo vino, filete dorado, botones "de cera".
+    (2) `src/icons.js`: ~80 íconos propios en SVG. `watchIcons()` cambia solo cada emoji conocido (`OF`) por su ícono, también en lo que aparece
+    después: se puede seguir escribiendo emojis en los textos. Lo que escribe la gente no se toca (`SKIP`). Emoji nuevo: sumalo a `OF` y, si hace falta,
+    dibujalo en `ART`; todos juntos en `/lab/iconos.html`. (3) `src/thumb.js`: miniaturas en 3D de regalitos y cositas, hechas con el renderer del jardín,
+    una por cuadro y guardadas. (4) **Hojas** (`dialog.modal`): al arrancar, `main.js` mete su contenido en `.dlg-body`, que es lo que se desliza; la cruz y
+    el papel picado quedan fijos. (5) El menú (`#hub`) va por grupos: tus mascotas, Hoy, lugares, Para el corazón, Recuerdos y fechas.
+    Nada de `backdrop-filter` en lo que se desvanece al caminar.
   - **Palanca invisible**: en `controls.js` (`stickZone`, `onStick`, `sticking`). Un toque sin arrastrar
     en esa zona es un toque normal. Los toques se miden con `e.timeStamp` (no con `performance.now()`).
   - **Tercera persona**: `controls.js` mueve a tu personaje (`player.pos`, `player.heading`) y maneja la
@@ -197,6 +204,16 @@ Node 22. Sin dependencias de servidor (sólo `three` y `vite`).
     `closeUp`…). La mascota obedece en el estado `led` (`spirits.direct(cue)`). Mientras dura, `computeAction` sólo ofrece lo de la historia y
     `body.story` esconde el resto. La flor que plantás queda (`huellita.flores`); las que viste, en `huellita.paseos` (menú → Paseos). Para
     jugarlas de punta a punta: `scripts/historias.mjs`; a mano, `__huellita.beginStory('rincon')` o `__huellita.invite()`.
+  - **Transiciones** (23/12, `src/moves.js`): nada cambia de golpe: subir y bajar del trineo (vos y tu mascota), tomar carrera para volar, sentarse,
+    entrar y salir de las casitas. Mientras dura una, `moves.on` es true, `controls.held` deja que la escena mueva al personaje y `body.escena`
+    esconde la interfaz. En pruebas, esperar a `!moves.on` antes de mover nada.
+  - **Saltar y correr** (23/12, `controls.jump()`, `controls.leap`, `src/scene/jumpfx.js`): espacio en la compu; en el celular, el botón `#jump-btn` (con
+    `pointerdown`: con dos dedos en iPhone el `click` no llega) o tocar a tu personaje (`tappedMe`). Tu mascota salta con vos. Lo que levanta depende
+    del piso (`LOOK`: nieve, pasto, madera, agua, nube). Shift corre, con la mascota a la par.
+  - **La correa** (`src/scene/leash.js`): una soga con peso que se ve siempre que van juntos y nunca baja de un par de píxeles de ancho.
+  - **Mariposas del jardín** (`src/scene/butterflies.js`; el ala está en `monarch.js`, compartida con `wings.js`): enjambres en un solo dibujo; si te quedás
+    quieto una se posa en tu cabeza, y en el hocico de tu mascota si está tranquila. Son almas que vuelven: ni puntos ni premios.
+  - **El río del jardín tiene cauce**: el suelo baja (`groundY`), así que vos y tu mascota quedan metidos en el agua.
   - **Recordatorios** (22/12, `server/push.js`, `src/remind.js`, `src/sw.js`): avisos en el teléfono por el cumple, el día que partió, el 1 y 2 de
     noviembre y (si querés) cuando alguien enciende una vela. **El aviso viaja vacío**: el teléfono le pide el texto a nuestra API
     (`/api/push/inbox`), así ningún nombre pasa por Google, Apple o Mozilla. Sin dependencias (VAPID con el `crypto` de Node; la clave se crea sola
@@ -720,7 +737,7 @@ Node 22. Sin dependencias de servidor (sólo `three` y `vite`).
 Antes de mergear algo grande, corré **`scripts/recorrido.mjs`** (con `npm run build && npm start` y
 `data/` limpio; `NODE_PATH=$(npm root -g) node scripts/recorrido.mjs http://localhost:8787 celular`, o sin
 el último argumento para los 6 dispositivos; `RECORRIDO_SHOTS=<carpeta>` guarda capturas de lo que falle
-y `RECORRIDO_DEBUG=1` muestra las trazas de errores de JS). Tarda: con swiftshader cada dispositivo son
+`RECORRIDO_DEBUG=1` muestra las trazas de errores de JS y `RECORRIDO_LENTO=2` estira las esperas si corrés varios a la vez). Tarda: con swiftshader cada dispositivo son
 5 a 8 minutos. Si agregás algo a la app, agregalo al recorrido. Lo que cubre (como en la auditoría del 23/11/2026):
 entrar, bienvenida, visitar a Luca, vela (y que no sume dos veces), flor, abrazo, regalito, libro,
 compartir, sumar una mascota con foto y "cómo era", editar, diario, pasear, caminar, pelota, llamar,
