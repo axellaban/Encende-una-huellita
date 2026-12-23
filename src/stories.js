@@ -8,7 +8,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { glowTexture, flameTexture } from './scene/textures.js';
 import { marigoldGeometry, marigoldMaterial } from './scene/muertos.js';
-import { monarchTexture } from './scene/wings.js';
+import { monarchTexture } from './scene/monarch.js';
 import { DAY_U } from './scene/daylight.js';
 import { route } from './paths.js';
 

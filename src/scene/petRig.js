@@ -972,6 +972,9 @@ export function createPet(look) {
     collarWorld(v = new THREE.Vector3()) { return neck.localToWorld(v.set(0, 0.0, 0.09 * s)); },
     anim: null,
     mouthWorld(v = new THREE.Vector3()) { return head.localToWorld(v.set(0, -0.06 * s, (big ? mouthZ - headZ + 0.03 : headR + (cat ? 0.05 : 0.1 * look.snout + 0.04)) * s)); },
+    // La punta de la nariz (para la mariposa que se posa).
+    noseWorld(v = new THREE.Vector3()) { return head.localToWorld(v.set(0, (noseY - headY + 0.03) * s, (noseZ - headZ + 0.03) * s)); },
+    headQuat(q) { return head.getWorldQuaternion(q); },
     headWorld(v = new THREE.Vector3()) { return head.getWorldPosition(v); },
     pawWorld(i, v = new THREE.Vector3()) { return legs[i].paw.getWorldPosition(v); },
     // Las capas de pelo (Ultra) sólo se dibujan cerca de la cámara: cada una repite toda la malla.
@@ -1300,7 +1303,7 @@ function createAnimator(pet) {
     scratchK = 0;
     const quiet = st.speed < 0.05 && shot.jump < 0 && shot.roll < 0 && shot.shake < 0 && !bunny;
     const want = st.want || {};
-    const busy = want.lie || want.bow || want.rear || want.sniff || want.carry || want.tilt;
+    const busy = want.lie || want.bow || want.rear || want.sniff || want.carry || want.tilt || want.hush;
     idleT -= st.dt;
     if (idleT < 0) {
       idleT = 6 + Math.random() * 10;
@@ -1466,7 +1469,7 @@ function createAnimator(pet) {
     if (blinkT < 0.13 && blinkD === 1 && look.kind === 'gato' && P.tailAmp < 0.3 && !slow) { blinkD = Math.random() < 0.4 ? 9 : 1; slow = true; }
     if (blinkT > 0.13) { slow = false; }
     const name = moodOf(st);
-    if (face.update(st.dt, name, gaze.x, gaze.y, 1 - eye, P.tongue) && name !== 'apretada' && blinkT > 0.4 && Math.random() < 0.7) { blinkT = 0.12; blinkD = 1; }
+    if (face.update(st.dt, name, gaze.x, gaze.y, 1 - eye, P.tongue, st.want?.hush ? 1 : 0) && name !== 'apretada' && blinkT > 0.4 && Math.random() < 0.7) { blinkT = 0.12; blinkD = 1; }
     faceName = name;
     const fe = face.ear;
     // Orejas con resorte (rebotan al trotar y al sacudirse).

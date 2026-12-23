@@ -865,7 +865,7 @@ function createSnowman(root, colliders, tier, glowTex) {
   back.position.set(0, 1.02, 0.0);
   sign.add(post, back, board);
   g.add(sign);
-  colliders.circles.push({ x, z, r: 0.65, ground: true });
+  colliders.circles.push({ x, z, r: 0.65, ground: true, low: true });
   mound.userData.kind = 'snowman';
   const pickables = [mound, bottom, balls[1], balls[2], board];
   let n = 0;
@@ -2450,11 +2450,11 @@ export function createNavidad(scene, { kit, tier, colliders, ground, pixelRatio 
     },
     // Una pisada en la nieve (main.js la llama con cada paso que suena a nieve, y por cada paso de los otros
     // visitantes con `side`): pie izquierdo y derecho.
-    footprint(x, z, heading, side = 0) {
+    footprint(x, z, heading, side = 0, size = 0.36) {
       if (!side) side = footSide = -footSide;
       const px = x + Math.cos(heading) * 0.1 * side;
       const pz = z - Math.sin(heading) * 0.1 * side;
-      if (snowyGround(px, pz)) prints.add(px, pz, heading, 1, 0.36);
+      if (snowyGround(px, pz)) prints.add(px, pz, heading, 1, size);
     },
     // La patita de una mascota (spirits.js la llama con cada pata que apoya).
     pawPrint(x, z, heading, size) { if (snowyGround(x, z)) prints.add(x, z, heading, 2, size); },

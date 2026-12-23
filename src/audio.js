@@ -1051,3 +1051,41 @@ export function stopAll() {
   clearTimeout(crackleTimer);
   ctx?.close();
 }
+
+// El salto: un «fup» de ropa al despegar; al caer, el golpecito de los dos pies según lo que se pisa.
+export function leapSound(k = 1) {
+  if (!ctx || !soundsOn) return;
+  const t = ctx.currentTime;
+  const src = ctx.createBufferSource();
+  src.buffer = whiteNoise();
+  const bp = ctx.createBiquadFilter();
+  bp.type = 'bandpass';
+  bp.Q.value = 0.9;
+  bp.frequency.setValueAtTime(420, t);
+  bp.frequency.exponentialRampToValueAtTime(1500, t + 0.17);
+  const g = ctx.createGain();
+  g.gain.setValueAtTime(0.0001, t);
+  g.gain.exponentialRampToValueAtTime(0.055 * k, t + 0.05);
+  g.gain.exponentialRampToValueAtTime(0.0001, t + 0.2);
+  src.connect(bp).connect(g).connect(sfx);
+  src.start(t);
+  src.stop(t + 0.22);
+}
+export function landSound(surface = 'grass', k = 1) {
+  if (!ctx || !soundsOn) return;
+  step(surface);
+  setTimeout(() => step(surface), 34);
+  if (surface === 'water') { setTimeout(() => step('water'), 80); return; }
+  const t = ctx.currentTime;
+  const o = ctx.createOscillator();
+  const g = ctx.createGain();
+  const hard = surface === 'wood' || surface === 'stone';
+  o.type = 'sine';
+  o.frequency.setValueAtTime(hard ? 150 : 105, t);
+  o.frequency.exponentialRampToValueAtTime(hard ? 62 : 44, t + 0.13);
+  g.gain.setValueAtTime(Math.min(0.26, (hard ? 0.2 : 0.15) * k) * (surface === 'cloud' ? 0.4 : 1), t);
+  g.gain.exponentialRampToValueAtTime(0.0001, t + 0.17);
+  o.connect(g).connect(sfx);
+  o.start(t);
+  o.stop(t + 0.18);
+}

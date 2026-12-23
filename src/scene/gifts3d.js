@@ -831,6 +831,8 @@ export function createOfferFx(scene, camera = null) {
   }
 
   return {
+    // Los pétalos (o la nieve) que levanta un salto.
+    hop(at, n = 10) { for (let i = 0; i < n; i++) kick(at); },
     setSnowKick(on) {
       snowKick = on;
       petals.material.emissive.set(on ? '#3a4660' : '#8a3400');

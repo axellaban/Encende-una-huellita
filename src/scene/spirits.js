@@ -5,7 +5,9 @@
 import * as THREE from 'three';
 import { createPet, lookFor } from './petRig.js';
 import { glowTexture, bubbleTexture } from './textures.js';
-import { HALL_CENTER, HALL_RADIUS, ROOM_R, GARDEN_RADIUS, MEADOW, MEADOW_R, BRIDGE, PLAZA, PATH_HALF, creekZ, onBridge, inWater, inWet, groundY, onIce } from './world.js';
+import { createLeash } from './leash.js';
+import { DAY_U } from './daylight.js';
+import { HALL_CENTER, HALL_RADIUS, ROOM_R, GARDEN_RADIUS, MEADOW, MEADOW_R, BRIDGE, PLAZA, PATH_HALF, creekZ, onBridge, inWater, inWet, groundY, onIce, waterY, wadeDepth } from './world.js';
 import { SLOTS_PER_FLOOR } from './hall.js';
 
 export { MEADOW, MEADOW_R };
@@ -96,7 +98,7 @@ function createFx(scene) {
   // Anillos de agua que se abren al chapotear en el río o el estanque.
   const RN = 48;
   const ripples = new THREE.InstancedMesh(
-    new THREE.RingGeometry(0.18, 0.25, 32).rotateX(-Math.PI / 2),
+    new THREE.RingGeometry(0.222, 0.25, 40).rotateX(-Math.PI / 2),
     new THREE.MeshBasicMaterial({ blending: THREE.AdditiveBlending, transparent: true, depthWrite: false, side: THREE.DoubleSide }),
     RN,
   );
@@ -106,6 +108,7 @@ function createFx(scene) {
   const rAge = new Float32Array(RN).fill(9);
   const rMax = new Float32Array(RN).fill(1);
   const rX = new Float32Array(RN);
+  const rY = new Float32Array(RN);
   const rZ = new Float32Array(RN);
   const rStr = new Float32Array(RN);
   for (let i = 0; i < RN; i++) ripples.setMatrixAt(i, m.matrix);
@@ -116,12 +119,14 @@ function createFx(scene) {
 
   return {
     splash(x, z, strength = 1) {
+      const y0 = waterY(x, z);
       for (let k = 0; k < 2; k++) {
         const i = rnext;
         rnext = (rnext + 1) % RN;
         rX[i] = x + (k ? (R() - 0.5) * 0.12 : 0);
         rZ[i] = z + (k ? (R() - 0.5) * 0.12 : 0);
         rStr[i] = strength * (k === 0 ? 1 : 0.68);
+        rY[i] = y0;
         rAge[i] = -k * 0.12;
         rMax[i] = 0.95 + k * 0.25;
       }
@@ -132,7 +137,7 @@ function createFx(scene) {
         const a = R() * TAU;
         const rad = 0.04 + R() * 0.16;
         pos[i * 3] = x + Math.cos(a) * rad;
-        pos[i * 3 + 1] = 0.06 + R() * 0.05;
+        pos[i * 3 + 1] = y0 + 0.015 + R() * 0.05;
         pos[i * 3 + 2] = z + Math.sin(a) * rad;
         const sp = (0.35 + R() * 0.75) * strength;
         vel[i * 3] = Math.cos(a) * sp;
@@ -202,12 +207,12 @@ function createFx(scene) {
         if (rAge[i] < 0) continue;
         const k = Math.min(1, rAge[i] / rMax[i]);
         const sc = (0.35 + k * 2.8) * rStr[i];
-        m.position.set(rX[i], 0.052 + i * 0.00002, rZ[i]);
+        m.position.set(rX[i], rY[i] + 0.007 + i * 0.00002, rZ[i]);
         m.rotation.set(0, 0, 0);
         m.scale.setScalar(sc);
         m.updateMatrix();
         ripples.setMatrixAt(i, m.matrix);
-        const fade = (1 - k) * (1 - k);
+        const fade = (1 - k) * (1 - k) * (1 - 0.8 * DAY_U.uDay.value); // de día no brilla como el plancton de noche
         ripples.instanceColor.setXYZ(i, 0.38 * fade, 1.55 * fade, 2.25 * fade);
         if (k >= 1) {
           m.scale.setScalar(0);
@@ -306,6 +311,7 @@ const SKY_TERRACE_R = 5.8;
 const FOUNTAIN_POS = { x: HALL_CENTER.x, z: HALL_CENTER.z + 5.2 };
 
 export function createSpirits(scene, { blocked, tier }) {
+  let camera = null; // (para el grosor de la correa)
   const fx = createFx(scene);
   let petalStep = null; // (x, y, z, tamaño): la florcita de luz de cada patita (petalsteps.js)
   let pawPrint = null; // (x, z, rumbo, tamaño): deja la patita en la nieve (Navidad)
@@ -523,7 +529,9 @@ export function createSpirits(scene, { blocked, tier }) {
     a.heading = wrap(a.heading + step);
     a.turn = lerp(a.turn, step / Math.max(dt, 1e-3), Math.min(1, dt * 8));
     if (Math.abs(dh) > 1.3) dSpeed *= 0.4;
-    const acc = dSpeed > a.speed ? 5.5 * a.s : 10 * a.s;
+    // Si vos corrés, arranca con todo para no quedarse atrás.
+    const rush = a.state === 'follow' && companionOwner(a).vel.length() > 4 ? 2.1 : 1;
+    const acc = dSpeed > a.speed ? 5.5 * a.s * rush : 10 * a.s;
     a.speed += clamp(dSpeed - a.speed, -acc * dt, acc * dt);
     // Sobre el hielo no hay de dónde agarrarse: siguen de largo, colean y a veces terminan de panza.
     if (!up && onIce(a.pos.x, a.pos.z)) { slide(a, dt); return; }
@@ -533,12 +541,13 @@ export function createSpirits(scene, { blocked, tier }) {
       const nx = a.pos.x + Math.sin(a.heading) * st;
       const nz = a.pos.z + Math.cos(a.heading) * st;
       const body = 0.18 * a.s;
-      if (!blocked(nx, nz, body)) { a.pos.x = nx; a.pos.z = nz; }
+      // (Si quedó adentro de algo, que pueda salir caminando.)
+      if (!blocked(nx, nz, body) || blocked(a.pos.x, a.pos.z, body)) { a.pos.x = nx; a.pos.z = nz; }
       else if (!blocked(nx, a.pos.z, body)) a.pos.x = nx;
       else if (!blocked(a.pos.x, nz, body)) a.pos.z = nz;
       else a.speed *= 0.3;
     }
-    a.pos.y = groundY(a.pos.x, a.pos.z, up);
+    a.pos.y = footY(a, dt);
     // Si estuvo chapoteando en el agua y acaba de salir a la orilla, se sacude solito salpicando gotitas.
     const wetNow = !up && inWet(a.pos.x, a.pos.z);
     if (wetNow) {
@@ -553,6 +562,17 @@ export function createSpirits(scene, { blocked, tier }) {
     } else {
       a.d.wetT = 0;
     }
+  }
+
+  // El piso para cada mascota. Donde el agua le pasa la panza, nada: flota con el lomo y la cabeza afuera.
+  function footY(a, dt) {
+    const g = groundY(a.pos.x, a.pos.z, up);
+    let to = g;
+    a.d.swim = 0;
+    if (!up && wadeDepth(a.pos.x, a.pos.z) > 0.26 * a.s) { to = Math.max(g, waterY(a.pos.x, a.pos.z) - 0.3 * a.s + Math.sin(a.t * 3.1) * 0.012); a.d.swim = to > g ? 1 : 0; }
+    // La barranca y el agua, sin escalones; lo demás, como siempre.
+    const wet = to < -0.02 || a.pos.y < -0.02;
+    return wet && Math.abs(to - a.pos.y) < 0.6 ? a.pos.y + (to - a.pos.y) * Math.min(1, dt * 9) : to;
   }
 
   // Patinar en cuatro patas. `d.ice` es el envión (x, z), `d.belly` los segundos que le quedan de panza y `d.slip` cuánto colea.
@@ -602,6 +622,8 @@ export function createSpirits(scene, { blocked, tier }) {
       return a.look ? (o.still < 1.8 ? 'alegria' : 'ternura') : null;
     },
     led: (a) => a.d.cue?.face,
+    hop: () => 'alegria',
+    nose: (a) => (a.t < 0.7 ? 'sorpresa' : 'curiosa'),
     called: () => 'alegria',
     ride: (a) => (a.d.seat?.run ? 'alegria' : Math.sin(a.t * 0.45) > -0.2 ? 'alegria' : 'atenta'),
     watch: (a) => (a.want.tilt ? 'curiosa' : 'atenta'),
@@ -618,6 +640,23 @@ export function createSpirits(scene, { blocked, tier }) {
     roll: () => 'mimo',
   };
 
+  const hopQ = new THREE.Quaternion();
+  const UP_Y = new THREE.Vector3(0, 1, 0);
+  const wrap = (r) => Math.atan2(Math.sin(r), Math.cos(r));
+  function hopStep(a, dt) {
+    const h = a.d.hop;
+    h.t += dt;
+    const to = h.to();
+    const face = Math.atan2(to.x - h.from.x, to.z - h.from.z);
+    a.heading = h.yaw + wrap(face - h.yaw) * Math.min(1, h.t / 0.16);
+    const k = clamp((h.t - 0.14) / h.dur, 0, 1); // primero se agacha (el impulso del animador)
+    a.pos.lerpVectors(h.from, to, k);
+    if (k < 1) return;
+    a.d.hop = null;
+    if (h.seat) go(a, 'ride', h.seat); else go(a, 'follow');
+    h.done?.();
+  }
+
   function animate(a, dt) {
     const icy = !!a.d.ice;
     // En el hielo la cola se va para un lado y las patas corren más rápido que el cuerpo.
@@ -628,7 +667,7 @@ export function createSpirits(scene, { blocked, tier }) {
       a.pet.anim.trigger('jump', { h: 0.26, d: 0.44 });
     }
     a.pet.anim.update(dt, {
-      speed: a.d.belly > 0 ? 0 : icy ? animSpeed * 1.5 : animSpeed, turn: a.turn, look: a.look, excite: a.excite, want: a.d.belly > 0 ? { lie: true } : a.want, wag, face: a.d.belly > 0 ? 'sorpresa' : FACE[a.state]?.(a),
+      speed: a.d.belly > 0 ? 0 : icy ? animSpeed * 1.5 : a.d.swim ? Math.max(animSpeed, 1.15 * a.s) : animSpeed, turn: a.turn, look: a.look, excite: a.excite, want: a.d.belly > 0 ? { lie: true } : a.want, wag, face: a.d.belly > 0 ? 'sorpresa' : FACE[a.state]?.(a),
       bank: clamp(-a.turn * a.speed * 0.05, -0.32, 0.32),
     });
     // Chispitas al correr y huellitas al pisar.
@@ -1001,12 +1040,29 @@ export function createSpirits(scene, { blocked, tier }) {
     },
     // Sentado al lado tuyo en el trineo: la posición la pone el trineo (`a.d.seat`), mira el paisaje y menea la cola.
     ride: {
-      enter(a, seat) { a.d.seat = seat; a.goal = null; a.speed = 0; a.turn = 0; a.want = seat.run ? {} : { sit: true }; a.excite = 0.7; a.look = null; },
+      enter(a, seat) { a.d.seat = seat; a.d.sit = { t: 0, from: a.pos.clone(), yaw: a.heading }; a.goal = null; a.speed = 0; a.turn = 0; a.want = seat.run ? {} : { sit: true }; a.excite = 0.7; a.look = null; },
       tick(a) {
         // Con las alas galopa en el aire; en el trineo va sentada.
         a.want = a.d.seat?.run ? {} : { sit: true, tilt: Math.sin(a.t * 0.7) > 0.85 };
         return false;
       },
+    },
+    nose: {
+      enter(a) { a.goal = null; a.want = a.d.back === 'rest' ? { lie: true, hush: true } : { sit: a.pos.y > -0.02, hush: true }; a.d.bugGone = false; a.look = null; a.dur = 30; a.excite = 0.35; },
+      tick(a) {
+        a.look = null;
+        // Si te vas, se le vuela y te sigue.
+        if (a.role === 'companion' && dist2(a.pos, companionOwner(a).pos) > 3.2) { say('noseoff', a); return true; }
+        if (a.d.bugGone) { if (R() < 0.6) a.pet.anim.trigger('shake'); a.excite = 1; return true; }
+        return false;
+      },
+      next: (a) => (a.role === 'companion' ? 'follow' : 'idle'),
+    },
+    // Un salto de un lugar a otro (arriba del trineo, al piso): junta impulso, vuela y cae. Ver `hopStep`.
+    hop: {
+      enter(a, o) { a.d.hop = { ...o, t: 0, from: a.pos.clone(), yaw: a.heading }; a.goal = null; a.speed = 0; a.turn = 0; a.want = {}; a.excite = 1; a.look = null; a.pet.anim.trigger('jump', { h: o.h ?? 0.4, d: o.dur }); },
+      tick: () => false,
+      next: () => 'follow',
     },
     rest: {
       enter(a) { a.goal = null; a.want = { lie: true }; a.excite = 0.15; a.dur = 6 + R() * 7; a.look = null; },
@@ -1125,7 +1181,7 @@ export function createSpirits(scene, { blocked, tier }) {
           const tx = o.pos.x + fx2 * lead + fz2 * lat;
           const tz = o.pos.z + fz2 * lead - fx2 * lat;
           const dt2 = Math.hypot(tx - a.pos.x, tz - a.pos.z);
-          a.goal = { x: tx, z: tz, speed: clamp(dt2 * 2.6 + o.vel.length(), 0.6, 5.5) * Math.max(0.95, a.s), stop: 0.08 };
+          a.goal = { x: tx, z: tz, speed: clamp(dt2 * 2.6 + Math.min(o.vel.length(), 8), 0.6, 9) * Math.max(0.95, a.s), stop: 0.08 };
           a.look = a.want.sniff ? null : tmp.set(a.pos.x + fx2 * 3, 0.4, a.pos.z + fz2 * 3);
           a.excite = a.vibe === 'tranquilo' ? 0.65 : 0.95;
         } else {
@@ -1175,7 +1231,8 @@ export function createSpirits(scene, { blocked, tier }) {
             go(a, 'bow');
             return null;
           }
-          if (a.role === 'companion' && still > 6 && still < 7 && R() < dt * 0.35) {
+          if (a.d.hushT > 0) a.d.hushT -= dt;
+          else if (a.role === 'companion' && still > 6 && still < 7 && R() < dt * 0.35) {
             const idleActs = a.vibe === 'mimoso' ? [['roll', 1.4], ['sniff', 0.5]]
               : a.vibe === 'travieso' ? [['dig', 1.4], ['tailchase', 1.2], ['roll', 0.6]]
               : a.vibe === 'curioso' ? [['sniff', 1.6], ['dig', 0.9]]
@@ -1686,50 +1743,20 @@ export function createSpirits(scene, { blocked, tier }) {
   // ---------- la correa ----------
   // Una soga roja que va de tu mano al collar: floja cuando camina cerca, tirante si se adelanta.
   // Se suelta sola cuando sale a buscar la pelota o se va a jugar.
-  const LEASH_PTS = 22;
-  const leashPos = new Float32Array((LEASH_PTS + 1) * 3);
-  const leashGeo = new THREE.BufferGeometry();
-  leashGeo.setAttribute('position', new THREE.BufferAttribute(leashPos, 3));
-  const leashMat = new THREE.LineBasicMaterial({ color: new THREE.Color(1.6, 0.35, 0.3), transparent: true, opacity: 0.95 });
-  const leash = new THREE.Line(leashGeo, leashMat);
-  leash.frustumCulled = false;
-  leash.visible = false;
-  // Una versión con grosor (la línea de WebGL mide 1 píxel): tubito que se rehace cada cuadro.
-  let leashTube = null;
-  const tubeMat = new THREE.MeshLambertMaterial({ color: '#c0392b', emissive: '#5a1010', emissiveIntensity: 0.6 });
-  scene.add(leash);
+  // La correa (leash.js) va siempre que pasean juntos: también cuando olfatea, busca una cosita o se adelanta. Sólo se suelta
+  // si se va lejos, a buscar la pelota, en el trineo o antes del reencuentro.
+  const rope = createLeash(scene);
+  const FREE = new Set(['ride', 'hop', 'reunion', 'ball', 'carry', 'snowhunt', 'zoomies', 'chase', 'wrestle', 'tug', 'roll', 'tailchase']);
   const leashA = new THREE.Vector3();
   const leashB = new THREE.Vector3();
   let handFn = null;
-  const ON_LEASH = new Set(['follow', 'called', 'present', 'poked', 'idle', 'watch']);
-  function updateLeash() {
+  const floorAt = (x, z) => groundY(x, z, up);
+  function updateLeash(dt) {
     const a = companion;
-    const show = !!(a && handFn && a.fade > 0.9 && !a.d.orb && ON_LEASH.has(a.state) && a.role === 'companion');
-    if (!show) {
-      leash.visible = false;
-      if (leashTube) leashTube.visible = false;
-      return;
-    }
+    if (!a || !handFn) { rope.update(dt, null, null, false); return; }
     handFn(leashA);
     a.pet.collarWorld(leashB);
-    const d = leashA.distanceTo(leashB);
-    if (!Number.isFinite(d) || d > 4.2) { leash.visible = false; if (leashTube) leashTube.visible = false; return; }
-    // Comba de una cuerda de ~2,4 m: cuanto más cerca, más cuelga.
-    const slack = Math.max(0.03, (2.4 - d) * 0.45);
-    const pts = [];
-    for (let i = 0; i <= LEASH_PTS; i++) {
-      const k = i / LEASH_PTS;
-      const p = new THREE.Vector3().lerpVectors(leashA, leashB, k);
-      p.y -= Math.sin(Math.PI * k) * slack;
-      p.y = Math.max(a.pos.y + 0.04, p.y);
-      pts.push(p);
-      p.toArray(leashPos, i * 3);
-    }
-    leashGeo.attributes.position.needsUpdate = true;
-    leash.visible = true;
-    const tube = new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), LEASH_PTS, 0.012, 5, false);
-    if (!leashTube) { leashTube = new THREE.Mesh(tube, tubeMat); leashTube.frustumCulled = false; scene.add(leashTube); } else { leashTube.geometry.dispose(); leashTube.geometry = tube; }
-    leashTube.visible = true;
+    rope.update(dt, leashA, leashB, a.fade > 0.8 && !a.d.orb && a.role === 'companion' && !FREE.has(a.state), floorAt, camera);
   }
 
   // En todos los pisos (del jardín 1 al cielo 99) juegan espíritus: en el salón y en la terraza de nubes.
@@ -1814,10 +1841,51 @@ export function createSpirits(scene, { blocked, tier }) {
     // Subir a tu mascota al trineo (se sienta a tu lado) y bajarla al lado tuyo.
     seat(seat) {
       if (!companion) return false;
+      if (companion.state === 'ride' && companion.d.seat === seat) return true; // ya subió de un salto
       if (ball.held === companion) dropBall(companion, 0);
       companion.role = 'companion';
       fx.emit(tmp.copy(companion.pos).setY(companion.pos.y + 0.4), companion.rim, 14, { up: 1 });
       go(companion, 'ride', seat);
+      return true;
+    },
+    // Salta con vos: cada especie a su manera (el gato más alto, el conejo a los rebotes).
+    leap(k = 1, delay = 0.12) {
+      const go1 = (a, wait, h) => setTimeout(() => {
+        if (a.fade < 0.5 || a.pet.anim.busy || ['ride', 'hop', 'seek', 'reunion', 'led', 'present'].includes(a.state) || a.d.swim) return;
+        const cat = a.kind === 'gato';
+        const d = cat ? 0.62 : a.kind === 'perro' ? 0.54 : 0.48;
+        a.want = {};
+        a.excite = 1;
+        a.pet.anim.trigger('jump', { h: h * (cat ? 0.75 : a.kind === 'perro' ? 0.55 : 0.6), d });
+        setTimeout(() => say('landed', a), (d + 0.12) * 1000);
+      }, wait * 1000);
+      const c = companion;
+      if (c && c.role === 'companion' && dist2(c.pos, player.pos) < 9) go1(c, delay, k);
+      // Los que juegan cerca se contagian.
+      for (const a of pack) if (a !== c && ['idle', 'watch', 'wander', 'greet'].includes(a.state) && dist2(a.pos, player.pos) < 5 && R() < 0.45) go1(a, 0.2 + R() * 0.5, k * 0.8);
+    },
+    // Una mariposa en la nariz: se queda quietita y bizquea para mirarla. `off` = se fue (y a veces, estornuda).
+    // Una mascota quieta y cerca tuyo, para que se le pose una mariposa.
+    calm() {
+      const ok = (a) => a && a.fade > 0.9 && !a.d.orb && !a.d.swim && ['follow', 'idle', 'watch', 'rest'].includes(a.state) && a.speed < 0.15 && !a.pet.anim.busy && dist2(a.pos, player.pos) < 5;
+      if (companion) return companion.role === 'companion' && ok(companion) ? companion : null;
+      return pack.find(ok) || null;
+    },
+    // Que se quede tranquila mientras la mariposa se acerca (que no salga a jugar justo ahora).
+    hush(a) { a.cool.join = Math.max(a.cool.join || 0, 14); a.d.hushT = 6; },
+    nose(a, off = false) {
+      if (!off) { if (!['follow', 'idle', 'watch', 'rest'].includes(a.state)) return false; a.d.back = a.state; go(a, 'nose'); return true; }
+      if (a.state === 'nose') a.d.bugGone = true;
+      return true;
+    },
+    // Que salte hasta `to()` (y se siente en `seat`, si se le pasa). Ver el estado `hop`.
+    hop(o) {
+      const c = companion;
+      if (!c || c.d.orb || c.fade < 0.5) return false;
+      if (ball.held === c) dropBall(c, 0);
+      c.role = 'companion';
+      c.d.cue = null;
+      go(c, 'hop', o);
       return true;
     },
     unseat(pos) {
@@ -1850,12 +1918,14 @@ export function createSpirits(scene, { blocked, tier }) {
     // El personaje: posición, rumbo y si se está moviendo (para que el acompañante lo siga).
     // De dónde sale la correa (la mano de tu personaje).
     setHand(fn) { handFn = fn; },
+    get leash() { return rope; },
+    set camera(c) { camera = c; },
     setPlayer(pos, heading, moving, dt) {
       player.vel.subVectors(pos, player.pos).divideScalar(Math.max(dt, 1e-3));
       player.pos.copy(pos);
       player.heading = heading;
       player.moving = moving;
-      player.still = moving ? 0 : player.still + dt;
+      player.still = moving || player.vel.lengthSq() > 0.1 ? 0 : player.still + dt;
     },
     update(dt, cam) {
       if (arriving.length) pack.push(arriving.shift()());
@@ -1910,11 +1980,19 @@ export function createSpirits(scene, { blocked, tier }) {
         if (a.fade < 1) { a.fade = Math.min(1, a.fade + dt * 1.8); a.pet.setOpacity(a.fade); }
         think(a, dt);
         if (a.state === 'ride' && a.d.seat) {
-          a.pos.copy(a.d.seat.pos);
-          a.heading = a.d.seat.heading;
+          // Llega al asiento y se acomoda mirando para adelante, sin aparecer de golpe.
+          const q = a.d.sit;
+          q.t += dt;
+          const far0 = q.from.distanceToSquared(a.d.seat.pos) > 64;
+          const k = far0 ? 1 : Math.min(1, q.t / (a.d.seat.run ? 0.8 : 0.45));
+          const e = k * k * (3 - 2 * k);
+          a.pos.lerpVectors(q.from, a.d.seat.pos, e);
+          a.d.sitYaw = wrap(q.yaw - a.d.seat.heading) * (1 - e);
+          a.heading = a.d.seat.heading + a.d.sitYaw;
           a.speed = (a.d.seat.run || 0) * a.s;
           a.turn = 0;
-        } else move(a, dt);
+        } else if (a.state === 'hop') hopStep(a, dt);
+        else move(a, dt);
         // Lejos de la cámara (y sin ser tu mascota), la animación se calcula unas 8 veces por segundo.
         a.d.animAcc = (a.d.animAcc || 0) + dt;
         const far = a.role === 'pack' && a.pos.distanceToSquared(camPos) > FAR2;
@@ -1924,10 +2002,10 @@ export function createSpirits(scene, { blocked, tier }) {
           a.d.animAcc = 0;
         } else a.pet.group.rotation.y = a.heading;
         // En el trineo, gira con él (en la vuelta al mundo y la pirueta queda patas para arriba, bien sentadito).
-        if (a.state === 'ride' && a.d.seat?.quat) a.pet.group.quaternion.copy(a.d.seat.quat);
+        if (a.state === 'ride' && a.d.seat?.quat) a.pet.group.quaternion.copy(a.d.seat.quat).multiply(hopQ.setFromAxisAngle(UP_Y, a.d.sitYaw || 0));
       }
       updateBall(dt);
-      updateLeash();
+      updateLeash(dt);
       fx.update(dt);
     },
   };

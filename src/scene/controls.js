@@ -7,12 +7,12 @@
 // un marco del muro; arrastrar orbita alrededor) y "fixed" (la intro).
 import * as THREE from 'three';
 import { route } from '../paths.js';
-import { GARDEN_RADIUS, SPAWN, inWater, groundY } from './world.js';
+import { GARDEN_RADIUS, SPAWN, inWater, groundY, wadeDepth } from './world.js';
 
 const BODY = 0.3;
 const HEAD = 1.55;
 const DEFAULT_PITCH = 0.24;
-const DIST_MIN = 2.6;
+const DIST_MIN = 2.2;
 const DIST_MAX = 14;
 
 function nearSeg(x, z, [x1, z1, x2, z2]) {
@@ -86,8 +86,9 @@ export function createControls(camera, dom, colliders, { reduced = false } = {})
   let mode = 'fixed';
   let yaw = 0;
   let pitch = DEFAULT_PITCH;
-  let dist = 6.8;
-  let distTarget = 6.8;
+  let dist = 5.4;
+  let distTarget = 5.4;
+  let mine = null; // la distancia que elegiste con el pellizco o la rueda: se respeta hasta que cambies
   let camDist = 6.8;
   const pivot = new THREE.Vector3(SPAWN.x, HEAD, SPAWN.z);
   const focus = { target: new THREE.Vector3(), yaw0: 0, dist: 3 };
@@ -138,7 +139,7 @@ export function createControls(camera, dom, colliders, { reduced = false } = {})
 
   const portrait = () => camera.aspect < 0.8;
   // Vista estilo GTA: más atrás y con el personaje en el tercio inferior para ver bien el horizonte.
-  const defaultDist = () => (portrait() ? 7.8 : 6.8);
+  const defaultDist = () => mine ?? (portrait() ? 6.3 : 5.4); // cerquita: un paseo, no un juego de autos
   distTarget = dist = camDist = defaultDist();
 
   // Se puede vadear el arroyo y el estanque (chapoteando en el agua luminosa).
@@ -295,8 +296,43 @@ export function createControls(camera, dom, colliders, { reduced = false } = {})
     zoomTo(distTarget * (1 + e.deltaY * 0.0012));
   }, { passive: false });
 
+  // ---------- el salto ----------
+  const leap = { on: false, pre: 0, vy: 0, h: 0, t: 0, top: 0 };
+  const jumpFns = [];
+  const downFns = [];
+  let canJump = () => true;
+  let baseY = 0;
+  let dip = 0;
+  let dipV = 0;
+  function leapStep(dt) {
+    if (!leap.on) return;
+    leap.t += dt;
+    if (leap.pre > 0) {
+      leap.pre -= dt;
+      if (leap.pre > 0) return;
+      leap.vy = 4.7 + Math.min(1, player.speed / 7) * 0.7; // con carrera, más alto
+      jumpFns.forEach((fn) => fn(player.speed));
+    }
+    // Pasos cortos: con pocos cuadros por segundo el salto tiene la misma altura.
+    for (let left = Math.min(dt, 0.2); left > 0; left -= 1 / 90) {
+      const h = Math.min(left, 1 / 90);
+      const g = leap.vy > 0 ? (keys.has(' ') ? 10.5 : 15) : 14; // arriba flota un instante
+      leap.vy -= (Math.abs(leap.vy) < 1.1 ? g * 0.6 : g) * h;
+      leap.h += leap.vy * h;
+      leap.top = Math.max(leap.top, leap.h);
+      if (leap.h <= 0) {
+        const hit = -leap.vy;
+        Object.assign(leap, { on: false, h: 0, vy: 0 });
+        dipV -= hit * 0.32;
+        downFns.forEach((fn) => fn(hit, leap.top));
+        break;
+      }
+    }
+  }
   addEventListener('keydown', (e) => {
     if (e.target.closest?.('input, textarea, select, [contenteditable], dialog')) return;
+    // Espacio salta (y no baja la página ni aprieta el último botón tocado). Volando es el turbo: lo lee `input()`.
+    if (e.key === ' ') { e.preventDefault(); if (e.target.closest?.('button')) e.target.blur(); if (!e.repeat) api.jump(); }
     keys.add(e.key.toLowerCase());
   });
   addEventListener('keyup', (e) => keys.delete(e.key.toLowerCase()));
@@ -304,7 +340,7 @@ export function createControls(camera, dom, colliders, { reduced = false } = {})
 
   function zoomTo(d) {
     if (mode === 'focus') distTarget = THREE.MathUtils.clamp(d, 1.2, 7);
-    else distTarget = THREE.MathUtils.clamp(d, DIST_MIN, DIST_MAX);
+    else { distTarget = THREE.MathUtils.clamp(d, DIST_MIN, DIST_MAX); if (mode === 'follow' && !colliders.inside) mine = distTarget; }
   }
   function clampPitch(p) {
     if (colliders.inside) return THREE.MathUtils.clamp(p, 0.16, 1.1);
@@ -393,7 +429,7 @@ export function createControls(camera, dom, colliders, { reduced = false } = {})
     fly = { fromPos, fromLook, dynamic: true, curve, t: 0, dur: duration ?? (reduced ? 0.3 : 0.9), done };
   }
 
-  return {
+  const api = {
     marker,
     player,
     blocked,
@@ -408,6 +444,7 @@ export function createControls(camera, dom, colliders, { reduced = false } = {})
     set freeStick(v) { freeStick = !!v; if (!v && stick) { stick = null; setJoy(0, 0); listeners.stick.forEach((fn) => fn({ type: 'end' })); } },
     get sticking() { return !!stick?.moved; },
     get held() { return held; },
+    get walking() { return !!walkTarget; },
     set iceAt(fn) { iceAt = fn; },
     get skating() { return skating; },
     // Una piruetita sobre el hielo (dos vueltas en un segundo).
@@ -478,6 +515,17 @@ export function createControls(camera, dom, colliders, { reduced = false } = {})
       camera.lookAt(lookAt);
     },
     // El lugar libre más cercano a `p` (en anillos de hasta `maxR` m); si no hay, `p` mismo.
+    // Un salto: se agacha un instante, sube y cae. Manteniendo apretado, un poco más alto.
+    jump() {
+      if (held || !enabled || air || leap.on || mode === 'fixed' || (fly && fly.toFocus) || skating || !canJump()) return false;
+      if (mode === 'focus') leaveFocus();
+      Object.assign(leap, { on: true, pre: 0.09, vy: 0, h: 0, t: 0, top: 0 });
+      return true;
+    },
+    leap,
+    set canJump(fn) { canJump = fn; },
+    onJump: (fn) => jumpFns.push(fn),
+    onTouchdown: (fn) => downFns.push(fn),
     freeSpot(p, maxR = 6) {
       if (!stop(p.x, p.z)) return p.clone();
       for (let r = 0.5; r <= maxR; r += 0.5) {
@@ -495,6 +543,8 @@ export function createControls(camera, dom, colliders, { reduced = false } = {})
       player.pos.set(p.x, groundY(p.x, p.z, colliders.up), p.z);
       if (facing) player.heading = Math.atan2(facing.x - p.x, facing.z - p.z);
       player.speed = 0;
+      Object.assign(leap, { on: false, h: 0, vy: 0 });
+      baseY = player.pos.y;
       walkTarget = null;
       marker.visible = false;
       pivot.set(player.pos.x, player.pos.y + HEAD, player.pos.z);
@@ -522,6 +572,7 @@ export function createControls(camera, dom, colliders, { reduced = false } = {})
     },
     update(dt) {
       now += dt;
+      if (held || air) { Object.assign(leap, { on: false, h: 0, vy: 0 }); baseY = player.pos.y; }
       // ---------- personaje ----------
       if (air && !held) {
         air.t += dt;
@@ -550,7 +601,8 @@ export function createControls(camera, dom, colliders, { reduced = false } = {})
       } else if (!held) {
       let mx = 0;
       let mz = 0;
-      let run = keys.has('shift') ? 1.6 : 1;
+      const rush = keys.has('shift');
+      let run = rush ? 2.25 : 1; // con Shift se corre en serio (7 m/s)
       if (mode !== 'fixed' && !(fly && fly.toFocus)) {
         let fz = 0;
         let fx = 0;
@@ -590,11 +642,15 @@ export function createControls(camera, dom, colliders, { reduced = false } = {})
         const d = Math.hypot(dx, dz);
         if (legs.length && d < 0.4) { const q = legs.shift(); walkTarget.set(q.x, 0, q.z); }
         if (d < 0.08) { walkTarget = null; marker.visible = false; } else {
-          want = legs.length ? 3.9 : Math.min(3.9, d * 2.4 + 0.35);
+          const top = rush ? 7 : 3.9;
+          want = legs.length ? top : Math.min(top, d * 2.4 + 0.35);
           dirX = dx / d;
           dirZ = dz / d;
         }
       }
+      // Con el agua a las rodillas no se corre.
+      const wade = !colliders.up && !colliders.inside && leap.h < 0.05 ? wadeDepth(player.pos.x, player.pos.z) : 0;
+      if (wade > 0.05) want *= 1 - 0.5 * Math.min(1, wade / 0.35);
       const icy = !!(iceAt && iceAt(player.pos.x, player.pos.z));
       if (icy !== skating) {
         skating = icy;
@@ -632,7 +688,7 @@ export function createControls(camera, dom, colliders, { reduced = false } = {})
         player.moving = moving && player.speed > 0.15;
         walkTarget = walkTarget && want > 0 ? walkTarget : null;
       } else {
-        const acc = want > player.speed ? 9 : 12;
+        const acc = (want > player.speed ? 9 : 12) * (leap.on ? 0.25 : 1); // en el aire se sigue con el envión
         player.speed += THREE.MathUtils.clamp(want - player.speed, -acc * dt, acc * dt);
         let turned = 0;
         if (want > 0) {
@@ -661,7 +717,10 @@ export function createControls(camera, dom, colliders, { reduced = false } = {})
       }
       // Sube y baja por el arco del puente y el piso de madera del salón.
       const gy = groundY(player.pos.x, player.pos.z, colliders.up);
-      player.pos.y += (gy - player.pos.y) * Math.min(1, dt * 12);
+      baseY += (gy - baseY) * Math.min(1, dt * 12);
+      if (Math.abs(gy - baseY) > 3) baseY = gy;
+      leapStep(dt);
+      player.pos.y = baseY + leap.h;
       if (player.moving) listeners.move.forEach((fn) => fn());
       if (marker.visible) {
         const s = 1 + Math.sin(performance.now() / 160) * 0.12;
@@ -687,7 +746,10 @@ export function createControls(camera, dom, colliders, { reduced = false } = {})
         }
         pivot.x += (player.pos.x - pivot.x) * Math.min(1, dt * 12);
         pivot.z += (player.pos.z - pivot.z) * Math.min(1, dt * 12);
-        pivot.y = HEAD + player.pos.y + Math.min(0.25, Math.max(0, (camDist - 4) * 0.05));
+        // Al saltar, la cámara acompaña a medias (se ve el salto) y al caer se hunde un poquito.
+        dipV += (-120 * dip - 15 * dipV) * Math.min(dt, 0.04);
+        dip += dipV * Math.min(dt, 0.04);
+        pivot.y = HEAD + player.pos.y - leap.h * 0.55 + (reduced ? 0 : dip) + Math.min(0.25, Math.max(0, (camDist - 4) * 0.05));
       } else if (mode === 'focus') {
         pivot.copy(focus.target);
         const dy = Math.atan2(Math.sin(yaw - focus.yaw0), Math.cos(yaw - focus.yaw0));
@@ -752,4 +814,5 @@ export function createControls(camera, dom, colliders, { reduced = false } = {})
       camera.lookAt(lookAt);
     },
   };
+  return api;
 }

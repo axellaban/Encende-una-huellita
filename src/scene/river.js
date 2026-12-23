@@ -4,7 +4,7 @@
 // del cielo, pétalos y velitas que flotan, y bruma.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { CREEK_HALF, BRIDGE, creekZ, uTime, lampGlass } from './world.js';
+import { CREEK_HALF, BRIDGE, creekZ, uTime, lampGlass, riverLevel, riverBed } from './world.js';
 import { peek } from './peek.js';
 import { DAY_U, DAY_GLSL } from './daylight.js';
 import { WATER_GLSL } from './waterfx.js';
@@ -56,7 +56,7 @@ export function buildRiver({ ground, animated, colliders, r, density = 1, kit = 
       for (let k = 0; k < across; k++) {
         const v = k / (across - 1);
         const w = halfAt(t, v);
-        pos.push(p.x + n.x * w, y, p.z + n.z * w);
+        pos.push(p.x + n.x * w, typeof y === 'function' ? y(p.x, t, k) : y, p.z + n.z * w);
         uvs.push(t * 140, v);
         if (cols) cols[k].toArray(col, col.length);
       }
@@ -83,17 +83,19 @@ export function buildRiver({ ground, animated, colliders, r, density = 1, kit = 
     return geo;
   }
 
-  // Orillas: pasto -> tierra húmeda -> barro oscuro, del lado de afuera y del de adentro.
+  // El cauce: pasto -> tierra húmeda -> barranca que baja al agua -> fondo que se hunde hacia el medio. Una sola cinta, de lado
+  // a lado (el suelo del jardín se abre acá: ver el `discard` de world.js).
   {
-    // El color dice cuánta orilla queda (rojo: 1 junto al agua, 0 donde ya es pasto); lo pinta el shader.
-    const cols = [0, 0.7, 1, 1, 0.7, 0].map((k) => new THREE.Color().setRGB(k, k, k, THREE.LinearSRGBColorSpace));
-    const off = [-2.2, -1.05, -0.45, 0.45, 1.05, 2.2];
+    // Metros adentro del agua (negativo: afuera) y cuánta orilla queda (1 junto al agua, 0 donde ya es pasto).
+    const half = [[-1.75, 0], [-0.78, 0.8], [-0.6, 1], [-0.3, 1], [0, 1], [0.55, 1], [1.15, 1], [1.8, 1]];
+    const prof = [...half.map((q) => [-1, ...q]), ...half.slice().reverse().map((q) => [1, ...q])];
+    const cols = prof.map(([, , k]) => new THREE.Color().setRGB(k, k, k, THREE.LinearSRGBColorSpace));
     const banks = new THREE.Mesh(
       ribbon((t, v) => {
-        const k = Math.round(v * 5);
-        const base = widthAt(t);
-        return Math.sign(off[k]) * (base + Math.abs(off[k]) - 0.45 + (k === 0 || k === 5 ? Math.sin(t * 90) * 0.3 : 0));
-      }, 0.018, cols),
+        const [sd, e] = prof[Math.round(v * (prof.length - 1))];
+        const wob = e > -0.1 ? (widthAt(t) - CREEK_HALF) * Math.min(1, (e + 0.1) * 4) : 0;
+        return sd * (CREEK_HALF + wob - e + (e < -1 ? Math.sin(t * 90) * 0.3 : 0));
+      }, (x, t, k) => { const e = prof[k][1]; return e < -0.7 ? 0.018 : e < -0.55 ? 0.012 : riverBed(e, x); }, cols),
       bankMaterial(),
     );
     banks.geometry.setAttribute('aBank', banks.geometry.attributes.color);
@@ -122,7 +124,7 @@ export function buildRiver({ ground, animated, colliders, r, density = 1, kit = 
   uniforms.uRocks = { value: rocks };
   Object.assign(uniforms, DAY_U, MIRROR_U);
   const water = new THREE.Mesh(
-    ribbon((t, v) => (v - 0.5) * 2 * widthAt(t), 0.045),
+    ribbon((t, v) => (v - 0.5) * 2 * widthAt(t), riverLevel),
     new THREE.ShaderMaterial({
       uniforms,
       transparent: true,
@@ -241,9 +243,11 @@ export function buildRiver({ ground, animated, colliders, r, density = 1, kit = 
           float eM = min(across, 1.0 - across) * ${(CREEK_HALF * 2).toFixed(2)};
           float shore = eM - 0.16 - (wtN(vW.xz * 0.9) - 0.5) * 0.36 - (wtN(vW.xz * 2.9) - 0.5) * 0.14;
           if (shore < -0.03) discard;
-          float dep = 1.55 * (1.0 - exp(-max(shore, 0.0) * 0.95));
+          // El color sigue siendo el de un río hondo: turquesa en la orilla, azul profundo en el medio.
+          float dep = 2.3 * (1.0 - exp(-max(shore, 0.0) * 0.85));
           float fine = 1.0 - smoothstep(16.0, 60.0, length(cameraPosition - vW));
           vec3 body = wtThrough(vW.xz, dep, V, grad, fine);
+          body *= 1.0 - 0.42 * smoothstep(0.7, 2.7, shore); // el pozo del medio, más oscuro: ahí es hondo
           // Un poco más espejo que el agua real: el reflejo se tiene que ver desde la altura de la cámara.
           fres = min(1.0, max(fres, 0.09 + 0.8 * pow(clamp(1.0 - dot(N, V), 0.0, 1.0), 2.6)) + 0.03 * uDay);
           vec3 c = mix(body, refl, clamp(fres, 0.0, 1.0));
@@ -278,6 +282,14 @@ export function buildRiver({ ground, animated, colliders, r, density = 1, kit = 
           }
           bio *= (0.8 + 0.2 * sin(uTime * 0.8 + vUv.x * 7.0)) * (1.0 - 0.88 * uDay);
           c += vec3(0.1, 0.9, 1.65) * bio * uBio;
+          // Alrededor de tus piernas y las de tu mascota: un anillito de espuma, y el agua se aclara para que se vean abajo.
+          float legs = 0.0;
+          for (int i = 4; i < 6; i++) {
+            float dl = length(vW.xz - uMovers[i].xz) + (wtN(vW.xz * 7.0 + uTime) - 0.5) * 0.08;
+            float wl = step(0.02, uMovers[i].w) * step(0.5, uMovers[i].y);
+            c = mix(c, wtFoamCol() * 1.15, wl * (1.0 - smoothstep(0.02, 0.07, abs(dl - 0.27 - 0.05 * sin(uTime * 3.1)))) * 0.7);
+            legs = max(legs, wl * (1.0 - smoothstep(0.1, 0.5, dl)));
+          }
           // Navidad: hielo que avanza desde las orillas, con el borde quebrado, grietas claras y nieve encima.
           if (uFrost > 0.5) {
             float bank = min(across, 1.0 - across);
@@ -291,7 +303,7 @@ export function buildRiver({ ground, animated, colliders, r, density = 1, kit = 
             float rim = smoothstep(iw - 0.05, iw, bank) * ice;
             c = mix(c, ic + vec3(0.14, 0.17, 0.2) * rim, ice * 0.96);
           }
-          gl_FragColor = vec4(c, mix(mix(0.35, 0.98, smoothstep(0.0, 0.3, shore)), 0.98, uFrost));
+          gl_FragColor = vec4(c, mix(mix(0.35, 0.98, smoothstep(0.0, 0.3, shore)), 0.98, uFrost) * (1.0 - 0.42 * legs));
           #include <fog_fragment>
           #include <tonemapping_fragment>
           #include <colorspace_fragment>
@@ -324,7 +336,7 @@ export function buildRiver({ ground, animated, colliders, r, density = 1, kit = 
       sg.deleteAttribute('uv');
       sg.scale(1 + r() * 0.5, wet ? 0.7 + r() * 0.3 : 0.45 + r() * 0.3, 1 + r() * 0.4);
       sg.rotateY(r() * 6);
-      sg.translate(p.x, wet ? -0.02 : 0.04, p.z);
+      sg.translate(p.x, wet ? riverLevel(p.x) - 0.06 : riverBed(Math.min(0, widthAt(t) - Math.abs(sd)), p.x) + 0.02, p.z);
       const c = pal[i % pal.length].clone().multiplyScalar((wet ? 0.45 : 0.85) + r() * 0.3);
       const arr = new Float32Array(sg.attributes.position.count * 3);
       for (let v = 0; v < sg.attributes.position.count; v++) {
@@ -355,7 +367,7 @@ export function buildRiver({ ground, animated, colliders, r, density = 1, kit = 
       }
       sg.computeVertexNormals();
       sg.setAttribute('color', new THREE.BufferAttribute(arr, 3));
-      stones.push(sg.translate(k.x, 0.03, k.y));
+      stones.push(sg.translate(k.x, riverLevel(k.x) - 0.015, k.y));
     }
     ground.add(new THREE.Mesh(mergeGeometries(stones), new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true })));
   }
@@ -373,11 +385,12 @@ export function buildRiver({ ground, animated, colliders, r, density = 1, kit = 
       b.translate(0, h / 2, 0);
       b.rotateZ((r() - 0.5) * 0.4);
       b.rotateX((r() - 0.5) * 0.4);
-      b.translate(p.x, 0, p.z);
+      const y0 = riverBed(Math.min(0, widthAt(t) - Math.abs(sd)), p.x);
+      b.translate(p.x, y0, p.z);
       blades.push(b.toNonIndexed());
       if (r() < 0.22) {
         const tip = new THREE.CylinderGeometry(0.032, 0.032, 0.18, 6);
-        tip.translate(p.x, h * 0.9, p.z);
+        tip.translate(p.x, y0 + h * 0.9, p.z);
         blades.push(tip.toNonIndexed());
       }
     }
@@ -417,7 +430,7 @@ export function buildRiver({ ground, animated, colliders, r, density = 1, kit = 
       nf = 0;
       data.forEach((d, i) => {
         if (!d) { m.scale.setScalar(0); m.updateMatrix(); pads.setMatrixAt(i, m.matrix); return; }
-        m.position.set(d.p.x, 0.05 + Math.sin(time * 1.2 + d.ph) * 0.008, d.p.z);
+        m.position.set(d.p.x, riverLevel(d.p.x) + 0.006 + Math.sin(time * 1.2 + d.ph) * 0.008, d.p.z);
         m.rotation.set(0, d.rot + Math.sin(time * 0.3 + d.ph) * 0.15, 0);
         m.scale.setScalar(d.s);
         m.updateMatrix();
@@ -454,7 +467,7 @@ export function buildRiver({ ground, animated, colliders, r, density = 1, kit = 
         const o = data[i];
         o.t = (o.t + (dt || 0.016) * o.sp * (1.3 - Math.abs(o.v) * 0.5)) % 1;
         const p = along(o.t, o.v * widthAt(o.t) * 0.85);
-        m.position.set(p.x, 0.055 + Math.sin(t * 2 + i) * 0.006, p.z);
+        m.position.set(p.x, riverLevel(p.x) + 0.01 + Math.sin(t * 2 + i) * 0.006, p.z);
         m.rotation.set(0, o.rot + t * 0.25 * (i % 2 ? 1 : -1), 0);
         m.scale.setScalar(o.s);
         m.updateMatrix();
@@ -487,7 +500,7 @@ export function buildRiver({ ground, animated, colliders, r, density = 1, kit = 
       boats.forEach((o, i) => {
         o.t = (o.t + (dt || 0.016) * o.sp) % 1;
         const p = along(o.t, o.v * widthAt(o.t) * 0.8);
-        o.b.position.set(p.x, 0.06 + Math.sin(t * 1.6 + o.bob) * 0.015, p.z);
+        o.b.position.set(p.x, riverLevel(p.x) + 0.015 + Math.sin(t * 1.6 + o.bob) * 0.015, p.z);
         o.b.rotation.y = t * 0.2 + o.bob;
         // Las primeras cuatro velitas encienden el agua a su alrededor.
         if (i < 4) movers[i].set(p.x, 0, p.z, 0.55);
@@ -533,7 +546,7 @@ export function buildRiver({ ground, animated, colliders, r, density = 1, kit = 
         const p = along(f.t, side);
         const pNext = along((f.t + Math.sign(f.sp) * 0.003 + 1) % 1, side);
         const yaw = Math.atan2(pNext.x - p.x, pNext.z - p.z) + Math.sin(t * 11 + f.ph) * 0.16;
-        fm.position.set(p.x, 0.032 + Math.sin(t * 2.5 + f.ph) * 0.006, p.z);
+        fm.position.set(p.x, riverLevel(p.x) - 0.013 + Math.sin(t * 2.5 + f.ph) * 0.006, p.z);
         fm.rotation.set(0, yaw, 0);
         fm.scale.setScalar(f.s);
         fm.updateMatrix();
@@ -866,7 +879,7 @@ export function buildRiver({ ground, animated, colliders, r, density = 1, kit = 
     setMovers(list) {
       for (let i = 0; i < 2; i++) {
         const m = list[i];
-        if (m) movers[4 + i].set(m.x, 0, m.z, m.w ?? 1);
+        if (m) movers[4 + i].set(m.x, m.wet ? 1 : 0, m.z, m.w ?? 1); // y: si está metido en el agua
         else movers[4 + i].w = 0;
       }
     },

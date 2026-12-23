@@ -78,13 +78,15 @@ export function createFace(B, look, s, open, R) {
   let dx = 0;
   let dy = 0;
   let t = look.seed * 40;
+  let crossK = 0;
   return {
     get mood() { return mood; },
     get ear() { return v.ear.x; },
     get lick() { return clamp(v.lg.x, 0, 1); },
     // `gaze`: hacia dónde va la mirada antes de que llegue la cabeza. `blink`: 0..1. `tongue`: cuánto asoma la lengua.
     // Devuelve si acaba de cambiar de emoción (para que parpadee: así se siente que pensó algo).
-    update(dt, name, gazeX, gazeY, blink, tongue) {
+    update(dt, name, gazeX, gazeY, blink, tongue, cross = 0) {
+      crossK += (cross - crossK) * Math.min(1, dt * 5); // bizquea para mirarse la nariz
       t += dt;
       const f = FACES[name] || FACES.calma;
       const changed = name !== mood;
@@ -105,7 +107,7 @@ export function createFace(B, look, s, open, R) {
         const q = sd > 0 ? 'L' : 'R';
         const as = Math.max(0, high * sd) * V('as') - Math.max(0, -high * sd) * V('as') * 0.35;
         const e = B[`eye${q}`];
-        e.rotation.set(ly, lx, 0);
+        e.rotation.set(ly + 0.2 * crossK, lx * (1 - crossK) - sd * 0.33 * crossK, 0);
         e.scale.setScalar(1 + V('eye'));
         // Al cerrarse, el ojo se hunde un poquito (y los brillos quedan tapados).
         e.position.copy(rest[`eye${q}`]);

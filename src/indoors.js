@@ -10,7 +10,7 @@ import { cuckoo, petVoice, bells, liftDoors, clink, setFire } from './audio.js';
 const NAMES = ['La casita del Edelweiss', 'El chalet de la abuela Heidrun', 'La casa del relojero', 'El refugio de los Alpes', 'La casita de la lana', 'La casa de los esquíes', 'El chalet del deshielo', 'La casita del queso', 'La casa de las campanas', 'El rincón del Matterhorn'];
 const HELLO = ['Pasá, pasá, que afuera nieva. El fuego está prendido ☕', 'Sacate la nieve de las botas: hay chocolate caliente ☕', 'La puerta estaba abierta. Siempre está abierta 🤍', 'Huele a pino, a canela y a pan recién hecho 🎄'];
 
-export function createIndoors({ scene, camera, renderer, world, controls, spirits, getMe, getXmas, photoFor, toast, haptic, sit, wait, reduced }) {
+export function createIndoors({ scene, camera, renderer, world, controls, spirits, getMe, getXmas, photoFor, toast, haptic, sit, wait, reduced, moves }) {
   const veil = document.querySelector('#home-veil');
   let mod = null;
   let room = null; // el chalet armado (se guarda el último)
@@ -46,7 +46,18 @@ export function createIndoors({ scene, camera, renderer, world, controls, spirit
     haptic(10);
     liftDoors(false);
     try {
-      const [m] = await Promise.all([mod || import('./scene/chalet.js'), drop(true)]);
+      // Caminás hasta la puerta (con tu mascota atrás) mientras se cierra el velo.
+      const step = !reduced && moves && moves.scene(async () => {
+        const d = doorOf(hs, 0.35);
+        const D = new THREE.Vector3(d.x, 0, d.z);
+        const c = spirits?.companion;
+        const far = doorOf(hs, 1.4);
+        if (c && c.pos.distanceTo(controls.player.pos) < 9) moves.petTo(far.x, far.z, 1.2);
+        if (Math.hypot(D.x - controls.player.pos.x, D.z - controls.player.pos.z) < 4.5) await moves.stroll(D, 1.7);
+      });
+      const [m] = await Promise.all([mod || import('./scene/chalet.js'), (async () => { if (step) await wait(420); await drop(true); })(), step]);
+      controls.held = true;
+      spirits?.direct?.(null);
       mod = m;
       if (room && house !== hs) { room.dispose(); room = null; }
       house = hs;
@@ -68,14 +79,16 @@ export function createIndoors({ scene, camera, renderer, world, controls, spirit
       camera.layers.set(room.layer);
       on = true;
       document.body.classList.add('indoors');
-      controls.placePlayer(room.enterAt, room.lookAt);
+      const sill = room.enterAt.clone().lerp(room.doorAt, 0.9);
+      controls.placePlayer(step ? sill : room.enterAt, room.lookAt);
       const side = room.enterAt.clone().lerp(room.lookAt, 0.16);
       petAt(side.x, side.z);
       controls.roomView({ pitch: 0.5 });
       setLayers();
       controls.held = false;
       await frames(3); // que compile y dibuje detrás del velo
-      await drop(false);
+      // Entran caminando y se abre el velo.
+      await Promise.all([drop(false), step && moves.scene(() => moves.stroll(room.enterAt.clone().lerp(room.lookAt, 0.1), 1.3))]);
       getMe()?.smile(6);
       const name = room.isBakery ? 'La panadería del pueblito' : NAMES[hs.h % NAMES.length];
       toast(`🏠 ${name}. ${room.isBakery ? 'Pan de muerto, brezels y café: elegí una mesita.' : HELLO[(hs.h >>> 5) % HELLO.length]}`);
@@ -112,17 +125,28 @@ export function createIndoors({ scene, camera, renderer, world, controls, spirit
     if (me) { me.sitting = false; me.holdMug?.(null); me.cup = false; }
     haptic(8);
     liftDoors(true);
-    await drop(true);
+    const walkOut = !reduced && moves;
+    const c = controls.player.pos;
+    await Promise.all([drop(true), walkOut && Math.hypot(room.doorAt.x - c.x, room.doorAt.z - c.z) < 2.2 && moves.scene(() => moves.stroll(room.doorAt.clone(), 1.5))]);
+    controls.held = true;
     reset();
-    const a = doorOf(house, 1.5);
-    const b = doorOf(house, 4);
+    const a = doorOf(house, 3);
+    const b = doorOf(house, 6);
     const at = controls.freeSpot(new THREE.Vector3(a.x, 0, a.z));
-    controls.placePlayer(at, new THREE.Vector3(b.x, 0, b.z));
+    const sill = doorOf(house, 0.4);
+    controls.placePlayer(walkOut ? new THREE.Vector3(sill.x, 0, sill.z) : at, new THREE.Vector3(b.x, 0, b.z));
     petAt(at.x + (b.x - a.x) * 0.3 + (b.z - a.z) * 0.25, at.z + (b.z - a.z) * 0.3 - (b.x - a.x) * 0.25);
     controls.snapFollow();
     controls.held = false;
+    // De afuera, de frente a la casa: se los ve salir por la puerta.
+    if (walkOut) {
+      const f = doorOf(house, 6.4);
+      const c = new THREE.Vector3(f.x + (b.z - a.z) * 0.45, 1.75, f.z - (b.x - a.x) * 0.45);
+      if (!controls.blocked(c.x, c.z)) controls.flyTo(c, new THREE.Vector3(a.x, 0.95, a.z), null, { duration: 0.01 });
+    }
     await frames(2);
-    await drop(false);
+    await Promise.all([drop(false), walkOut && moves.scene(() => moves.stroll(at, 1.5))]);
+    if (walkOut) moves.back();
     busy = false;
   }
 

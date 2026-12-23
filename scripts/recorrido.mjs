@@ -43,7 +43,8 @@ const toastText = (p) => text(p, '#toast');
 const toastIs = (p, re, ms = 9000) => p.waitForFunction((src) => new RegExp(src, 'i').test(document.querySelector('#toast')?.textContent || ''), re.source, { timeout: ms }).then(() => true, () => false);
 // Clic "de verdad" (que el elemento esté visible y no tapado); si falla, cuenta como error.
 // Con Ultra el emulador por software da menos de un cuadro por segundo: los tiempos de espera se multiplican.
-const SLOW = ONLY.includes('ultra') ? 5 : 1;
+// RECORRIDO_LENTO=2 estira todas las esperas (la compu a pantalla grande, sin placa, dibuja menos de 1 cuadro por segundo).
+const SLOW = Number(process.env.RECORRIDO_LENTO) || (ONLY.includes('ultra') ? 5 : ONLY.includes('compu') ? 2 : 1);
 async function tap(p, tag, sel, label = sel) {
   try { await p.click(sel, { timeout: 15000 * SLOW }); return true; } catch (e0) {
     // Con el emulador a ~1 cuadro por segundo, Playwright a veces no llega a ver el botón "quieto"
@@ -295,6 +296,32 @@ async function full(b, tag, dev) {
   const around = await p.waitForFunction(() => { const q = window.__huellita.controls.player.pos; return Math.hypot(q.x - 20, q.z - 26) < 0.6; }, null, { timeout: 15000 * SLOW }).then(() => true, () => false);
   await p.evaluate(() => { window.__huellita.renderer.render = window.__draw; });
   check(tag, 'caminar rodea los obstáculos', around);
+  // Saltar (espacio) y correr (Shift): sube, cae y corre bastante más rápido que caminando. Sin dibujar, para que el tiempo corra parejo.
+  await p.evaluate(() => { const H = window.__huellita; window.__draw = H.renderer.render; H.renderer.render = () => {}; H.controls.placePlayer(new H.THREE.Vector3(16, 0, 26), new H.THREE.Vector3(16, 0, 0)); H.controls.snapFollow(); });
+  await wait(p, 400);
+  await p.keyboard.press(' ');
+  const up = await p.waitForFunction(() => window.__huellita.controls.leap.y > 0.25, null, { timeout: 8000 * SLOW, polling: 30 }).then(() => true, () => false);
+  const fell = up && await p.waitForFunction(() => window.__huellita.controls.leap.y === 0, null, { timeout: 8000 * SLOW }).then(() => true, () => false);
+  await p.keyboard.down('Shift');
+  await p.keyboard.down('w');
+  const ran = await p.waitForFunction(() => window.__huellita.controls.player.speed > 5.5, null, { timeout: 10000 * SLOW, polling: 30 }).then(() => true, () => false);
+  await p.keyboard.up('w');
+  await p.keyboard.up('Shift');
+  check(tag, 'saltar con espacio y correr con Shift', up && fell && ran, `sube ${up}, cae ${fell}, corre ${ran}`);
+  // Mariposas: hay enjambres y, si te quedás quieto, una se posa en tu cabeza.
+  const landedOn = await p.waitForFunction(() => window.__huellita.butterflies, null, { timeout: 15000 * SLOW }).then(async () => {
+    await p.evaluate(() => { const H = window.__huellita; H.controls.placePlayer(new H.THREE.Vector3(3, 0, 26), new H.THREE.Vector3(6, 0, 30)); H.controls.snapFollow(); });
+    await wait(p, 800);
+    await p.evaluate(() => window.__huellita.butterflies.now());
+    return p.waitForFunction(() => window.__huellita.butterflies.heroes.some((h) => h.where === 'head' && h.mode === 'sit'), null, { timeout: 40000 * SLOW }).then(() => true, () => false);
+  }, () => false);
+  check(tag, 'una mariposa se posa en tu cabeza', landedOn);
+  // El río tiene hondura: en el medio el personaje queda metido en el agua.
+  await p.evaluate(() => { const H = window.__huellita; H.controls.placePlayer(new H.THREE.Vector3(18, 0, 41.5), new H.THREE.Vector3(18, 0, 50)); H.controls.snapFollow(); });
+  await wait(p, 900);
+  const sunk = await p.evaluate(() => window.__huellita.controls.player.pos.y);
+  check(tag, 'el río tiene profundidad', sunk < -0.3, `y ${sunk.toFixed(2)}`);
+  await p.evaluate(() => { const H = window.__huellita; H.renderer.render = window.__draw; H.controls.placePlayer(new H.THREE.Vector3(3, 0, 26), new H.THREE.Vector3(6, 0, 30)); H.controls.snapFollow(); });
   // Recordatorios: la hoja se abre y dice qué hace falta (o deja activarlos).
   await hub(p, tag, '#remind-item', 'Recordatorios');
   await wait(p, 500);
@@ -380,11 +407,10 @@ async function full(b, tag, dev) {
     await p.evaluate(() => { const H = window.__huellita; const s = H.xmas.fire.seats[0]; H.controls.placePlayer(new H.THREE.Vector3(s.seat.x + 0.4, 0, s.seat.z + 0.4), H.xmas.fire.center); H.controls.snapFollow(); });
     const fireBtn = await p.waitForFunction(() => /fuego/.test(document.querySelector('#act-btn')?.textContent || ''), null, { timeout: 15000 * SLOW }).then(() => true, () => false);
     if (fireBtn) await p.evaluate(() => document.querySelector('#act-btn').click());
-    await wait(p, 800);
-    const held = await p.evaluate(() => { const me = window.__huellita.me; return me.sitting && !!me.mug; });
+    const held = await p.waitForFunction(() => { const H = window.__huellita; return H.me.sitting && !!H.me.mug && !H.moves.on; }, null, { timeout: 20000 * SLOW }).then(() => true, () => false);
+    await p.waitForFunction(() => /Levantarse/.test(document.querySelector('#act-btn')?.textContent || ''), null, { timeout: 8000 * SLOW }).catch(() => {});
     await p.evaluate(() => document.querySelector('#act-btn').click());
-    await wait(p, 600);
-    const dropped = await p.evaluate(() => { const me = window.__huellita.me; return !me.sitting && !me.mug; });
+    const dropped = await p.waitForFunction(() => { const H = window.__huellita; return !H.me.sitting && !H.me.mug && !H.moves.on; }, null, { timeout: 20000 * SLOW }).then(() => true, () => false);
     check(tag, 'Navidad: chocolate junto al fuego (sentarse y levantarse)', fireBtn && held && dropped);
   }
 
@@ -440,7 +466,7 @@ async function full(b, tag, dev) {
       const d = window.__huellita.xmas.reindeer.find((x) => x.walk);
       if (!d?.rig) return null;
       const seen = new Set();
-      for (let i = 0; i < 12; i++) { await new Promise((r) => setTimeout(r, 250)); seen.add(d.rig.legs.map((l) => l.lo.rotation.x.toFixed(3)).join()); }
+      for (let i = 0; i < 60 && seen.size < 4; i++) { await new Promise((r) => setTimeout(r, 300)); seen.add(d.rig.legs.map((l) => l.lo.rotation.x.toFixed(3)).join()); }
       return { bones: d.rig.mesh.skeleton.bones.length, poses: seen.size, ok: Number.isFinite(d.rig.g.position.x + d.rig.neck.rotation.x) };
     });
     check(tag, 'Navidad: los renos se mueven con huesos', !!deer && deer.bones === 20 && deer.poses > 2 && deer.ok, JSON.stringify(deer));
@@ -513,7 +539,8 @@ async function full(b, tag, dev) {
       const down = can && await p.waitForFunction(() => !window.__huellita.sleighing, null, { timeout: 90000 * SLOW }).then(() => true, () => false);
       let far = 0;
       if (down) {
-        await wait(p, 1800);
+        await p.waitForFunction(() => !window.__huellita.moves.on && !window.__huellita.controls.held, null, { timeout: 30000 * SLOW }).catch(() => {}); // baja del trineo caminando
+        await wait(p, 600);
         const a0 = await p.evaluate(() => { const q = window.__huellita.controls.player.pos; return [q.x, q.z]; });
         await p.keyboard.down('w');
         await wait(p, 2200);
@@ -553,7 +580,8 @@ async function full(b, tag, dev) {
       check(tag, 'Navidad: volver con el trineo y bajarse', landed, await p.evaluate(() => window.__huellita.xmas.ride.mode));
       if (landed) {
         // Al bajarse se tiene que poder caminar (antes podía quedar mirando al trineo o adentro de un reno, trabado).
-        await wait(p, 1800);
+        await p.waitForFunction(() => !window.__huellita.moves.on && !window.__huellita.controls.held, null, { timeout: 30000 * SLOW }).catch(() => {}); // baja del trineo caminando
+        await wait(p, 600);
         const pos0 = await p.evaluate(() => { const q = window.__huellita.controls.player.pos; return [q.x, q.z]; });
         await p.keyboard.down('w');
         await wait(p, 2200);

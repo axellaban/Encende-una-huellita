@@ -790,6 +790,7 @@ export function createCharacter({ hue = 30, hat: wearHat = null, light = false, 
   let gk = 0; // cuánto está planeando (0..1, suave)
   let sk = 0; // cuánto está sentado descansando (0..1, suave)
   let sitting = false;
+  let crown = null;
   let mug = null; // lo que tiene en la mano (holdMug)
   let sipT = 0;
   let chill = 0;
@@ -814,7 +815,8 @@ export function createCharacter({ hue = 30, hat: wearHat = null, light = false, 
 
   // Sombra de contacto suave.
   const shadow = new THREE.Mesh(G.shadow, new THREE.MeshBasicMaterial({ map: glowTexture(), color: '#000', transparent: true, opacity: 0.6, depthWrite: false }));
-  shadow.position.y = 0.025;
+  const shadowY = 0.025;
+  shadow.position.y = shadowY;
   shadow.renderOrder = 1;
   // Con sombras de verdad (pisos del cielo, calidad alta) el cuerpo proyecta su sombra.
   g.traverse((o) => { if (o.isMesh) o.castShadow = true; });
@@ -827,7 +829,7 @@ export function createCharacter({ hue = 30, hat: wearHat = null, light = false, 
     lean: new Spring(70, 10), bank: new Spring(60, 10), drop: new Spring(260, 19), shift: new Spring(16, 6.5), yaw: new Spring(38, 9.5), nod: new Spring(42, 10),
     lanX: new Spring(46, 2.6), lanZ: new Spring(46, 2.6), flapX: new Spring(52, 5), flapZ: new Spring(48, 4.6), flapT: new Spring(40, 3.8),
     hatX: new Spring(75, 6.5), hatZ: new Spring(75, 6.5), tipX: new Spring(46, 4.2), tipZ: new Spring(46, 4.2), lockX: new Spring(48, 5), lockZ: new Spring(48, 5), lockT: new Spring(36, 4),
-    skirtX: new Spring(80, 9), skirtZ: new Spring(80, 9),
+    skirtX: new Spring(80, 9), skirtZ: new Spring(80, 9), load: new Spring(420, 34), land: new Spring(120, 15), squash: new Spring(240, 15), lift: new Spring(34, 5),
   };
   const was = V(NaN, 0, 0); // dónde estaba el cuadro anterior: de ahí sale la aceleración de verdad (caminando, en el trineo, volando)
   const vel = V(0, 0, 0);
@@ -835,6 +837,9 @@ export function createCharacter({ hue = 30, hat: wearHat = null, light = false, 
   const qi = new THREE.Quaternion();
   const tv = V(0, 0, 0);
   let bobY = 0;
+  let flying = false; // en el aire, saltando
+  let airK = 0;
+  let leapTop = 0;
   let bobV = 0;
   let sideT = 2;
   let side = 1;
@@ -855,6 +860,20 @@ export function createCharacter({ hue = 30, hat: wearHat = null, light = false, 
     group: g,
     head,
     handWorld(v = new THREE.Vector3()) { return arms[0].lo.localToWorld(v.set(0, -0.36 + ELBOW, 0.02)); },
+    // Lo más alto de la cabeza, un poco adelante (para la mariposa que se posa).
+    crownWorld(v = new THREE.Vector3()) {
+      if (!crown) {
+        // La altura sale de la malla (gorro, sombrero, corona o pelo): lo más alto que haya en ese lugar.
+        crown = V(0.04, 0.2, 0.05);
+        const inv = skeleton.boneInverses[bones.indexOf(head)];
+        const pos = bodyGeo.attributes.position;
+        for (let i = 0; i < pos.count; i++) {
+          v.fromBufferAttribute(pos, i).applyMatrix4(inv);
+          if (Math.hypot(v.x - crown.x, v.z - crown.z) < 0.07) crown.y = Math.max(crown.y, v.y);
+        }
+      }
+      return head.localToWorld(v.copy(crown));
+    },
     // La mano que lleva la correa (la del farolito es la otra).
     leashHand(v = new THREE.Vector3()) { return arms[0].lo.localToWorld(v.set(0, -0.38 + ELBOW, 0.03)); },
     // Con correa: el brazo un poco hacia adelante.
@@ -873,6 +892,9 @@ export function createCharacter({ hue = 30, hat: wearHat = null, light = false, 
     get mood() { return mood.base; },
     get face() { return mood.name; },
     set gaze(v) { gaze = v; },
+    // Trepar un escalón alto (el trineo) y saltar para bajar.
+    climb(dur = 1.1) { act = { kind: 'climb', t: 0, dur }; },
+    hop(dur = 0.6) { act = { kind: 'hop', t: 0, dur }; },
     // Agacharse a acariciar al espíritu.
     pet() { act = { kind: 'pet', t: 0, dur: 1.8 }; mood.hold('ternura', 4.5); },
     // Algo en la mano derecha mientras está sentado (la taza de chocolate junto al fuego). null la suelta.
@@ -895,7 +917,7 @@ export function createCharacter({ hue = 30, hat: wearHat = null, light = false, 
     // Con la cámara muy cerca (adentro del ascensor): el farolito sin halo ni luz, para no encandilar.
     set close(v) { halo.visible = !v; lb.material.color.setRGB(v ? 1.1 : 1.55, v ? 0.8 : 1.12, v ? 0.5 : 0.68); if (lanternLight) lanternLight.intensity = v ? 0 : glow; } /* a cero, no escondida: cambiar cuántas luces hay recompila todos los shaders */,
     // `speed` en m/s; `turn` en rad/s; `skating`: patinando.
-    update(dt, { speed = 0, turn = 0, gliding = false, skating = false } = {}) {
+    update(dt, { speed = 0, turn = 0, gliding = false, skating = false, leap = null } = {}) {
       dt = Math.min(dt, 0.1);
       const h = Math.min(dt, 0.04); // paso de los resortes: con pocos cuadros por segundo no se desarman
       t += dt;
@@ -1046,6 +1068,27 @@ export function createCharacter({ hue = 30, hat: wearHat = null, light = false, 
           over(arm[0], -0.95, 0.42, 1.55);
           over(arm[1], -0.85, -0.42, 1.45);
           p.tz += 0.09 * w; p.sx += 0.02 * w; p.hz += 0.13 * w; p.hx += 0.16 * e; p.tx += 0.05 * e;
+        } else if (act.kind === 'climb') {
+          // Una rodilla bien arriba, apoya, y después la otra; las manos se agarran del borde.
+          const up = [bell(q / 0.52), bell((q - 0.44) / 0.52)];
+          for (let i = 0; i < 2; i++) {
+            legP[i][0] = lerp(legP[i][0], -1.25, up[i]);
+            legP[i][1] = lerp(legP[i][1], 1.55, up[i]);
+            legP[i][2] = lerp(legP[i][2], -0.25, up[i]);
+          }
+          over(arm[0], -1.15 + 0.35 * q, 0.02, 0.55);
+          over(arm[1], -1.05 + 0.35 * q, -0.02, 0.6);
+          p.tx += 0.26 * e; p.hx -= 0.1 * e; p.tz += 0.1 * (up[0] - up[1]);
+        } else if (act.kind === 'hop') {
+          // Se agacha, salta con los brazos abiertos y cae flojito.
+          const c = Math.max(1 - sm(0, 0.24, q), sm(0.72, 0.84, q) * (1 - sm(0.86, 1, q)));
+          crouch(c * sm(0, 0.1, q) * 0.75);
+          const fly = sm(0.16, 0.36, q) * (1 - sm(0.7, 0.84, q));
+          over(arm[0], -0.5, -1.0, 0.35, fly);
+          over(arm[1], -0.5, 1.0, 0.35, fly);
+          legP[0][0] = lerp(legP[0][0], -0.55, fly); legP[0][1] = lerp(legP[0][1], 0.75, fly);
+          legP[1][0] = lerp(legP[1][0], 0.12, fly); legP[1][1] = lerp(legP[1][1], 0.5, fly);
+          p.tx += 0.12 * fly;
         } else if (act.kind === 'wave') {
           // Se empina, levanta el brazo y saluda desde el codo.
           const w = Math.sin(act.t * 11);
@@ -1081,6 +1124,47 @@ export function createCharacter({ hue = 30, hat: wearHat = null, light = false, 
         p.tx = lerp(p.tx, 0.32, gk); p.hx = lerp(p.hx, -0.24, gk); p.ty *= 1 - gk; p.hy *= 1 - gk;
       }
       // Sentado: rodillas dobladas, las piernas se hamacan apenas, las manos sobre la falda.
+      // ---- el salto: se agacha con los brazos atrás, se estira al subir, junta las rodillas arriba, abre los brazos al caer y
+      // amortigua con todo el cuerpo.
+      const up = leap?.on && leap.pre <= 0;
+      if (up && !flying) S.squash.v += 3.4; // el estirón del despegue
+      if (!up && flying) { S.land.v += 7.5 * cl(0.55 + leapTop * 0.6, 1.1); S.squash.v -= 4.2; }
+      if (up) leapTop = Math.max(flying ? leapTop : 0, leap.h);
+      flying = !!up;
+      airK += ((up ? 1 : 0) - airK) * Math.min(1, dt * (up ? 18 : 14));
+      const load = S.load.to(leap?.on && leap.pre > 0 ? 1 : 0, h);
+      const land = Math.max(0, S.land.to(0, h));
+      const sink = clamp01(Math.max(load * 0.62, land)) * (1 - sk);
+      if (sink > 0.01) {
+        for (const l of legP) { l[0] = lerp(l[0], -0.98, sink); l[1] = lerp(l[1], 1.8, sink); l[2] = lerp(l[2], -0.82, sink); }
+        p.tx += 0.34 * sink; p.hx -= 0.22 * sink;
+        const back = load > land;
+        for (let i = 0; i < 2; i++) { arm[i].x = lerp(arm[i].x, back ? 0.85 : -0.55, sink * 0.8); arm[i].z = lerp(arm[i].z, (i ? 1 : -1) * (back ? 0.2 : 0.62), sink * 0.8); arm[i].e = lerp(arm[i].e, 0.35, sink * 0.7); }
+      }
+      if (airK > 0.01) {
+        const rise = sm(-0.4, 3.2, leap?.vy ?? 0); // 1 subiendo, 0 cayendo
+        const top = clamp01(1 - Math.abs((leap?.vy ?? 0) + 0.2) / 2.6);
+        const run = sm(2, 5, speed);
+        // Corriendo, una zancada larga; parado, las dos rodillas juntas.
+        const T = [[lerp(-0.25, -1.05, run), lerp(0.5, 0.75, run)], [lerp(-0.12, 0.6, run), lerp(0.42, 0.95, run)]];
+        for (let i = 0; i < 2; i++) {
+          const th = T[i][0] * (1 - rise * 0.75) - 0.7 * top * (1 - run);
+          const kn = T[i][1] * (1 - rise * 0.8) + 0.95 * top * (1 - run);
+          legP[i][0] = lerp(legP[i][0], th, airK);
+          legP[i][1] = lerp(legP[i][1], kn, airK);
+          legP[i][2] = lerp(legP[i][2], lerp(-0.1, 0.62, rise), airK); // la punta del pie se estira al despegar
+          const sg = i ? 1 : -1;
+          arm[i].x = lerp(arm[i].x, lerp(-0.45, -2.3 + i * 0.35, rise), airK);
+          arm[i].z = lerp(arm[i].z, sg * lerp(1.25, 0.35, rise) + Math.sin(t * 17 + i * 2) * 0.12 * (1 - rise), airK);
+          arm[i].e = lerp(arm[i].e, lerp(0.25, 0.45, rise), airK);
+        }
+        p.tx = lerp(p.tx, lerp(0.16, -0.12, rise), airK);
+        p.hx = lerp(p.hx, lerp(0.26, -0.24, rise), airK);
+        p.ty *= 1 - airK; p.roll *= 1 - airK; p.sx *= 1 - airK;
+      }
+      const stretch = cl(S.squash.to(airK * cl((leap?.vy ?? 0) * 0.012, 0.06), h), 0.17) * (1 - sk);
+      body.scale.set(1 - stretch * 0.55, 1 + stretch, 1 - stretch * 0.55);
+
       let sip = 0;
       if (sk > 0.01) {
         for (let i = 0; i < 2; i++) {
@@ -1110,7 +1194,7 @@ export function createCharacter({ hue = 30, hat: wearHat = null, light = false, 
       const b = reach(legP[1]);
       const tall = 0.5 * (a + b + Math.sqrt((a - b) * (a - b) + 0.0012));
       const flight = 0.075 * r * k * sn * sn * (1 - skateK); // al correr, un instante en el aire
-      const ground = (tall - 0.474 + flight) * (1 - gk);
+      const ground = (tall - 0.474 + flight) * (1 - gk) * (1 - airK);
       hips.position.y = lerp(0.46, 0.34, sk);
       hips.position.z = 0.08 * sk;
       const y0 = S.drop.to(0, h, cl(acc.y * -0.0016, 0.03) - Math.abs(cl(acc.z, 14)) * 0.0011 * (1 - sk) * (1 - gk));
@@ -1168,7 +1252,7 @@ export function createCharacter({ hue = 30, hat: wearHat = null, light = false, 
       const closed = blinkT < 0.13 ? 1 - Math.abs(blinkT - 0.065) / 0.065 : 0;
       if (blinkT < 0) blinkT = 1.8 + Math.random() * 4;
       // La emoción: la del gesto que está haciendo manda; después, la del ratito o la de la situación.
-      const doing = act ? (act.kind === 'throw' ? (act.t < act.dur * 0.6 ? 'esfuerzo' : 'alegria') : act.kind === 'hug' ? 'gusto' : null)
+      const doing = airK > 0.4 ? 'alegria' : act ? (act.kind === 'throw' ? (act.t < act.dur * 0.6 ? 'esfuerzo' : 'alegria') : act.kind === 'hug' ? 'gusto' : null)
         : sip > 0.3 ? 'gusto' : fid && fidK > 0.4 ? (fid.kind === 'sky' ? 'asombro' : fid.kind === 'rub' ? 'frio' : fid.kind === 'reach' ? 'gusto' : null) : null;
       if (mood.update(h, doing, (toYaw - lookYaw) * 0.75 + lookYaw * 0.18, (toUp - (nod - p.hx)) * 0.7 + toUp * 0.3) && blinkT > 0.2) blinkT = 0.15;
       const E = mood.v;
@@ -1227,24 +1311,27 @@ export function createCharacter({ hue = 30, hat: wearHat = null, light = false, 
       const gust = Math.sin(t * 1.7) * 0.5 + Math.sin(t * 0.63 + 2) * 0.5;
       const idle = 0.03 * gust;
       const J = jolt * 0.9;
+      // En el aire la tela, el pelo y el gorro quedan atrás: aplastados al subir, flotando al caer.
+      const F = S.lift.to(airK * cl((leap?.vy ?? 0) * -0.24, 1), h);
       lantern.rotation.x = S.lanX.to(-fx * 1.1 + 0.4 * wind * gk, h, J * 0.8) - arms[1].up.rotation.x - arms[1].lo.rotation.x - torso.rotation.x;
       lantern.rotation.z = S.lanZ.to(fz * 1.2 + idle, h, J * 0.35 * Math.sign(cs)) - arms[1].up.rotation.z;
       skirt.rotation.x = S.skirtX.to(-fx * 0.35 + 0.16 * wind * k, h, J * 0.25) * skirtK - 0.4 * p.tx * skirtK * (1 - gk);
       skirt.rotation.z = S.skirtZ.to(-fz * 0.3 - p.roll * 0.6, h) * skirtK;
+      skirt.scale.set(1 + 0.2 * Math.max(0, F), 1 - 0.07 * Math.max(0, F), 1 + 0.2 * Math.max(0, F));
       if (flap) {
-        flap.rotation.x = -0.2 - Math.max(-0.12, S.flapX.to(-fx * 0.8 + 0.1 * k + idle, h, J * 1.1) + torso.rotation.x * 0.9);
+        flap.rotation.x = -0.2 - Math.max(-0.12, S.flapX.to(-fx * 0.8 + 0.1 * k + idle, h, J * 1.1) + torso.rotation.x * 0.9) - 0.95 * Math.max(-0.1, F);
         flap.rotation.z = 0.08 + S.flapZ.to(-fz * 0.9 + 0.12 * cs * k + wind * 0.35, h);
         flapTip.rotation.x = -S.flapT.to(-fx * 0.6 + S.flapX.v * 0.05, h, J * 0.9) * 0.8;
         flapTip.rotation.z = S.flapZ.v * 0.05;
       }
       if (lock) {
-        lock.rotation.x = S.lockX.to(-fx * 0.6 + wind * 0.55 * k + 0.7 * wind * gk, h, J * 0.8) - nod * 0.4;
+        lock.rotation.x = S.lockX.to(-fx * 0.6 + wind * 0.55 * k + 0.7 * wind * gk, h, J * 0.8) - nod * 0.4 + 0.9 * F;
         lock.rotation.z = S.lockZ.to(-fz * 0.8 - 0.1 * cs * k + idle * 0.5, h);
         lockTip.rotation.x = S.lockT.to(lock.rotation.x * 0.5 + S.lockX.v * 0.06, h, J * 0.7);
         lockTip.rotation.z = S.lockZ.v * 0.06;
       }
       if (hat.length) {
-        const hx = S.hatX.to(-fx * 0.5 + wind * 0.32, h, -J * 0.75);
+        const hx = S.hatX.to(-fx * 0.5 + wind * 0.32 + 0.55 * F, h, -J * 0.75);
         const hz = S.hatZ.to(-fz * 0.7 + idle * 0.7 - lookYaw * 0.06, h, -J * 0.5);
         const tx = S.tipX.to(hx * 0.9 + S.hatX.v * 0.05, h, -J * 0.5);
         const tz = S.tipZ.to(hz * 0.9 + S.hatZ.v * 0.05, h, -J * 0.6);
@@ -1255,7 +1342,8 @@ export function createCharacter({ hue = 30, hat: wearHat = null, light = false, 
       // La taza queda derecha aunque el brazo gire; al tomar, se inclina hacia la boca.
       if (mug) mug.rotation.set(-arms[0].up.rotation.x - arms[0].lo.rotation.x - torso.rotation.x - 0.55 * sip, 0, -arms[0].up.rotation.z);
       // La sombra se afloja cuando el cuerpo se despega.
-      shadow.scale.setScalar(1 - cl(flight * 1.6, 0.2));
+      shadow.scale.setScalar((1 - cl(flight * 1.6, 0.2)) * (1 - 0.35 * cl(leap?.h ?? 0, 1)));
+      shadow.position.y = shadowY - (leap?.h ?? 0);
     },
     dispose() {
       bodyGeo.dispose();

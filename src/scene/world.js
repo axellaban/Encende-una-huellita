@@ -126,10 +126,37 @@ const inGardenWater = (x, z) => (Math.abs(x) <= 70 && Math.abs(z - creekZ(x)) < 
   || Math.hypot(x - -14.2, z - 28) < 2.55;
 export const inWater = (x, z) => inGardenWater(x, z) || inOpenWater(x, z);
 // Donde de verdad se chapotea al pisar.
-export const inWet = (x, z) => inGardenWater(x, z) || inOpenWater(x, z, true);
+const ICE_EDGE = 0.85; // cuánto entra el hielo desde la orilla del río del jardín, en Navidad
+export const inWet = (x, z) => (inGardenWater(x, z) && !(uFrost.value > 0.5 && POND_IN(x, z) < 0 && creekIn(x, z) < ICE_EDGE)) || inOpenWater(x, z, true);
 // Alto de las lomas y montañas (mountains.js; sólo en Navidad): se camina por sus laderas.
 let terrainY = null;
 export function setTerrainY(fn) { terrainY = fn; }
+// ---------- la hondura del río ----------
+// El agua del río del jardín corre más abajo que el pasto: la orilla baja en barranca y el fondo se hunde hacia el medio.
+// Hacia los costados (donde sigue el río del mundo abierto, que va a ras) el nivel sube de a poco.
+const ramp = (a, b, x) => { const k = Math.min(1, Math.max(0, (x - a) / (b - a))); return k * k * (3 - 2 * k); };
+export const RIVER_LEVEL = -0.2;
+export const riverLevel = (x) => RIVER_LEVEL + (0.045 - RIVER_LEVEL) * ramp(52, 66, Math.abs(x));
+// Cuánto adentro del cauce del jardín está un punto (metros desde la orilla; negativo afuera).
+const creekIn = (x, z) => { const d = (creekZ(x + 0.5) - creekZ(x - 0.5)); return CREEK_HALF - Math.abs(z - creekZ(x)) / Math.sqrt(1 + d * d); };
+// El fondo: `e` metros adentro. Lo usan el dibujo del cauce (river.js) y los pies.
+export const riverBed = (e, x) => {
+  const k = 1 - ramp(52, 66, Math.abs(x));
+  return e < 0 ? (RIVER_LEVEL + 0.02) * k * ramp(-0.6, 0, e) : (RIVER_LEVEL + 0.02) * k - 0.42 * k * ramp(0, 1.7, e);
+};
+const POND_IN = (x, z) => 2.55 - Math.hypot(x - -14.2, z - 28);
+// Metros de agua en un punto (0 si está seco o si hay hielo que te sostiene).
+export function wadeDepth(x, z) {
+  if (!inWet(x, z) || (terrainY && terrainY(x, z) > 0)) return 0;
+  if (Math.abs(x) <= 70 && creekIn(x, z) > -0.1) return Math.max(0, riverLevel(x) - riverBed(creekIn(x, z), x));
+  const p = POND_IN(x, z);
+  if (p > 0) return 0.32 * ramp(0, 1, p);
+  const e = riverEdge(x, z);
+  const inside = -e - (uFrost.value > 0.5 ? EDGE.w * 0.5 : 0);
+  return inside > 0 ? 0.45 * ramp(-0.2, 1.8, inside) : 0.12;
+}
+// La superficie del agua en un punto mojado (para las salpicaduras y para nadar).
+export const waterY = (x, z) => (Math.abs(x) <= 70 && creekIn(x, z) > -0.7 ? riverLevel(x) : 0.045);
 // Altura del piso donde se camina: el arco del puente, el piso de madera del salón y el cauce bajo del agua.
 // Adentro de una casita del pueblito (indoors.js) el piso es uno solo, esté donde esté la casa.
 let roomFloor = null;
@@ -148,7 +175,12 @@ export function groundY(x, z, up = false) {
   if (up) return 0;
   const h = terrainY ? terrainY(x, z) : 0;
   if (h > 0) return h;
-  return inWet(x, z) ? -0.06 : 0;
+  // La barranca del río del jardín: baja hasta el agua; en Navidad, el hielo de la orilla te sostiene.
+  if (Math.abs(x) <= 70) {
+    const e = creekIn(x, z);
+    if (e > -0.6) return inWet(x, z) ? riverBed(e, x) : e > 0 ? riverLevel(x) + 0.015 : riverBed(Math.min(e, 0), x);
+  }
+  return inWet(x, z) ? 0.045 - wadeDepth(x, z) : 0;
 }
 export const nearCreek = (x, z, pad = 0) => Math.abs(z - creekZ(x)) < CREEK_HALF + 0.6 + pad;
 
@@ -769,7 +801,17 @@ export function buildWorld(scene, tier, kit = null) {
       '#include <worldpos_vertex>',
       '#include <worldpos_vertex>\nvGroundW = (modelMatrix * vec4(transformed, 1.0)).xyz;',
     );
+    // Donde corre el río no hay pasto: el cauce (river.js) está más abajo.
     sh.fragmentShader = `varying vec3 vGroundW;\n${sh.fragmentShader}`.replace(
+      '#include <map_fragment>',
+      `if (abs(vGroundW.x) < 66.0 && abs(vGroundW.z - 40.0) < 9.0) {
+         float rx = vGroundW.x;
+         float rz = 40.0 + sin(rx * 0.07) * 3.2 + sin(rx * 0.19 + 1.0) * 0.9;
+         float rd = cos(rx * 0.07) * 0.224 + cos(rx * 0.19 + 1.0) * 0.171;
+         if (abs(vGroundW.z - rz) / sqrt(1.0 + rd * rd) < ${(CREEK_HALF + 0.62).toFixed(2)}) discard;
+       }
+       #include <map_fragment>`,
+    ).replace(
       '#include <dithering_fragment>',
       `float gDapple = 0.5 + 0.5 * sin(vGroundW.x * 0.23 + cos(vGroundW.z * 0.19) * 1.6) * cos(vGroundW.z * 0.21 - sin(vGroundW.x * 0.17) * 1.4);
        float pathGlow = 1.0 - smoothstep(1.5, 9.0, abs(vGroundW.x)) * smoothstep(28.0, 52.0, length(vGroundW.xz));
@@ -881,7 +923,7 @@ export function buildWorld(scene, tier, kit = null) {
     } else {
       groundRoot.add(curbBase, curbTop, soil);
     }
-    colliders.circles.push({ x: PLAZA.x, z: PLAZA.z, r: PLAZA.bedR + 0.24, ground: true });
+    colliders.circles.push({ x: PLAZA.x, z: PLAZA.z, r: PLAZA.bedR + 0.24, ground: true, low: true });
     const nFl = 110;
     const pFlowers = new THREE.InstancedMesh(marigoldGeometry(0.085, '#ffffff', r), marigoldMaterial(), nFl);
     const pal = [PALETTE.cempasuchil, '#f4ede0', '#e0457b', '#9b72d6', PALETTE.amarillo, '#ff9a1f'].map((c) => new THREE.Color(c));
@@ -1165,7 +1207,7 @@ export function buildWorld(scene, tier, kit = null) {
         hd.position.set(x, 0, z);
         hd.rotation.y = rot;
         groundRoot.add(hd);
-        colliders.circles.push({ x, z, r: 0.85, ground: true });
+        colliders.circles.push({ x, z, r: 0.85, ground: true, low: true });
         addBlob(x, z, 2.2, 1.2);
         continue;
       }
@@ -1188,7 +1230,7 @@ export function buildWorld(scene, tier, kit = null) {
         back.translate(lx, 0.72, -0.29);
         metal.push(back.applyMatrix4(tr));
       }
-      colliders.circles.push({ x, z, r: 0.85, ground: true });
+      colliders.circles.push({ x, z, r: 0.85, ground: true, low: true });
       addBlob(x, z, 2.2, 1.2);
     }
     if (parts.length) {
@@ -1348,7 +1390,7 @@ export function buildWorld(scene, tier, kit = null) {
         const d = Math.sqrt(r()) * (br - 0.15);
         bedFlowers.push([bx + Math.cos(a) * d, 0.24 + r() * 0.16 + (1 - d / br) * 0.18, bz + Math.sin(a) * d, i]);
       }
-      colliders.circles.push({ x: bx, z: bz, r: br + 0.15, ground: true });
+      colliders.circles.push({ x: bx, z: bz, r: br + 0.15, ground: true, low: true });
     }
     // Una alfombra de hojas abajo de las flores (antes se veía la tierra pelada).
     const bedMat = leafMaterial().clone();

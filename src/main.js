@@ -19,7 +19,7 @@ import { connect, myTokens } from './api.js';
 import { downloadDemoBackup } from './migrate.js';
 import { regionsNear, regionAt, TYPES as PLACE_TYPES } from './scene/regions.js';
 import { crossedTogether, crossedLabel } from './bridge.js';
-import { buildWorld, SPAWN, HALL_CENTER, ROOM_R, uTime, creekZ, CREEK_HALF, onPath, insideHall, inCorridor, onBridge, inWet, groundY, setIceLake, onIce } from './scene/world.js';
+import { buildWorld, SPAWN, HALL_CENTER, ROOM_R, uTime, creekZ, CREEK_HALF, onPath, insideHall, inCorridor, onBridge, inWet, groundY, wadeDepth, waterY, setIceLake, onIce } from './scene/world.js';
 import { buildHall, SLOTS_PER_FLOOR, EASEL_POS } from './scene/hall.js';
 import { createControls, createBlocker } from './scene/controls.js';
 import { createLanterns, setXmasLanterns } from './scene/lanterns.js';
@@ -36,6 +36,8 @@ import { updatePeek } from './scene/peek.js';
 import { createGrabPass } from './scene/mirror.js';
 import { setFrost, uFeet } from './scene/flora.js';
 import { navidadOn, setNavidadChoice, loadNavidadKit, applyWinter, snowCover, createNavidad, SNOW_GOAL } from './scene/navidad.js';
+import { createMoves } from './moves.js';
+import { createJumpFx } from './scene/jumpfx.js';
 import { createCharacter, setUltraCharacters, setXmasHats } from './scene/character.js';
 import { createOfferFx } from './scene/gifts3d.js';
 import { createSparkles } from './scene/sparkles.js';
@@ -117,7 +119,7 @@ import { GUIDE_STEPS, ART, renderGuide } from './guide.js';
   void PICADO_COLORS;
 }
 import { portraitCanvas } from './scene/textures.js';
-import { petalNote, setDaylight, setMusic, setSounds, isMusicOn, isSoundsOn, sparkle, tick, pauseAll, ding, setRiver, setMood, step, boop, clink, liftDoors, liftHum, petVoice, jingle, setWinter, setFire, setFlightWind, snowSound, skate, penguinChirp, pageTurn, bells, starChime, crash, heart, wingFlap } from './audio.js';
+import { petalNote, setDaylight, setMusic, setSounds, isMusicOn, isSoundsOn, sparkle, tick, pauseAll, ding, setRiver, setMood, step, boop, clink, liftDoors, liftHum, petVoice, jingle, setWinter, setFire, setFlightWind, snowSound, skate, penguinChirp, pageTurn, bells, starChime, crash, heart, wingFlap, leapSound, landSound } from './audio.js';
 import { createIndoors } from './indoors.js';
 import { createCold } from './cold.js';
 import { FINDS, pickFind, findMesh } from './scene/finds.js';
@@ -748,6 +750,7 @@ async function buildScene() {
     sunShadows = L;
   }
   spirits.setHand((v) => me.leashHand(v));
+  spirits.camera = camera;
   wireSpirits();
   controls.placePlayer(ENTRY_POS, ENTRY_LOOK);
   controls.teleportCamera(INTRO_FROM, INTRO_LOOK);
@@ -757,7 +760,7 @@ async function buildScene() {
   controls.onSwipe((dir) => { if (obit) obitStep(dir); });
   controls.onTap((e) => {
     if (document.body.classList.contains('intro')) return skipIntro();
-    if (sleighing) return;
+    if (sleighing || moves?.on) return;
     if (!sheetEl.hidden) { closeSheet(); return; }
     if (indoors?.on) { if (indoors.tap((list) => cast(e, list)) === 'spirit') tapSpirit(spirits.companion); hideHint(); return; }
     const hit = cast(e, [...hall.pickables(), ...hall.blockers, ...(world.colliders.up ? (currentFloor() === FLOORS - 1 && xmas?.rideUp ? xmas.upPickables : []) : [...cozy.pickables, ...(xmas?.pickables ?? [])]), ...spirits.pickables, ...elevator.hits, ...(tome3d?.visible ? [tome3d.hit] : []), ...world.walkable]);
@@ -834,8 +837,10 @@ async function buildScene() {
     canvas.style.cursor = hit && hit.distance < 16 && (key !== null || (hit.object.userData.kind && hit.object.userData.kind !== 'wall')) ? 'pointer' : '';
   });
   controls.onMove(hideHint);
+  moves = createMoves({ controls, camera, colliders: world.colliders, spirits, getMe: () => me, haptic, reduced, tween });
+  setupJump();
   indoors = createIndoors({
-    scene, camera, renderer, world, controls, spirits, getMe: () => me, getXmas: () => xmas, toast, haptic, sit: sitOnSofa, wait: later, reduced,
+    scene, camera, renderer, world, controls, spirits, getMe: () => me, getXmas: () => xmas, toast, haptic, sit: sitOnSofa, wait: later, reduced, moves,
     // La foto del hogar: con quien paseás; si no, la tuya; si no, Luca.
     photoFor: () => {
       const m = (walking && memorials.find((x) => x.id === walking.id)) || memorials.find((x) => isMine(x)) || memorials.find((x) => x.featured) || memorials[0];
@@ -843,7 +848,7 @@ async function buildScene() {
     },
   });
   $('#home-exit').onclick = () => indoors.leave();
-  if (new URLSearchParams(location.search).has('debug')) window.__huellita = { controls, get heaven() { return heaven; }, camera, scene, renderer, get aoPass() { return aoPass; }, THREE, get xmas() { return xmas; }, boardSleigh: () => boardSleigh(), get wings() { return wings; }, boardWings, regions: (x, z, R) => regionsNear(x, z, R), eve: () => { eveTest = true; eveAt = -1e9; }, lanterns, get sleighing() { return sleighing; }, spirits, get offerFx() { return offerFx; }, elevator, get indoors() { return indoors; }, get me() { return me; }, get cold() { return cold; }, get snowballs() { return snowballs; }, throwSnow: () => throwSnow(), findNow: () => { findT = 0; }, get stories() { return stories; }, beginStory: (id) => beginStory(id), invite: () => { inviteIn = 0; }, get world() { return world; }, hall, qualityMonitor, adaptive, get quality() { return activeTierName; }, startWalk: (id) => startWalk(memorials.find((m) => m.id === id)),
+  if (new URLSearchParams(location.search).has('debug')) window.__huellita = { controls, get moves() { return moves; }, get butterflies() { return butterflies; }, get jumpFx() { return jumpFx; }, get heaven() { return heaven; }, camera, scene, renderer, get aoPass() { return aoPass; }, THREE, get xmas() { return xmas; }, boardSleigh: () => boardSleigh(), get wings() { return wings; }, boardWings, regions: (x, z, R) => regionsNear(x, z, R), eve: () => { eveTest = true; eveAt = -1e9; }, lanterns, get sleighing() { return sleighing; }, spirits, get offerFx() { return offerFx; }, elevator, get indoors() { return indoors; }, get me() { return me; }, get cold() { return cold; }, get snowballs() { return snowballs; }, throwSnow: () => throwSnow(), findNow: () => { findT = 0; }, get stories() { return stories; }, beginStory: (id) => beginStory(id), invite: () => { inviteIn = 0; }, get world() { return world; }, hall, qualityMonitor, adaptive, get quality() { return activeTierName; }, startWalk: (id) => startWalk(memorials.find((m) => m.id === id)),
     goFloor: (f) => goFloor(f, true, true),
     gardenLight: setGardenLight,
     ogCard: async (id) => { const m = memorials.find((x) => x.id === id); return (await drawOgCard(m, photoSrc(m))).toDataURL('image/jpeg', 0.88); } };
@@ -852,7 +857,7 @@ async function buildScene() {
   let riverT = 0;
   let snowSyncT = 0;
   let kickT = 0;
-  let stepT = 0;
+
   let moodT = 0;
   let greetT = 3;
   let actT = 0;
@@ -899,6 +904,25 @@ async function buildScene() {
         P.speed = 0;
         P.moving = false;
         ride.camera(camera, dt);
+        // De la toma de la subida a la del vuelo, sin corte.
+        if (rideFrom) {
+          rideFrom.t += dt / 1.5;
+          const k = Math.min(1, rideFrom.t);
+          const e = k * k * (3 - 2 * k);
+          // Va rodeando el trineo (en línea recta lo atravesaba) y sin perderlo de vista.
+          const S = ride.seatWorld(_v);
+          const x = camera.position.x - S.x;
+          const z = camera.position.z - S.z;
+          const a1 = Math.atan2(x, z);
+          const a = a1 + Math.atan2(Math.sin(rideFrom.a - a1), Math.cos(rideFrom.a - a1)) * (1 - e);
+          const r = THREE.MathUtils.lerp(rideFrom.r, Math.hypot(x, z), e);
+          const y = THREE.MathUtils.lerp(rideFrom.y, camera.position.y - S.y, e);
+          rideQ.copy(camera.quaternion);
+          camera.position.set(S.x + Math.sin(a) * r, S.y + y, S.z + Math.cos(a) * r);
+          camera.lookAt(S.x, S.y + 0.5, S.z);
+          camera.quaternion.slerp(rideQ, THREE.MathUtils.smoothstep(k, 0.45, 1));
+          if (k >= 1) rideFrom = null;
+        }
         if (ride.flying) sleighHud(dt);
         sleighFog(ride);
       }
@@ -919,10 +943,10 @@ async function buildScene() {
     me.group.position.copy(P.pos);
     me.group.rotation.y = P.heading;
     if (sleighing && sleighRide) me.group.quaternion.copy(sleighRide.mode === 'crash' ? sleighRide.thrown.quat : sleighRide.seatQuat);
-    me.leashing = !!(walking && spirits.companion && spirits.companion.state === 'follow');
+    me.leashing = !!(walking && spirits.leash.on);
     const skating = controls.skating;
     if (me.mug && !me.sitting && !me.cup) me.holdMug(null);
-    me.update(dt, { speed: P.speed, turn: P.turn, skating: !!skating, gliding: controls.gliding || (sleighing && sleighRide?.wings) || (skating && controls.spinning) });
+    me.update(dt, { speed: P.speed, turn: P.turn, skating: !!skating, leap: controls.leap, gliding: controls.gliding || (sleighing && sleighRide?.wings) || (skating && controls.spinning) });
     if (skating && xmas?.lake) skateTick(dt, P);
     else skateMarkD = 0;
     // Planeando: una estela de viento detrás tuyo.
@@ -979,20 +1003,23 @@ async function buildScene() {
     playTick(dt, P);
     faceTick(dt, P);
     petals?.update(t);
+    jumpFx?.update(dt);
+    butterflyTick(dt, t, P);
     storyTick(dt, t, P);
     // Pasos que suenan según el piso: piedra en el camino y el salón, madera en el puente, pasto o nube.
-    if (P.moving && P.speed > 0.4 && introDone) {
-      stepT -= dt * P.speed / 0.62;
+    if (P.moving && P.speed > 0.4 && introDone && !controls.leap.on) {
+      stepT -= dt * P.speed / (P.speed > 4.6 ? 1.05 : 0.62); // corriendo, la zancada es más larga
       if (stepT < 0) {
         stepT = 1;
         const x = P.pos.x;
         const z = P.pos.z;
-        const wet = !world.colliders.up && !indoors?.on && inWet(x, z);
+        const surf = surfaceAt(x, z);
+        const wet = surf === 'water';
         if (wet) spirits?.splash(x, z, Math.min(1.25, Math.max(0.6, P.speed / 2.2)));
-        const surf = indoors?.on ? 'wood' : world.colliders.up ? 'cloud' : controls.skating ? 'ice' : onBridge(x, z, 0.1) ? 'wood' : wet ? 'water' : insideHall(x, z) ? 'wood' : onPath(x, z, 0.1) ? 'stone' : NAVIDAD ? 'snow' : 'grass';
         if (surf !== 'ice') step(surf);
         if (surf === 'snow') xmas?.footprint(x, z, P.heading);
         if (surf !== 'ice' && surf !== 'water') petalStep(P);
+        if (P.speed > 4.8 && surf !== 'ice' && !reduced) jumpFx?.run(P.pos, fxSurface(surf), P.heading);
       }
     }
     // Si otro visitante pasa cerca, se saludan.
@@ -1009,7 +1036,7 @@ async function buildScene() {
       setMood(heaven.k > 0.4 ? 'sky' : indoors?.on || insideHall(P.pos.x, P.pos.z) ? 'hall' : 'garden');
     }
     // Al caminar se levantan pétalos de cempasúchil de los pies (en el jardín y el salón).
-    if (P.moving && !world.colliders.up && !reduced) {
+    if (P.moving && !world.colliders.up && !reduced && !controls.leap.on) {
       kickT -= dt * Math.min(2, P.speed / 2);
       if (kickT < 0) { kickT = 0.28; offerFx.kick(P.pos); }
     }
@@ -1040,8 +1067,8 @@ async function buildScene() {
       const near = (p) => Math.abs(p.z - creekZ(p.x)) < CREEK_HALF + 1.2;
       const c = spirits?.companion;
       cozy.setRiverMovers([
-        near(P.pos) ? { x: P.pos.x, z: P.pos.z, w: P.moving ? 1 : 0.45 } : null,
-        c && c.fade > 0.5 && near(c.pos) ? { x: c.pos.x, z: c.pos.z, w: 0.8 } : null,
+        near(P.pos) ? { x: P.pos.x, z: P.pos.z, w: P.moving ? 1 : 0.45, wet: !controls.leap.h && wadeDepth(P.pos.x, P.pos.z) > 0.06 } : null,
+        c && c.fade > 0.5 && near(c.pos) ? { x: c.pos.x, z: c.pos.z, w: 0.8, wet: wadeDepth(c.pos.x, c.pos.z) > 0.06 } : null,
       ]);
     }
     cozy.animate(t, dt);
@@ -2691,7 +2718,7 @@ function hideHint() {
   $('#hint').classList.add('gone');
   clearTimeout(hintTimer);
 }
-$('#hint-text').textContent = coarse ? 'Deslizá a la derecha para mirar alrededor' : 'Clic en el piso o WASD para caminar · Arrastrá para girar la cámara';
+$('#hint-text').textContent = coarse ? 'Deslizá a la derecha para mirar alrededor' : 'WASD o clic para caminar · Shift corre · Espacio salta · Arrastrá para mirar';
 
 function timeAgo(at) {
   const s = Math.round((Date.now() - at) / 1000);
@@ -3460,21 +3487,15 @@ function startGlide() {
   haptic(12);
   hideHint();
 }
-function sitOnSofa(sofa) {
-  if (!controls || !me || !sofa) return;
-  if (me.sitting) {
-    me.sitting = false;
-    me.holdMug?.(null);
-    haptic(6);
-    return;
-  }
-  const facing = new THREE.Vector3(
-    sofa.seat.x + Math.sin(sofa.heading) * 2,
-    sofa.seat.y,
-    sofa.seat.z + Math.cos(sofa.heading) * 2,
-  );
-  controls.placePlayer(sofa.seat, facing);
-  me.sitting = true;
+function standUp() {
+  me.holdMug?.(null);
+  haptic(6);
+  return moves.scene(() => moves.standUp());
+}
+async function sitOnSofa(sofa) {
+  if (!controls || !me || !sofa || moves.on) return;
+  if (me.sitting) return standUp();
+  if (!(await moves.scene(() => moves.sitDown(sofa.seat, sofa.heading)))) return;
   me.smile(4);
   haptic(8);
   hideHint();
@@ -3489,14 +3510,15 @@ function sitOnSofa(sofa) {
 }
 let stormHeard = 0;
 let stormSaid = false;
+let moves = null; // las transiciones de movimiento: subir, bajar, sentarse, entrar (moves.js)
 let indoors = null; // las casitas del pueblito por dentro (indoors.js)
 function computeAction() {
   if (!controls || !hall || !introDone) return null;
   const P = controls.player;
-  if (sleighing) return null;
+  if (sleighing || moves?.on) return null;
   if (stories?.on) return stories.action; // en una historia, sólo lo que la historia pide
   if (controls.skating) return { kind: 'skate', ic: '⛸️', lbl: 'Hacer una pirueta', key: 'skate', run: skateSpin };
-  if (me?.sitting) return { kind: 'sofa', ic: '🛋️', lbl: 'Levantarse', key: 'stand', run: () => { me.sitting = false; haptic(6); } };
+  if (me?.sitting) return { kind: 'sofa', ic: '🛋️', lbl: 'Levantarse', key: 'stand', run: standUp };
   if (indoors?.on) return indoors.action(P) || { kind: 'gestures', ic: '🤍', lbl: 'Gestos', key: 'g', run: null };
   if (inviteT > 0 && walking && storyOk(P)) return { kind: 'story', ic: '🐾', lbl: `Seguir a ${walking.name}`, key: 'story', run: () => beginStory() };
   const hs = currentFloor() === 0 && indoors?.door(P.pos);
@@ -4431,6 +4453,7 @@ $('#photo-save').onclick = async () => {
 };
 $('#walk-photo-btn').onclick = photoMode;
 $('#photo-btn').onclick = photoMode;
+$('#jump-btn').onclick = () => { if (!controls?.jump()) toast('Acá no se puede saltar 🐾', null, true); }; // en la compu, además, con espacio
 $('#photo-share').onclick = sharePhoto;
 $('#photo-again').onclick = () => { $('#photo-dialog').close(); photoMode(); };
 
@@ -4580,6 +4603,8 @@ function skateSpin() {
 let sleighing = false;
 let sleighRide = null; // el trineo en el que vas (el del jardín o el del piso 99)
 let sleighHudT = 0;
+const rideQ = new THREE.Quaternion();
+let rideFrom = null; // de dónde viene la cámara al despegar
 const _star = new THREE.Vector3();
 // El trineo del piso donde estás: el del jardín en la planta baja, el del cielo en el piso 99.
 function activeRide() {
@@ -4616,8 +4641,9 @@ const WING_TIPS = [
   'Cada mariposa que te sigue es alguien que alguien quiso mucho.',
   'Las monarcas viajan miles de kilómetros para volver al mismo árbol.',
 ];
-function boardWings() {
+async function boardWings() {
   if (!canFly() || !me) return;
+  if (moves?.on) return;
   if (me.sitting) me.sitting = false;
   const P = controls.player;
   // Se salta para afuera: hacia donde mira la cámara, si no es para el lado del salón.
@@ -4625,7 +4651,12 @@ function boardWings() {
   camera.getWorldDirection(_v);
   const look = Math.atan2(_v.x, _v.z);
   const off = Math.atan2(Math.sin(look - out), Math.cos(look - out));
-  wings.from(P.pos, out + THREE.MathUtils.clamp(off, -0.9, 0.9));
+  const yaw = out + THREE.MathUtils.clamp(off, -0.9, 0.9);
+  if (moves && !reduced) {
+    await moves.scene(() => moves.runUp(yaw)).catch(() => {});
+    if (sleighing || !wings || !world.colliders.up) return;
+  }
+  wings.from(P.pos, yaw);
   const pet = walking?.name;
   boardSleigh(wings, {
     onStar: (n, total, all) => {
@@ -4646,8 +4677,17 @@ function boardWings() {
     ? `🦋 ${pet ? `¡A volar, ${pet}!` : '¡A volar!'} Bajá para tomar velocidad y subí para gastarla. Flechas o W A S D, Shift para aletear, E y Q para dar vueltas.`
     : `🦋 ${pet ? `¡A volar, ${pet}!` : '¡A volar!'} Deslizá el dedo: abajo te tirás en picada y tomás velocidad, arriba subís. Mantené apretado 🦋 para aletear.`);
 }
-function boardSleigh(ride = activeRide(), on = null, hello = '') {
-  if (!ride || sleighing || ride.flying || !controls || !me) return;
+async function boardSleigh(ride = activeRide(), on = null, hello = '') {
+  if (!ride || sleighing || ride.flying || !controls || !me || moves?.on) return;
+  // Primero se los ve subir: vos por el estribo y tu mascota de un salto (moves.js).
+  let moved = false;
+  if (moves && !ride.wings) {
+    const pet = walking && spirits.companion;
+    if (me.sitting) { me.sitting = false; me.holdMug?.(null); }
+    hideHint();
+    if (!reduced) moved = await moves.scene(() => moves.climbIn(ride, !!pet && !pet.d.orb && pet.fade > 0.5 && pet.pos.distanceTo(controls.player.pos) < 12)).catch((e) => { console.warn(e); return false; });
+    if (sleighing || ride.flying || activeRide() !== ride) { spirits.direct(null); return; }
+  }
   sleighing = true;
   controls.freeStick = true;
   sleighRide = ride;
@@ -4668,6 +4708,7 @@ function boardSleigh(ride = activeRide(), on = null, hello = '') {
   ride.seat.on = !!pet;
   sleighPet = pet;
   sleighFogBase = scene.fog ? scene.fog.density : null;
+  rideFrom = moved ? { a: Math.atan2(camera.position.x - P.pos.x, camera.position.z - P.pos.z), r: Math.hypot(camera.position.x - P.pos.x, camera.position.z - P.pos.z), y: camera.position.y - P.pos.y, t: 0 } : null;
   ride.camera(camera, 0, true);
   document.body.classList.add('sleighing');
   const hud = $('#sleigh-hud');
@@ -4819,20 +4860,50 @@ async function sleighCrash(kind) {
   veil.classList.remove('gold');
   p.textContent = '';
 }
-function leaveSleigh({ quiet = false } = {}) {
+async function leaveSleigh({ quiet = false } = {}) {
   const ride = sleighRide;
+  if (!ride) return;
   const away = ride.away;
   ride.resetCamera(camera);
   const P = controls.player;
   // Al costado del trineo, en un lugar libre (con 4 renos o cerca de un árbol el costado podía caer adentro de algo)
   // y mirando para afuera: si mirabas al trineo, lo primero que hacías al caminar era chocarlo.
   const out = controls.freeSpot(ride.seatWorld(new THREE.Vector3(), 3.2));
-  controls.held = false;
-  me.sitting = false;
+  rideFrom = null;
+  const seen = !quiet && !ride.wings && !reduced && moves;
+  if (!seen) controls.held = false;
+  me.sitting = !!seen;
   me.group.quaternion.identity();
-  controls.placePlayer(out, ride.wings ? out.clone().add(new THREE.Vector3(HALL_CENTER.x - out.x, 0, HALL_CENTER.z - out.z)) : out.clone().multiplyScalar(2).sub(ride.home));
-  spirits?.unseat(out.clone().add(new THREE.Vector3(Math.sin(P.heading + 1.6), 0, Math.cos(P.heading + 1.6))));
-  controls.follow({ duration: 1.2 });
+  if (!seen) controls.placePlayer(out, ride.wings ? out.clone().add(new THREE.Vector3(HALL_CENTER.x - out.x, 0, HALL_CENTER.z - out.z)) : out.clone().multiplyScalar(2).sub(ride.home));
+  if (!seen) {
+    spirits?.unseat(out.clone().add(new THREE.Vector3(Math.sin(P.heading + 1.6), 0, Math.cos(P.heading + 1.6))));
+    controls.follow({ duration: 1.2 });
+  } else {
+    P.heading = ride.yaw;
+    ride.seatWorld(P.pos);
+    const away2 = Math.atan2(out.x - P.pos.x, out.z - P.pos.z);
+    const petOut = controls.freeSpot(new THREE.Vector3(out.x + Math.sin(away2 + 1.75) * 0.95, 0, out.z + Math.cos(away2 + 1.75) * 0.95), 2);
+    // La cámara queda del lado por donde bajan, y recién después vuelve atrás tuyo.
+    for (const [q, r] of [[0.55, 3.4], [-0.55, 3.4], [1, 3], [-1, 3], [0.3, 2.6], [-0.3, 2.6], [1.4, 3], [-1.4, 3]]) {
+      const c = new THREE.Vector3(out.x + Math.sin(away2 + q) * r, 0, out.z + Math.cos(away2 + q) * r);
+      if (controls.blocked(c.x, c.z)) continue;
+      c.y = groundY(c.x, c.z, world.colliders.up) + 1.8;
+      controls.flyTo(c, ride.seatWorld(new THREE.Vector3()).lerp(out, 0.4).setY(P.pos.y + 0.55), null, { duration: 0.8 });
+      break;
+    }
+    moves.scene(async () => {
+      await moves.climbOut(ride, out, spirits?.companion?.state === 'ride' ? petOut : null);
+      // Quedan mirando para adelante del trineo: así la cámara no termina arriba de él.
+      const dif = Math.atan2(Math.sin(away2 - ride.yaw), Math.cos(away2 - ride.yaw));
+      await moves.turn(ride.yaw + dif * 0.4, 0.35);
+    }).catch((e) => console.warn(e)).then(() => {
+      if (sleighing) return;
+      if (spirits?.companion?.state === 'ride') spirits.unseat(petOut);
+      if (Math.hypot(P.pos.x - out.x, P.pos.z - out.z) > 1.5) controls.placePlayer(out, out.clone().multiplyScalar(2).sub(ride.home));
+      ride.seat.on = false;
+      moves.back();
+    });
+  }
   sleighing = false;
   controls.freeStick = false;
   sleighRide = null;
@@ -5289,12 +5360,11 @@ async function setupStories() {
       el.hidden = false;
       setTimeout(() => { el.hidden = true; }, 4200);
     },
-    sit(seat, heading) {
-      controls.placePlayer(seat, seat.clone().add(new THREE.Vector3(Math.sin(heading) * 3, 0, Math.cos(heading) * 3)));
-      me.sitting = true;
-      haptic(8);
+    sit(seat, heading) { haptic(8); moves.scene(() => moves.sitDown(seat, heading, { direct: true })); },
+    stand() {
+      if (me.sitting) moves.scene(() => moves.standUp());
+      if (controls.mode === 'focus') controls.follow();
     },
-    stand() { if (me.sitting) me.sitting = false; if (controls.mode === 'focus') controls.follow(); },
     shot(at, look, dur) { controls.flyTo(at, look, null, { duration: dur }); },
     closeUp: () => { if (spirits.companion) closeUp(spirits.companion); },
     done(s) {
@@ -5466,6 +5536,73 @@ function snowHit(t, p, mine) {
   else if (t.penguin !== undefined) { xmas.penguins.poke(t.penguin); penguinChirp(t.chick); }
   else if (t.man) { t.man.userData.wob = 1; clink(); }
   if (mine) me.smile(3);
+}
+// ---------- saltar (espacio en la compu) y las mariposas ----------
+let jumpFx = null;
+let butterflies = null;
+let quietFor = 0;
+let stepT = 0; // cuánto falta para el próximo paso
+const surfaceAt = (x, z) => (indoors?.on ? 'wood' : world.colliders.up ? 'cloud' : controls.skating ? 'ice' : onBridge(x, z, 0.1) ? 'wood' : inWet(x, z) ? 'water' : insideHall(x, z) ? 'wood' : onPath(x, z, 0.1) ? 'stone' : NAVIDAD ? 'snow' : 'grass');
+const fxSurface = (s) => (s === 'stone' ? 'path' : s);
+function setupJump() {
+  const small = activeTierName === 'low' || activeTierName === 'mid';
+  jumpFx = createJumpFx(scene, { pixelRatio: renderer.getPixelRatio() * (innerHeight / 800), low: small });
+  controls.canJump = () => introDone && !me.sitting && !sleighing && !moves.on && !stories?.on && !obit && sheetEl.hidden && !me.mug && !controls.gliding && !document.body.classList.contains('riding') && !document.querySelector('dialog[open]');
+  const both = (P, fn) => { for (const s of [-1, 1]) fn(P.pos.x + Math.cos(P.heading) * 0.1 * s, P.pos.z - Math.sin(P.heading) * 0.1 * s, s); };
+  controls.onJump((speed) => {
+    const P = controls.player;
+    const s = surfaceAt(P.pos.x, P.pos.z);
+    leapSound(0.8 + Math.min(0.5, speed / 12));
+    haptic(7);
+    if (!reduced) jumpFx.off(P.pos, fxSurface(s), P.heading, speed);
+    if (s === 'water') spirits.splash(P.pos.x, P.pos.z, 1.1);
+    // Tu mascota salta un instante después; los que juegan cerca, a veces, también.
+    spirits.leap(1, 0.1);
+    butterflies?.startle(P.pos, 3.4);
+  });
+  controls.onTouchdown((hit, top) => {
+    const P = controls.player;
+    const s = surfaceAt(P.pos.x, P.pos.z);
+    const k = Math.min(1.35, 0.55 + hit / 9);
+    landSound(s, k);
+    haptic(top > 0.9 ? 16 : 11);
+    if (!reduced) {
+      jumpFx.down(P.pos, fxSurface(s), k);
+      if (s === 'grass' || s === 'snow') offerFx.hop(P.pos, s === 'snow' ? 5 : 11);
+    }
+    if (s === 'water') spirits.splash(P.pos.x, P.pos.z, 1.6);
+    if (s === 'cloud') spirits.sparkle(P.pos, new THREE.Color(1.6, 1.4, 1.9), 8);
+    if (s === 'snow') both(P, (x, z, side) => xmas?.footprint(P.pos.x, P.pos.z, P.heading, side, 0.42));
+    if (petals && s !== 'water' && s !== 'ice') both(P, (x, z) => petals.add(x, P.pos.y, z, 0.7, 1));
+    stepT = 0.6;
+  });
+  // Las mariposas se bajan con el jardín ya andando: no hacen esperar la entrada.
+  import('./scene/butterflies.js').then(async (B) => {
+    const b = B.createButterflies(scene, { low: small, reduced, groundAt: (x, z) => groundY(x, z, false) });
+    await precompile(b.root, scene).catch(() => {});
+    const said = new Set();
+    const once = (k, txt) => { if (!said.has(k)) { said.add(k); toast(txt, null, true); } };
+    b.on('nose', (h) => { me?.feel('ternura', 5); haptic([6, 60, 6]); starChime(2); once('nose', `🦋 Una monarca se posó en la nariz de ${h.pet.name}. Shhh… quietitos.`); });
+    b.on('head', () => { me?.feel('ternura', 6); haptic([6, 60, 6]); starChime(1); once('head', '🦋 Una monarca se posó en tu cabeza. Quedate quieto un ratito…'); });
+    b.on('off', (h, sat) => { if (h.where === 'nose' && h.pet) spirits.nose(h.pet, true); if (sat) wingFlap(0.25); });
+    b.on('flow', () => once('flow', '🦋 Pasan las monarcas. Dicen que son las almas que vuelven de visita.'));
+    butterflies = b;
+  }).catch(() => {});
+}
+const flutter = { p: null, speed: 0, heading: 0, still: 0, free: false, crown: (v) => me.crownWorld(v), calmPet: null, land: (a) => spirits.nose(a), hold: (a) => spirits.hush(a) };
+function butterflyTick(dt, t, P) {
+  if (!butterflies) return;
+  const out = !world.colliders.up && !indoors?.on;
+  butterflies.root.visible = out;
+  if (!out) return;
+  stillFor = P.moving || controls.leap.on ? 0 : stillFor + dt;
+  flutter.p = P.pos;
+  flutter.speed = P.speed;
+  flutter.heading = P.heading;
+  flutter.still = stillFor;
+  flutter.free = introDone && !sleighing && !moves.on && !stories?.on && !obit && !controls.skating && (xmas?.storm || 0) < 0.3 && !me.mug && !insideHall(P.pos.x, P.pos.z);
+  flutter.calmPet = () => spirits.calm();
+  butterflies.update(dt, t, flutter);
 }
 function setupWinterPlay() {
   solidAt = createBlocker(world.colliders);

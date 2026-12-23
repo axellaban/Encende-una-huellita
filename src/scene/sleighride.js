@@ -516,6 +516,24 @@ export function createSleighRide({ root, scene, kit, tier, glowTex, mats, pivot,
       rig.localToWorld(tmp);
       return Math.hypot(p.x - tmp.x, p.z - tmp.z);
     },
+    // De qué lado está alguien (1 = derecha, -1 = izquierda) y los puntos por donde se sube (moves.js).
+    sideOf(p) { return rig.worldToLocal(tmp.copy(p)).x >= 0 ? 1 : -1; },
+    local(x, y, z) { return rig.localToWorld(new THREE.Vector3(x, y, z)); },
+    spot(side, what) {
+      const [x, y, z] = { ground: [side * 1.12 * S, 0, SEAT_Z + 0.28 * S], pet: [side * 1.12 * S, 0, SEAT_Z - 0.3 * S], step: [side * 0.62 * S, 0.3 * S, SEAT_Z + 0.34 * S], floor: [0.27 * S, 0.3 * S, SEAT_Z + 0.36 * S] }[what];
+      const p = rig.localToWorld(new THREE.Vector3(x, y, z));
+      if (!y) p.y = gY(p.x, p.z);
+      return p;
+    },
+    // Con el trineo quieto: deja al día el asiento de tu mascota (en vuelo se calcula en cada cuadro).
+    settle() {
+      rig.updateMatrixWorld();
+      rig.localToWorld(petSeat.pos.set(-0.27 * S, SEAT_Y, SEAT_Z));
+      petSeat.heading = rig.rotation.y;
+      petSeat.quat.copy(rig.getWorldQuaternion(seatQuat));
+    },
+    // Se hamaca un poquito cuando alguien sube o baja.
+    nudge(v) { f.rockV = (f.rockV || 0) + v * 0.22; },
     // Hacia dónde mirar el próximo aro (en el plano), para la flechita de la pantalla.
     nextStar(out) {
       if (nearestIdx < 0) return null;
@@ -683,6 +701,13 @@ export function createSleighRide({ root, scene, kit, tier, glowTex, mats, pivot,
     update(dt, t, input = { x: 0, y: 0, boost: 0 }) {
       if (f.mode === 'parked') {
         animateTeam(dt, t, 0);
+        if (f.rock || f.rockV) {
+          const h = Math.min(dt, 0.04);
+          f.rockV += (-70 * (f.rock || 0) - 7 * f.rockV) * h;
+          f.rock = (f.rock || 0) + f.rockV * h;
+          if (Math.abs(f.rock) + Math.abs(f.rockV) < 4e-4) f.rock = f.rockV = 0;
+          rig.rotation.z = f.rock;
+        }
         for (const l of lamps) l.material.opacity = 0.75 + 0.12 * Math.sin(t * 7 + l.id);
         return;
       }
