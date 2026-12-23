@@ -850,7 +850,7 @@ async function full(b, tag, dev) {
   check(tag, '"Así te ven los demás": nombre y ropa', (await isOpen(p, '#me-dialog')) && (await text(p, '#me-name')) === 'Valentina' && (await p.evaluate(() => Math.floor(Number(localStorage.getItem('huellita.hue')) / 360) === 2)));
   await closeTop(p);
   await hub(p, tag, '[data-then="photo"]', 'Foto');
-  await p.waitForFunction(() => document.querySelector('#photo-dialog')?.open, null, { timeout: 25000 }).catch(() => {});
+  await p.waitForFunction(() => document.querySelector('#photo-dialog')?.open, null, { timeout: 25000 * SLOW }).catch(() => {});
   // La polaroid ya viene preparada como JPEG (blob:) para guardarla o compartirla sin demora.
   await p.waitForFunction(() => document.querySelector('#polaroid-preview')?.naturalWidth > 0, null, { timeout: 15000 * SLOW }).catch(() => {});
   check(tag, 'modo foto (polaroid)', (await isOpen(p, '#photo-dialog')) && (await p.evaluate(() => {
