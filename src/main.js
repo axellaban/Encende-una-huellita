@@ -5332,7 +5332,7 @@ function goTrain() {
   teleportPlayer(spot, new THREE.Vector3(st.x - st.nx * 4 - Math.sin(st.yaw) * 5, 0, st.z - st.nz * 4 - Math.cos(st.yaw) * 5));
   controls.follow();
   stationBell(0.9);
-  train.call(st);
+  train.call(st, true);
   controls.snapFollow();
   setTimeout(() => toast('🚂 Esperá en el andén: el trencito ya viene.', null, true), 900);
 }

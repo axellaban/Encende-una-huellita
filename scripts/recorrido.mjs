@@ -74,7 +74,7 @@ async function hub(p, tag, sel, label) {
 
 async function enter(p, { welcomed = true } = {}) {
   await p.goto(`${URL0}/?debug${EXTRA}`, { waitUntil: 'load' });
-  await p.waitForSelector('#enter:not([disabled])', { timeout: 90000 });
+  await p.waitForSelector('#enter:not([disabled])', { timeout: 90000 * SLOW });
   await p.click('#enter', { timeout: 30000 * SLOW });
   await wait(p, 1500);
   // Un toque en el canvas salta la intro.
@@ -527,7 +527,8 @@ async function full(b, tag, dev) {
     if (up) {
       const a0 = await p.evaluate(() => { const q = window.__huellita.controls.player.pos; return [q.x, q.z]; });
       await p.keyboard.down('w');
-      await wait(p, 2500);
+      // Por distancia y no por tiempo: sin GPU va en cámara lenta.
+      await p.waitForFunction(([x, z]) => { const q = window.__huellita.controls.player.pos; return Math.hypot(q.x - x, q.z - z) > 4; }, a0, { timeout: 20000 * SLOW }).catch(() => {});
       await p.evaluate(() => window.__huellita.controls.jump());
       glide = await p.waitForFunction(() => window.__huellita.controls.leap.h > 1.6 && window.__huellita.controls.leap.h, null, { timeout: 12000 * SLOW, polling: 30 }).then((h) => h.jsonValue(), () => 0);
       await p.keyboard.up('w');
@@ -857,7 +858,7 @@ async function guardado(b) {
   const tag = 'guardado';
   const { ctx, p } = await context(b, 'iPhone 13', {});
   await p.goto(URL0, { waitUntil: 'commit' });
-  const ready = () => p.waitForSelector('#enter:not([disabled])', { timeout: 60000 });
+  const ready = () => p.waitForSelector('#enter:not([disabled])', { timeout: 60000 * SLOW });
   await ready();
   await p.waitForFunction(() => navigator.serviceWorker?.controller, null, { timeout: 60000 }).catch(() => {});
   await wait(p, 3000);

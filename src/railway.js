@@ -60,16 +60,17 @@ export function createRailway({ train, controls, camera, colliders, spirits, mov
   const nearest = (pos) => STATIONS.reduce((b, st) => { const d = Math.hypot(st.x - pos.x, st.z - pos.z); return !b || d < b.d ? { st, d } : b; }, null);
   const onDeck = (pos) => { const n = nearest(pos); return n.d < 6.6 ? n.st : null; };
 
-  function call(st = nearest(P.pos).st) {
+  // `moved`: te acaban de llevar al andén (desde el menú). Lo que se veía desde donde estabas ya no importa: siempre acorta camino.
+  function call(st = nearest(P.pos).st, moved = false) {
     called = st;
     waited = 0;
     if (at === st) return;
     dwell = Math.min(dwell, 0.5);
-    if (ahead(s, stopAt(st)) > 105 && !seen()) {
+    if (ahead(s, stopAt(st)) > 105 && (moved || !seen())) {
       const was = s;
       s = stopAt(st) - 96;
       train.place(s, 0, uTime.value, 0, 800);
-      if (seen()) { s = was; train.place(s, 0, uTime.value, 0, 800); } else v = CRUISE;
+      if (!moved && seen()) { s = was; train.place(s, 0, uTime.value, 0, 800); } else v = CRUISE;
     }
     setTimeout(() => whistle(true), 500);
   }

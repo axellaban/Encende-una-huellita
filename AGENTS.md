@@ -95,6 +95,7 @@ Node 22. Sin dependencias de servidor (sólo `three` y `vite`).
     vagones y una taza de chocolate en la mano; tu mascota va sentada al lado. `createRailway` devuelve `{ update, action, call, board, whistle, drop… }`.
     Mientras viajás: `body.en-tren` esconde lo que sobra, la palanca no camina, tocar el tren hace sonar el silbato y arrastrar mira para los costados
     (`controls.turnView`). Si algo te teletransporta, `drop()` te suelta solo. `gone` = la estación de la que acaba de salir (sin eso volvía a frenar ahí).
+    `call(st, true)` = te acaban de llevar al andén: siempre acorta camino (la cámara todavía es la de antes del traslado).
     Todo lo repetido (durmientes, tablas) sale de `plank()`: 18 triángulos. `onRails(x, z)` le deja lugar en el pueblito y la pradera. Lo que se mueve
     lleva la nieve modelada y `noSnow` (`snowCover` usa coordenadas del mundo). Aviso de la primera vez: `huellita.tren`. En pruebas:
     `__huellita.goTrain()`, `__huellita.train`.
