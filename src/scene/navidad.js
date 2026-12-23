@@ -2395,6 +2395,7 @@ export function createNavidad(scene, { kit, tier, colliders, ground, pixelRatio 
     deer: ride ? { mats: ride.mats, hips: ride.hips, pivot: ride.pivot } : null,
     print: (x, z, heading, size) => { if (snowyGround(x, z)) prints.add(x, z, heading, 0, size); },
   });
+  if (village) village.onFirs = (list) => { wonders.firs = list; };
 
   let indoorK = 1;
   let storm = 0;

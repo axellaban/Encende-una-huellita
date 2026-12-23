@@ -15,6 +15,7 @@ import { GARDEN_RADIUS, inWater, openBridgeInfo, uTime, WIND_DIR, setOpenReserve
 import { terrainNear } from './mountains.js';
 import { inClearing, lakeNear, mirrorNear, regionAt, vnoise } from './regions.js';
 import { onRails } from './rails.js';
+import { DAY_U } from './daylight.js';
 
 const TYPES = ['house_a', 'house_b', 'house_c', 'house_d'];
 // Choques de cada casa (medio ancho x, medio fondo z y corrimiento en z del centro: la galería de troncos sale adelante).
@@ -190,18 +191,19 @@ const HOUSE_BUMP = `#include <normal_fragment_maps>
   normal = dot(nn, nn) > 1e-14 ? normalize(nn) : normal;
 }`;
 // Un poco de luz propia: la que derraman las ventanas y los faroles del pueblo (de noche las casas no quedan negras).
-const HOUSE_EMIT = '#include <emissivemap_fragment>\ntotalEmissiveRadiance += vec3(1.6, 1.7, 1.9) * hSpark + diffuseColor.rgb * vec3(0.11, 0.085, 0.06);';
+const HOUSE_EMIT = '#include <emissivemap_fragment>\ntotalEmissiveRadiance += vec3(1.6, 1.7, 1.9) * hSpark + diffuseColor.rgb * vec3(0.11, 0.085, 0.06);\n{ float hL = dot(diffuseColor.rgb, vec3(0.3, 0.6, 0.1)); totalEmissiveRadiance += uHouseDay * (1.0 - smoothstep(0.25, 0.55, hL)) * (diffuseColor.rgb * 0.2 + sqrt(max(diffuseColor.rgb, 0.0)) * 0.05); }';
 
 export function houseMaterial(tier, kitMaterial) {
   const m = kitMaterial(tier, { roughness: 0.86 });
   m.onBeforeCompile = (sh) => {
     sh.vertexShader = HOUSE_VERT_HEAD + sh.vertexShader.replace('#include <begin_vertex>', HOUSE_VERT);
-    sh.fragmentShader = HOUSE_FRAG_HEAD + sh.fragmentShader
+    sh.uniforms.uHouseDay = DAY_U.uDay; // de día la nieve de alrededor aclara lo que está a la sombra
+    sh.fragmentShader = `uniform float uHouseDay;\n${HOUSE_FRAG_HEAD}${sh.fragmentShader}`
       .replace('#include <color_fragment>', HOUSE_FRAG)
       .replace('#include <normal_fragment_maps>', HOUSE_BUMP)
       .replace('#include <emissivemap_fragment>', HOUSE_EMIT);
   };
-  m.customProgramCacheKey = () => (tier.ultra ? 'village-house-u1' : 'village-house-1');
+  m.customProgramCacheKey = () => (tier.ultra ? 'village-house-u2' : 'village-house-2');
   return m;
 }
 
@@ -317,6 +319,20 @@ export function createVillage(parent, { kit, tier, colliders, kitMaterial, pixel
   });
   const PINE_CAP = high ? 70 : low ? 28 : 46;
   const pines = kit.pine_snow ? new THREE.InstancedMesh(kit.pine_snow, kitMaterial(tier, { roughness: 0.9 }), PINE_CAP) : null;
+  // Los pinos de las casas los dibuja `wonders.js` con ramas de verdad (los mismos del bosque); estos, lisos, quedan sólo
+  // para hacer sombra (`unseen`: ver sunshade.js).
+  const firs = [];
+  let firH = 0;
+  let onFirs = null;
+  if (pines) {
+    const shade = new THREE.Group();
+    shade.visible = false;
+    shade.userData.unseen = true;
+    shade.add(pines);
+    group.add(shade);
+    kit.pine_snow.computeBoundingBox();
+    firH = kit.pine_snow.boundingBox.max.y;
+  }
   const FENCE_CAP = high ? 56 : low ? 0 : 30;
   const fences = kit.fence && FENCE_CAP ? new THREE.InstancedMesh(kit.fence, body, FENCE_CAP) : null;
   for (const im of [pines, fences]) {
@@ -324,7 +340,7 @@ export function createVillage(parent, { kit, tier, colliders, kitMaterial, pixel
     im.frustumCulled = false;
     im.userData.seen = {};
     im.count = 0;
-    group.add(im);
+    if (im !== pines) group.add(im);
   }
   // Humo: una tira de bocanadas por chimenea.
   const PUFFS = reduced ? 0 : low ? 5 : 8;
@@ -383,6 +399,7 @@ export function createVillage(parent, { kit, tier, colliders, kitMaterial, pixel
     cand.sort((a, b) => a[0] - b[0]);
     const n = [0, 0, 0, 0];
     let np = 0;
+    firs.length = 0;
     let nf = 0;
     shown.length = 0;
     colliders.village.length = 0;
@@ -429,11 +446,15 @@ export function createVillage(parent, { kit, tier, colliders, kitMaterial, pixel
         dummy.updateMatrix();
         return dummy.matrix;
       };
+      const fir = (lx, lz, rot, s) => {
+        pines.setMatrixAt(np++, put(lx, lz, rot, s));
+        firs.push({ x: dummy.position.x, y: -0.1, z: dummy.position.z, h: firH * s * 1.12, ry: rot, s: 0.55 + r01(hs.h, 12) * 0.45 });
+      };
       if (pines) {
         const side = hs.h & 1 ? 1 : -1;
-        if (np < PINE_CAP) pines.setMatrixAt(np++, put(side * (bx + 1.9), -bz * 0.2, r01(hs.h, 4) * 6, 0.9 + r01(hs.h, 6) * 0.6));
-        if (np < PINE_CAP && (hs.h & 6)) pines.setMatrixAt(np++, put(-side * (bx + 1.4), -bz - 1.6, r01(hs.h, 8) * 6, 1.1 + r01(hs.h, 10) * 0.7));
-        if (np < PINE_CAP && high && (hs.h & 24) === 24) pines.setMatrixAt(np++, put(side * 1.2, -bz - 2.6, 1, 1.3));
+        if (np < PINE_CAP) fir(side * (bx + 1.9), -bz * 0.2, r01(hs.h, 4) * 6, 0.9 + r01(hs.h, 6) * 0.6);
+        if (np < PINE_CAP && (hs.h & 6)) fir(-side * (bx + 1.4), -bz - 1.6, r01(hs.h, 8) * 6, 1.1 + r01(hs.h, 10) * 0.7);
+        if (np < PINE_CAP && high && (hs.h & 24) === 24) fir(side * 1.2, -bz - 2.6, 1, 1.3);
         colliders.village.push({ x: hs.x + side * (bx + 1.9) * cs * hs.s, z: hs.z - side * (bx + 1.9) * sn * hs.s, r: 0.35 });
       }
       if (fences && nf + 2 <= FENCE_CAP && (hs.h & 96) !== 0) {
@@ -457,6 +478,7 @@ export function createVillage(parent, { kit, tier, colliders, kitMaterial, pixel
     if (pines) {
       pines.count = np;
       pines.instanceMatrix.needsUpdate = true;
+      onFirs?.(firs);
     }
     if (fences) {
       fences.count = nf;
@@ -470,6 +492,7 @@ export function createVillage(parent, { kit, tier, colliders, kitMaterial, pixel
     mats: { house: body, glow }, // para las cabañitas del valle del piso 99
     get count() { return shown.length; },
     houses: shown,
+    set onFirs(fn) { onFirs = fn; if (firs.length) fn(firs); },
     // La casa cuya puerta tenés al lado (o null).
     nearestDoor(p, max = 1.9) {
       let best = null;

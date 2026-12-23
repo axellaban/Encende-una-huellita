@@ -238,7 +238,7 @@ function createPines(root, U, tier) {
             px.a *= 1.0 + max(0.0, log2(max(max(pd.x, pd.y), 1.0))) * 0.4;
             if (px.a < 0.4) discard;
             float l = px.r;
-            c = mix(vec3(0.014, 0.06, 0.052), vec3(0.075, 0.2, 0.12), l) * (0.8 + 0.5 * vS) * mix(0.35, 1.15, smoothstep(0.05, 0.75, vT)) * 1.25;
+            c = mix(vec3(0.014, 0.052, 0.045), vec3(0.07, 0.165, 0.098), l) * (0.8 + 0.5 * vS) * mix(0.35, 1.15, smoothstep(0.05, 0.75, vT)) * 1.25;
             float g = wn(vW.xz * 1.6 + vW.y * 1.1);
             float sn = smoothstep(0.56, 0.98, (g - 0.5) * 0.7 + l * 0.6 + vT * 0.22 + 0.08);
             c = mix(c, vec3(0.5, 0.56, 0.78) * (0.5 + 0.6 * l), sn * 0.9);
@@ -270,7 +270,7 @@ function createPines(root, U, tier) {
   m.count = 0;
   root.add(m);
   // Los de cerca, con agujas (hasta 72 m a la redonda del último armado: se rearma cada 26 m).
-  const capHD = 170; // celdas de 10 m: no entran más
+  const capHD = 210; // celdas de 10 m, más los de las casas: no entran más
   const hd = new THREE.InstancedMesh(pineNearGeometry(rich), peek(pineMat(true)), capHD);
   hd.name = 'pinares-cerca';
   hd.frustumCulled = false;
@@ -280,13 +280,16 @@ function createPines(root, U, tier) {
   const o = new THREE.Object3D();
   const built = new THREE.Vector3(1e9, 0, 1e9);
   const near = [];
+  let extra = []; // los de al lado de las casas (village.js)
   return {
     mesh: m,
+    set extra(list) { extra = list; built.set(1e9, 0, 1e9); },
     update(cam) {
       if (Math.hypot(cam.x - built.x, cam.z - built.z) < 26) return;
       built.copy(cam);
       near.length = 0;
       pinesAround(cam.x, cam.z, view, (p) => { p.d = (p.x - cam.x) ** 2 + (p.z - cam.z) ** 2; if (p.d < view * view) near.push(p); });
+      for (const p of extra) { p.d = (p.x - cam.x) ** 2 + (p.z - cam.z) ** 2; near.push(p); }
       if (near.length > cap) { near.sort((a, b) => a.d - b.d); near.length = cap; }
       let nh = 0;
       for (let i = 0; i < near.length; i++) {
@@ -1451,6 +1454,7 @@ export function createWonders(root, { tier, fog, moon, colliders, houses, cellHo
     towns,
     get region() { return here; },
     get pineCount() { return pines.mesh.count; },
+    set firs(list) { pines.extra = list; },
     lakeNear,
     update(dt, t, cam, fogNow, who, ride, onRegion, h = 800) {
       if (fogNow) {
