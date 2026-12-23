@@ -340,15 +340,15 @@ function plainMaterial(U) {
         // Las copas en flor: racimos (manchitas claras y huecos oscuros) y una superficie despareja, no una pelota.
         float f1 = n3(vW * 1.9);
         float f2 = n3(vW * 4.7 + 3.0);
-        n = normalize(n + (vec3(f1, f2, n3(vW * 2.7 + 9.0)) - 0.5) * 1.5 * bloom);
-        base = mix(base, vC * (0.5 + 0.55 * f1 + 0.45 * f2) + vec3(0.12, 0.05, 0.08) * step(0.72, f2), bloom);
+        n = normalize(n + (vec3(f1, f2, n3(vW * 2.7 + 9.0)) - 0.5) * 1.15 * bloom);
+        base = mix(base, vC * (0.5 + 0.55 * f1 + 0.45 * f2) + vec3(0.1, 0.04, 0.07) * smoothstep(0.6, 0.85, f2), bloom);
         if (uSnow > 0.0) {
-          float up = n.y + (hh3(floor(vW * 1.7)) - 0.5) * 0.35;
+          float up = n.y + (n3(vW * 2.1) - 0.5) * 0.45;
           float k = smoothstep(0.3, 0.6, up);
           k = mix(k, 0.55 * smoothstep(0.35, 0.9, n.y), bloom);
           vec3 snow = vec3(0.72, 0.76, 0.83) * (0.92 + 0.08 * hh3(floor(vW * 6.0)));
           base = mix(base, snow, clamp(k, 0.0, 1.0) * uSnow);
-          base += vec3(0.5) * step(0.995, hh3(floor(vW * 9.0))) * k * uSnow;
+          base += vec3(0.4) * step(0.997, hh3(floor(vW * 14.0))) * k * uSnow;
         }
         float lit = 0.4 + 0.72 * max(dot(n, uSun), 0.0) + 0.14 * max(n.y, 0.0);
         gl_FragColor = vec4(haze(base * lit, vW), 1.0);
@@ -637,6 +637,18 @@ function bloomTpl(rnd) {
     for (let j = 0; j < 3; j++) {
       const cs = s * (0.62 + rnd() * 0.38);
       const cg = new THREE.IcosahedronGeometry(cs, 1); // ya viene sin índice
+      // Redonda y despareja: la normal sale del centro (si no, se le ven las caras) y cada punto se corre un poco.
+      const cp = cg.attributes.position;
+      const cn = cg.attributes.normal;
+      const kf = rnd() * 9;
+      for (let q = 0; q < cp.count; q++) {
+        const ux = cp.getX(q) / cs;
+        const uy = cp.getY(q) / cs;
+        const uz = cp.getZ(q) / cs;
+        const w = cs * (1 + 0.11 * Math.sin(ux * 5 + kf) * Math.sin(uy * 6 - kf) + 0.08 * Math.sin(uz * 7 + kf * 2));
+        cp.setXYZ(q, ux * w, uy * w, uz * w);
+        cn.setXYZ(q, ux, uy, uz);
+      }
       cg.scale(1.08, 0.82, 1.08);
       cg.translate(x + (rnd() - 0.5) * s * 0.7, s * (0.98 + rnd() * 0.38), z + (rnd() - 0.5) * s * 0.7);
       parts.push(paint(cg, col(pal[j % 2])));
@@ -644,15 +656,53 @@ function bloomTpl(rnd) {
   }
   return mergeGeometries(parts);
 }
-// Un pino de 1 m (la instancia lo agranda): tronco y tres conos.
+// Un pino de 1 m (la instancia lo agranda): tronco y cinco faldas de ramas que caen, con el borde en puntas. Las normales van
+// a mano (redondas, no por cara) y miran más hacia arriba en las puntas: ahí es donde se junta la nieve.
 function pineTpl() {
-  const parts = [paint(new THREE.CylinderGeometry(0.035, 0.05, 0.3, 5).translate(0, 0.15, 0).toNonIndexed(), col('#4a3224'))];
-  const greens = ['#2f5a3c', '#356545', '#2a5036'];
-  for (let k = 0; k < 3; k++) {
-    const r = 0.32 - k * 0.08;
-    parts.push(paint(new THREE.ConeGeometry(r, 0.42 - k * 0.06, 9).translate(0, 0.36 + k * 0.22, 0).toNonIndexed(), col(greens[k])));
+  let q0 = 4177;
+  const rnd = () => { q0 = (q0 * 16807) % 2147483647; return q0 / 2147483647; }; // propio: no corre la semilla del valle
+  const pos = [];
+  const nor = [];
+  const colr = [];
+  const deep = col('#1d3f2e');
+  const tip = col('#4f8455');
+  const SIDES = 9;
+  const vert = (p, up, c) => {
+    const l = Math.hypot(p[0], p[2]) || 1;
+    const q = Math.hypot(1, up);
+    pos.push(p[0], p[1], p[2]);
+    nor.push(p[0] / l / q, up / q, p[2] / l / q);
+    colr.push(c.r, c.g, c.b);
+  };
+  for (let k = 0; k < 5; k++) {
+    const y0 = 0.13 + k * 0.165;
+    const y1 = Math.min(1, y0 + 0.36 - k * 0.028);
+    const R = 0.3 * (1 - k * 0.185);
+    const turn = k * 1.7;
+    const ring = Array.from({ length: SIDES * 2 }, (_, i) => {
+      const a = (i / (SIDES * 2)) * Math.PI * 2 + turn;
+      const out = i % 2 === 0;
+      const q = R * (out ? 1 + rnd() * 0.2 : 0.7);
+      return [Math.cos(a) * q, y0 + (out ? -0.03 - rnd() * 0.02 : 0.035), Math.sin(a) * q, out];
+    });
+    const mid = ring.map((p) => [p[0] * 0.5, y0 + (y1 - y0) * 0.42, p[2] * 0.5]);
+    for (let i = 0; i < ring.length; i++) {
+      const n = (i + 1) % ring.length;
+      const A = ring[i];
+      const B = ring[n];
+      const top = [Math.cos(turn + i) * 1e-3, y1, Math.sin(turn + i) * 1e-3];
+      vert(top, 0.35, deep); vert(mid[n], 0.42, deep); vert(mid[i], 0.42, deep);
+      vert(mid[i], 0.42, deep); vert(mid[n], 0.42, deep); vert(B, B[3] ? 1.3 : 0.2, B[3] ? tip : deep);
+      vert(mid[i], 0.42, deep); vert(B, B[3] ? 1.3 : 0.2, B[3] ? tip : deep); vert(A, A[3] ? 1.3 : 0.2, A[3] ? tip : deep);
+    }
   }
-  return mergeGeometries(parts);
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
+  g.setAttribute('color', new THREE.Float32BufferAttribute(colr, 3));
+  const trunk = paint(new THREE.CylinderGeometry(0.03, 0.046, 0.3, 5).translate(0, 0.12, 0).toNonIndexed(), col('#4a3224'));
+  for (const k of Object.keys(trunk.attributes)) if (!g.attributes[k]) trunk.deleteAttribute(k);
+  return mergeGeometries([g, trunk]);
 }
 // Puente colgante de tablones de (0,0,0) a (L,0,0), con su comba y dos sogas.
 function bridgeTpl(L) {
