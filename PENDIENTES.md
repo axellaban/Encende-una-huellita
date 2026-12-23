@@ -21,7 +21,7 @@ Prioridad: **P0** = verificar/arreglar antes de mostrarlo a más gente, **P1** =
       piso de nube, obituario sin lamparitas sobre el nombre ni fotos quemadas (AGENTS).
 - [x] El mundo infinito vive todo el año: en Navidad, nevado; el resto, en verde (AGENTS → El mundo de afuera todo el año). Antes desaparecía el 6/1.
 - [x] Fuera de Navidad se vuela con las alas de monarca que esperan en un círculo de cempasúchil, al lado de la plazoleta (AGENTS → Alas de monarca).
-- [ ] Las palabras de Luca (`server/seed.js`, «Siempre en nuestro corazón.») las tiene que escribir su familia: una frase propia vale más que cualquier efecto.
+- [x] Las palabras de Luca las escribió su familia (`server/seed.js`: «Alf siempre fue un perro»). No tocarlas.
 - [ ] Más ideas para el mundo infinito, a elegir por el dueño: mercado de Día de Muertos en la nieve, aguas termales, cueva de cristales, buzón, zorro blanco.
 
 ## 🏔️ 22/12/2026: que se sienta más real
@@ -560,9 +560,8 @@ quedó hecho en la tanda del 23/11; abajo, qué se hizo y qué se puede seguir m
 - [x] **Pisos del cielo**: varía el color del cantero central según la altura (más flores blancas y doradas arriba) y en el piso 99 hay una corona dorada con huella de estrellas sobre la fuente central.
 - [x] **Espíritus**: los que pasean otros visitantes juegan con la manada del Prado y con el tuyo (`others()` en `spirits.js` los incluye y se suman al Prado cuando su dueño está cerca); nuevas acciones (tirar de una soga entre dos, cavar con chispitas, perseguir mariposas de luz) y ladridos/maullidos suaves (`petVoice` en `audio.js`).
 
-- [ ] **Palabras de Luca**: su mensaje sigue siendo el provisorio *"Siempre en nuestro corazón."*
-      (`server/seed.js`). Pedírselas al dueño. En la foto principal aparece otro perro negro: preguntar
-      si quiere darle su lugar también.
+- [x] **Palabras de Luca**: las escribió su familia (23/12, `server/seed.js`).
+- [ ] En la foto principal de Luca aparece otro perro, negro: preguntarle al dueño si quiere darle su lugar también.
 - [ ] **Recordatorios** (email o push): cumpleaños, día que partió, 1 y 2 de noviembre, "alguien le
       encendió una vela". El original los tiene; acá sólo hay archivo `.ics` y avisos dentro de la app.
 - [ ] **No perder la huellita**: el permiso de edición vive sólo en localStorage. Falta recuperar por
