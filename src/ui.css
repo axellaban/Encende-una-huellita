@@ -22,7 +22,7 @@ dialog.modal.framed[open] { display: flex; flex-direction: column; }
 dialog.modal.framed::before { content: ''; flex: none; height: 34px; background: var(--picado-url) repeat-x top / auto 32px; }
 /* Lo que sube se apaga justo antes del papel picado. */
 dialog.modal.framed::after { content: ''; position: absolute; left: 1px; right: 1px; top: 34px; height: 13px; pointer-events: none; z-index: 2; background: linear-gradient(#641a2c, rgba(100, 26, 44, 0)); }
-.dlg-body { flex: 1 1 auto; min-height: 0; overflow: hidden auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; padding: 16px 22px 22px; scrollbar-width: thin; scrollbar-color: var(--oro) transparent; }
+.dlg-body { position: relative; flex: 1 1 auto; min-height: 0; overflow: hidden auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; padding: 16px 22px 22px; scrollbar-width: thin; scrollbar-color: var(--oro) transparent; }
 .dlg-body > :first-child { margin-top: 0; }
 .modal h2 { padding: 0 26px; font-size: 33px; margin-bottom: 6px; }
 .modal h2 em, .sheet h2 em, .guide h3 em { background: linear-gradient(180deg, #ffe6ae, #ffb95c 75%); -webkit-background-clip: text; background-clip: text; color: transparent; padding: 0 .06em; margin: 0 -.06em; }
@@ -351,4 +351,16 @@ body.en-tren .return-hall, body.en-tren .hop-btn, body.en-tren .snow-btn, body.e
   .call-sleigh:not([hidden]) + .return-hall:active { transform: scale(.94); }
   .call-sleigh:not([hidden]) + .return-hall span { display: none; }
   .call-sleigh:not([hidden]) + .return-hall b::before { content: ''; }
+}
+
+/* ---------- la botonera del ascensor ---------- */
+/* El título y el atajo al último piso quedan fijos; lo que se desliza es la lista de pisos. (La lista vive adentro de
+   `.dlg-body`: es esa hoja la que tiene que respetar el alto del diálogo, si no la lista mide tres metros y no se mueve.) */
+dialog#floors > .dlg-body { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; overflow: hidden; padding-bottom: 0; }
+dialog#floors .dlg-body > * { flex: 0 0 auto; }
+dialog#floors .floor-list { flex: 1 1 auto; min-height: 0; max-height: none; overflow: hidden auto; touch-action: pan-y; -webkit-overflow-scrolling: touch; padding: 4px 4px calc(var(--safe-b) + 18px); }
+/* Con el celular acostado no entra todo: se desliza la hoja entera. */
+@media (max-height: 480px) {
+  dialog#floors > .dlg-body { display: block; overflow: hidden auto; }
+  dialog#floors .floor-list { overflow: visible; }
 }

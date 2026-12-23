@@ -783,7 +783,21 @@ async function full(b, tag, dev) {
   await hub(p, tag, '[data-then="floors"]', 'Pisos');
   await p.waitForFunction(() => document.querySelector('#floors').open, null, { timeout: 40000 }).catch(() => {});
   check(tag, 'ascensor: entrar y botonera', await isOpen(p, '#floors') && (await p.locator('#floor-list button').count()) === 99);
-  await p.evaluate(() => [...document.querySelectorAll('#floor-list button')].find((x) => x.querySelector('b').textContent === '3')?.click());
+  // La lista se desliza de verdad (con el dedo o la rueda), se ve el piso donde estás y el botón se toca donde se ve.
+  await wait(p, 600);
+  const at = (n) => p.evaluate((q) => {
+    const r = [...document.querySelectorAll('#floor-list button')].find((x) => x.querySelector('b').textContent === q).getBoundingClientRect();
+    const e = document.elementFromPoint(r.left + 30, r.top + r.height / 2);
+    return { x: r.left + 30, y: r.top + r.height / 2, seen: e?.closest('#floor-list button')?.querySelector('b').textContent === q };
+  }, n);
+  const f1 = await at('1');
+  const f3a = await at('3');
+  if (touch) await touchDrag(ctx, p, p.viewportSize().width / 2, p.viewportSize().height * 0.72, 0, 70, 60);
+  else { await p.mouse.move(f1.x, f1.y); await p.mouse.wheel(0, -90); }
+  await wait(p, 900);
+  const f3 = await at('3');
+  check(tag, 'ascensor: la lista de pisos se desliza', f1.seen && f3.seen && f3.y > f3a.y + 25, JSON.stringify([f1, f3a, f3]));
+  if (touch) await p.touchscreen.tap(f3.x, f3.y); else await p.mouse.click(f3.x, f3.y);
   await p.waitForFunction(() => !document.body.classList.contains('riding'), null, { timeout: 60000 }).catch(() => {});
   check(tag, 'ascensor: viajar al piso 3 y salir', (await text(p, '.floor-num')) === '3' && (await p.evaluate(() => !document.body.classList.contains('riding') && window.__huellita.controls.mode === 'follow')));
   await hub(p, tag, '[data-then="floors"]', 'Pisos');

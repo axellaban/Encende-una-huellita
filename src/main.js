@@ -1257,16 +1257,19 @@ function prepareUp() {
 
 // Que se vea el piso donde estás (la lista va del 99 al 1: sin esto, en el piso 1 había que bajar todo).
 // Sólo mueve la lista (scrollIntoView podía desplazar la página entera y correr los toques).
-$('#floor-top').onclick = () => { $('#floors').close(); rideTo(FLOORS - 1); };
+// El atajo de la botonera: desde el jardín, al cielo; desde cualquier otro piso, de vuelta al jardín.
+$('#floor-top').onclick = () => { $('#floors').close(); rideTo(currentFloor() > 0 ? 0 : FLOORS - 1); };
 function showFloorsDialog() {
   $('#floors').showModal();
   setTimeout(prepareUp, 60);
+  // Que se vea el piso donde estás, en el medio (lo que se desliza es la lista o, con el celular acostado, la hoja).
   const list = $('#floor-list');
   const on = list.querySelector('button.on');
   if (!on) return;
-  const lr = list.getBoundingClientRect();
+  const box = list.scrollHeight > list.clientHeight + 2 && getComputedStyle(list).overflowY !== 'visible' ? list : list.parentElement;
+  const lr = box.getBoundingClientRect();
   const br = on.getBoundingClientRect();
-  list.scrollTop += br.top - lr.top - (list.clientHeight - br.height) / 2;
+  box.scrollTop += br.top - lr.top - (box.clientHeight - br.height) / 2;
 }
 function renderFloors() {
   const counts = new Array(FLOORS).fill(0);
@@ -1289,7 +1292,10 @@ function renderFloors() {
     };
     list.append(b);
   }
-  $('#floor-top').hidden = currentFloor() === FLOORS - 1;
+  const below = currentFloor() > 0;
+  $('#floor-top').innerHTML = below
+    ? '<b>🏡</b><span><strong>Bajar al jardín</strong><small>Piso 1: la ofrenda, el árbol y el mundo de afuera.</small></span>'
+    : '<b>🦋</b><span><strong>Piso 99, arriba de las nubes</strong><small>Alas de mariposa para volar por el valle, y el libro de la sexta etapa.</small></span>';
   $$('.floor-num').forEach((el) => { el.textContent = currentFloor() + 1; });
   const here = $('#floor-here');
   if (here) here.textContent = `Estás en el piso ${currentFloor() + 1} · ${floorName(currentFloor())}`;

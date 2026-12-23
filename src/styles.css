@@ -1089,8 +1089,6 @@ dialog.tome .x { position: absolute; top: -6px; right: -2px; z-index: 3; backgro
 /* Botonera del ascensor: el diálogo no se desplaza; la lista de pisos ocupa lo que queda y se desplaza
    sola (antes había dos desplazamientos anidados y la última fila, con el piso 1 y el 2, quedaba cortada). */
 dialog#floors[open] { display: flex; flex-direction: column; overflow: hidden; }
-dialog#floors > * { flex: 0 0 auto; }
-dialog#floors .floor-list { flex: 1 1 auto; min-height: 120px; max-height: none; padding-bottom: 14px; }
 body.riding dialog#floors .sub { display: none; }
 body.riding dialog#floors { max-height: 64dvh; padding-top: 30px; }
 body.riding dialog#floors h2 { font-size: 26px; margin-bottom: 2px; }
