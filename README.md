@@ -253,6 +253,7 @@ src/scene/world.js      Plano del jardín, cielo, luna, colinas, pasto con vient
 src/scene/hall.js       Muro con ventanitas, pérgola, guirnaldas, ofrenda y atril de Luca
 src/scene/muertos.js    Papel picado, cempasúchil, calaveritas, pan de muerto, pueblito
 src/firststeps.js       Primera visita: un renglón por vez
+src/scene/wilds.js      El mundo infinito en verde (fuera de Navidad); horizon.js: suelo, cordillera del fondo y luna
 src/mount.js            El alebrije de luz que te lleva por el mundo infinito
 src/scene/skylake.js    El lago de las constelaciones (cada huellita, una)
 src/scene/train.js      El trencito (con rails.js, el recorrido, y src/railway.js, el viaje)

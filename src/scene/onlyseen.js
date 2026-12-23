@@ -18,6 +18,28 @@ const WY = 0.85;
 const p = new THREE.Vector3();
 const shown = (o) => { while (o && o.visible) o = o.parent; return !o; };
 
+// Lo que la bruma tapa del todo tampoco se dibuja: desde los arcos, a 700 m, se dibujaba entero el salón (700 dibujos) para
+// terminar del color de la niebla. Vale sólo para materiales con niebla (`fog`); las montañas, el cielo y el resplandor del
+// jardín, que se ven de lejos, tienen la suya en el shader y no pasan por acá.
+let haze = 0; // a cuántos metros ya no se ve nada (0: apagado)
+const from = new THREE.Vector3();
+const ball = new THREE.Sphere();
+const foggy = (m) => (Array.isArray(m) ? m.every((x) => x.fog) : !!m?.fog);
+function lost(o) {
+  if (!haze || !foggy(o.material)) return false;
+  if (o.isSprite) { ball.center.setFromMatrixPosition(o.matrixWorld); ball.radius = o.matrixWorld.getMaxScaleOnAxis(); }
+  else {
+    const s = o.boundingSphere ?? o.geometry.boundingSphere;
+    if (!s) return false;
+    ball.copy(s).applyMatrix4(o.matrixWorld);
+  }
+  return ball.center.distanceTo(from) - ball.radius > haze;
+}
+for (const name of ['intersectsObject', 'intersectsSprite']) {
+  const seen = THREE.Frustum.prototype[name];
+  THREE.Frustum.prototype[name] = function (o) { return seen.call(this, o) && !lost(o); };
+}
+
 export function createOnlySeen(scene, salonView = null) {
   const items = [];
   const add = (mesh) => {
@@ -84,6 +106,8 @@ export function createOnlySeen(scene, salonView = null) {
       camera.updateMatrixWorld();
       camera.getWorldPosition(p);
       camera.getWorldQuaternion(q);
+      from.copy(p);
+      haze = scene.fog?.density ? 2.2 / scene.fog.density : 0; // ahí queda menos del 1 %
       const e = camera.projectionMatrix.elements;
       const moved = p.distanceToSquared(eye) > 0.3 || Math.abs(q.dot(turn)) < 0.9996 || lens[0] !== e[0] || lens[1] !== e[5] || lens[2] !== e[8] || lens[3] !== e[9];
       if (moved) {
@@ -147,6 +171,7 @@ export function createOnlySeen(scene, salonView = null) {
     end() {
       if (!on) return;
       on = false;
+      haze = 0;
       for (const it of items) {
         if (!it.full) continue;
         if (!it.k) { it.mesh.visible = true; continue; }

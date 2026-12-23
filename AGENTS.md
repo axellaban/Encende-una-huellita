@@ -502,6 +502,16 @@ Node 22. Sin dependencias de servidor (sólo `three` y `vite`).
     animado en el shader y con la bruma compartida `wHaze`.
     Un choque con `low: true` frena al caminar pero no acerca la cámara (trineo, renos, pingüinos, troncos).
     Para probar: `?debug` y `__huellita.regions(0, 0, 3000)` da la lista con posiciones.
+  - **El mundo de afuera todo el año, en verde** (23/12, `src/scene/wilds.js`): fuera de Navidad el mundo infinito es el mismo (mismas montañas, regiones, nombres,
+    casas y lago de constelaciones), pero de verano: nieve sólo en las cumbres, laderas de pasto, lagos de agua donde se hace pie (`lakeInside` → `setLakeWet`;
+    las mascotas nadan), techos de pasto con florcitas, arcos de cempasúchil y ciervos. **La variable `xmas` de `main.js` es la Navidad o, el resto del año, esto**:
+    todo lo que use `xmas.` tiene que aguantar que falten `ride`, `lake`, `fire`, `ornaments`, `snowman`, `penguins`, `inHall`, `rideUp`.
+    Qué manda: `uFrost` (1 nieve, 0 verde), el mismo uniform en montañas, casas, pinos y bruma; los lagos y los arcos son otro dibujo y se eligen al
+    compilar (`GREEN` en `wonders.js`; el agua es la de `waterfx.js` con el reflejo de `mirror.js`). `horizon.js`: suelo hasta el horizonte, cordillera del fondo y luna,
+    compartidos con la Navidad. Las casas y los ciervos salen del paquete de Navidad, que se baja **después de entrar** (`bringVillage` en `main.js` → `xmas.addKit`): las
+    casas suben del suelo; el lugar ya está reservado desde el armado (`planVillage` en `village.js`). `greenPlaces()` cambia ícono y frase de lagos y arcos. Las casitas
+    por dentro (`winter()` en `chalet.js` e `indoors.js`): arbolito en flor y macetas en vez de árbol y regalos. Se prueba con `?navidad=0&hora=16`; el recorrido, con
+    `RECORRIDO_URL='navidad=0&hora=16'`. Trineo, patinar, fogata, pingüinos y trencito siguen siendo sólo de Navidad.
   - **Día y noche según la hora** (22/12, `src/scene/daylight.js`): `dayAt(hora, base, out)` mezcla paletas (amanecer 5.3-7, día, tarde
     dorada, hora azul, noche 21.3-5.3) sobre la paleta de noche `NIGHT` de `heaven.js`; `heaven.setHour(h, instantáneo, estrellas)` pasa el
     tiempo rápido. `syncHour` en `main.js` lee el reloj cada 20 s; Opciones → «Cielo del jardín» (`huellita.sky`: auto, day, sunset, night,
@@ -554,6 +564,8 @@ Node 22. Sin dependencias de servidor (sólo `three` y `vite`).
     (4) `onlyseen.js`: en las mallas instanciadas con `userData.seen = {}` sólo se dibujan las copias a la vista (`tiny`: tamaño aparente mínimo;
     `salon: true`: también cuentan las paredes). `begin()` cambia la lista justo antes de dibujar y `end()` la devuelve: quien escribe, toca o
     proyecta sombra ve siempre todas. Para comparar: `__huellita.onlySeen.enabled = false`.
+    (4b) También en `onlyseen.js` (`lost`): lo que la bruma tapa del todo no se dibuja (desde los arcos, a 700 m, el salón entero: 825 dibujos → 178). Sólo
+    materiales con `fog`; lo que se tiene que ver de lejos lleva su bruma en el shader.
     (5) `lod.js` (`farGeometry`): la manada de lejos con la cuarta parte de los triángulos. La pradera se recorta por parcelas (`crop` en `meadow.js`).
   - **Nubes** (23/12, `src/scene/clouds.js`): cúmulos esculpidos en una textura (rojo: luz de arriba; verde: hacia qué costado mira; azul: espesor) que lee el
     shader del cielo: el sol las ilumina del lado que corresponde y a la tarde se doran. Se arman de a 2 ms por cuadro después de entrar y aparecen de

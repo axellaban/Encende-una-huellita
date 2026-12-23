@@ -129,9 +129,13 @@ const inGardenWater = (x, z) => (Math.abs(x) <= 70 && Math.abs(z - creekZ(x)) < 
 export const inWater = (x, z) => inGardenWater(x, z) || inOpenWater(x, z);
 // Donde de verdad se chapotea al pisar.
 const ICE_EDGE = 0.85; // cuánto entra el hielo desde la orilla del río del jardín, en Navidad
-export const inWet = (x, z) => (inGardenWater(x, z) && !(uFrost.value > 0.5 && POND_IN(x, z) < 0 && creekIn(x, z) < ICE_EDGE)) || inOpenWater(x, z, true);
+export const inWet = (x, z) => (inGardenWater(x, z) && !(uFrost.value > 0.5 && POND_IN(x, z) < 0 && creekIn(x, z) < ICE_EDGE)) || inOpenWater(x, z, true) || !!(lakeWet && lakeWet(x, z) > 0.4);
 // Alto de las lomas y montañas (mountains.js; sólo en Navidad): se camina por sus laderas.
 let terrainY = null;
+// Los lagos grandes de las regiones, fuera del invierno (wilds.js): `lakeWet(x, z)` = metros desde la orilla hacia adentro.
+// Son playos: se cruzan caminando, con el agua a la cintura, y las mascotas nadan.
+let lakeWet = null;
+export function setLakeWet(fn) { lakeWet = fn; }
 export function setTerrainY(fn) { terrainY = fn; }
 // ---------- la hondura del río ----------
 // El agua del río del jardín corre más abajo que el pasto: la orilla baja en barranca y el fondo se hunde hacia el medio.
@@ -153,6 +157,8 @@ export function wadeDepth(x, z) {
   if (Math.abs(x) <= 70 && creekIn(x, z) > -0.1) return Math.max(0, riverLevel(x) - riverBed(creekIn(x, z), x));
   const p = POND_IN(x, z);
   if (p > 0) return 0.32 * ramp(0, 1, p);
+  const lk = lakeWet ? lakeWet(x, z) : 0;
+  if (lk > 0.4) return 0.52 * ramp(0.4, 9, lk);
   const e = riverEdge(x, z);
   const inside = -e - (uFrost.value > 0.5 ? EDGE.w * 0.5 : 0);
   return inside > 0 ? 0.45 * ramp(-0.2, 1.8, inside) : 0.12;

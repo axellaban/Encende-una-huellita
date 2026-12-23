@@ -47,6 +47,13 @@ export const TYPES = {
   aurora: { ic: '🌌', noun: ['Arcos', 'Puertas', 'Arcos'], line: 'Pasá por adentro: son la entrada al cielo' },
   espejo: { ic: '💫', noun: ['Espejo', 'Laguna', 'Espejo'], line: 'Cada constelación, alguien que quisimos' },
 };
+// Fuera de la Navidad los lagos son de agua y los arcos, de cempasúchil.
+export function greenPlaces() {
+  TYPES.lago.ic = '💧';
+  TYPES.lago.line = 'El cielo entero cabe en el agua';
+  TYPES.aurora.ic = '🌼';
+  TYPES.aurora.line = 'Pasá por adentro: es el camino por el que vuelven';
+}
 // Los que rodean al jardín (los ocho vecinos), en ronda: siempre hay variedad cerca.
 const AROUND = { '0,-1': 'cordillera', '1,-1': 'gigantes', '1,0': 'lago', '1,1': 'bosque', '0,1': 'aurora', '-1,1': 'farolitos', '-1,0': 'espejo', '-1,-1': 'lago' };
 const BAG = ['bosque', 'bosque', 'lago', 'espejo', 'farolitos', 'cordillera', 'cordillera', 'gigantes', 'aurora'];
@@ -122,6 +129,11 @@ const shoreNear = (type) => (x, z, pad = 0) => {
   return d < lakeEdge(r, Math.atan2(z - r.z, x - r.x)) + pad;
 };
 export const lakeNear = shoreNear('lago');
+// Cuántos metros adentro de un lago está el punto (0 si está afuera).
+export function lakeInside(x, z) {
+  const r = regionAt(x, z);
+  return r.type === 'lago' ? Math.max(0, lakeEdge(r, Math.atan2(z - r.z, x - r.x)) - Math.hypot(x - r.x, z - r.z)) : 0;
+}
 export const mirrorNear = shoreNear('espejo'); // el lago de las constelaciones: se camina, no se patina
 // Cuánto lugar abierto pide el centro de cada región (radio sin montañas ni casas).
 export const clearing = (r) => (r.type === 'lago' || r.type === 'espejo' ? r.R * 1.25 + 20 : r.type === 'farolitos' ? 190 : r.type === 'gigantes' ? 150 : r.type === 'aurora' ? 210 : 0);

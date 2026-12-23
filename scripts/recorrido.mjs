@@ -17,6 +17,8 @@ const URL0 = process.argv[2] || 'http://localhost:8787';
 const ONLY = (process.argv[3] || 'celular,se,acostado,compu,demo,guardado,sinwebgl').split(',');
 const GL = ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'];
 const CHROME = process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : {};
+// RECORRIDO_URL='navidad=0&hora=16': lo mismo pero fuera de temporada (el mundo de afuera en verde).
+const EXTRA = process.env.RECORRIDO_URL ? `&${process.env.RECORRIDO_URL}` : '';
 const PHOTO = path.join(ROOT, 'public/huellitas/luca-2.jpg');
 
 let fails = 0;
@@ -71,7 +73,7 @@ async function hub(p, tag, sel, label) {
 }
 
 async function enter(p, { welcomed = true } = {}) {
-  await p.goto(`${URL0}/?debug`, { waitUntil: 'load' });
+  await p.goto(`${URL0}/?debug${EXTRA}`, { waitUntil: 'load' });
   await p.waitForSelector('#enter:not([disabled])', { timeout: 90000 });
   await p.click('#enter', { timeout: 30000 * SLOW });
   await wait(p, 1500);
@@ -286,7 +288,7 @@ async function full(b, tag, dev) {
   // Paseo con historia: te invita, la seguís, aparece el cartel, y terminar el paseo la corta sin dejar nada colgado.
   // (Las cinco historias de punta a punta: scripts/historias.mjs.)
   await p.waitForFunction(() => window.__huellita.spirits.companion?.state === 'follow', null, { timeout: 60000 * SLOW }).catch(() => {});
-  await p.evaluate(() => { const H = window.__huellita; H.controls.placePlayer(new H.THREE.Vector3(6, 0, 24), new H.THREE.Vector3(8, 0, 30)); H.controls.snapFollow(); H.invite(); });
+  await p.evaluate(() => { const H = window.__huellita; H.controls.placePlayer(new H.THREE.Vector3(6, 0, 24), new H.THREE.Vector3(8, 0, 30)); H.controls.snapFollow(); H.spirits.call(); H.invite(); }); // la llamo: después de traerte algo se queda jugando y sin GPU tarda
   const invited = await p.waitForFunction(() => document.querySelector('#act-btn').dataset.kind === 'story', null, { timeout: 60000 * SLOW }).then(() => true, () => false);
   if (invited) await tap(p, tag, '#act-btn', 'seguir a tu mascota');
   const told = await p.waitForFunction(() => window.__huellita.stories?.on && document.querySelector('#story-line')?.textContent.length > 4 && document.body.classList.contains('story'), null, { timeout: 40000 * SLOW }).then(() => true, () => false);
@@ -445,7 +447,7 @@ async function full(b, tag, dev) {
 
   // El trencito: desde el menú te deja en el andén, viene, te subís, arranca (con una taza en la mano) y te bajás donde querés.
   // Sin dibujar: sin GPU el viaje iría en cámara lenta.
-  if (await p.evaluate(() => !!window.__huellita.xmas)) {
+  if (await p.evaluate(() => !!window.__huellita.xmas?.ride)) {
     const home = await p.evaluate(() => { const r = window.__huellita.renderer; window.__draw = r.render; r.render = () => {}; const P = window.__huellita.controls.player.pos; return [P.x, P.z]; });
     const armed = await p.waitForFunction(() => !!window.__huellita.train, null, { timeout: 60000 * SLOW }).then(() => true, () => false);
     if (armed) await p.evaluate(() => window.__huellita.goTrain());
@@ -458,6 +460,8 @@ async function full(b, tag, dev) {
   }
 
   // Navidad: la manada de afuera (se queda quieta al acercarte y se deja acariciar) y las pisadas en la nieve.
+  // (Fuera de temporada, el pueblito y la manada llegan un ratito después de entrar.)
+  await p.waitForFunction(() => window.__huellita.xmas?.village, null, { timeout: 60000 * SLOW }).catch(() => {});
   if (await p.evaluate(() => !!window.__huellita.xmas?.wonders.herd)) {
     const home = await p.evaluate(() => { const P = window.__huellita.controls.player.pos; return [P.x, P.z]; });
     const go = (x, z, tx, tz) => p.evaluate(([x, z, tx, tz]) => { const H = window.__huellita; H.controls.placePlayer(new H.THREE.Vector3(x, 0, z), new H.THREE.Vector3(tx, 0, tz)); H.controls.snapFollow(); }, [x, z, tx, tz]);
@@ -471,7 +475,7 @@ async function full(b, tag, dev) {
     if (deer) await tap(p, tag, '#act-btn', 'acariciar a un reno de la manada');
     check(tag, 'Navidad: la manada espera y se deja acariciar', deer, at ? await p.evaluate(() => { const H = window.__huellita; const n = H.xmas.nearestDeer(H.controls.player.pos, 400); return `a ${n?.d.toFixed(1)} m, ${document.querySelector('#act-btn').dataset.kind}`; }) : 'no apareció');
     await p.evaluate(() => { const H = window.__huellita; const P = H.controls.player.pos; H.controls.walkTo(new H.THREE.Vector3(P.x + 6, 0, P.z)); });
-    const boots = await p.waitForFunction(() => { let m; window.__huellita.scene.traverse((o) => { if (o.name === 'pisadas') m = o; }); const a = m.geometry.attributes; return [...a.aBorn.array].filter((b, i) => b > -1 && a.aKind.array[i] === 1).length >= 2; }, null, { timeout: 30000 * SLOW }).then(() => true, () => false);
+    const boots = await p.waitForFunction(() => { if (!window.__huellita.xmas.ride) return true; let m; window.__huellita.scene.traverse((o) => { if (o.name === 'pisadas') m = o; }); const a = m.geometry.attributes; return [...a.aBorn.array].filter((b, i) => b > -1 && a.aKind.array[i] === 1).length >= 2; }, null, { timeout: 30000 * SLOW }).then(() => true, () => false);
     check(tag, 'Navidad: pisadas en la nieve', boots, await p.evaluate(() => { const P = window.__huellita.controls.player.pos; return `${P.x.toFixed(0)}, ${P.z.toFixed(0)}`; }));
     await go(home[0], home[1], home[0], home[1] - 5);
   }
@@ -538,27 +542,43 @@ async function full(b, tag, dev) {
   }
 
   // Navidad: el pueblito (casas alrededor del jardín), patinar en el lago de hielo y el trineo volador.
-  if (await p.evaluate(() => !!window.__huellita.xmas?.village)) {
+  if (await p.evaluate(() => !!window.__huellita.xmas)) {
     await p.evaluate(() => { const H = window.__huellita; H.controls.placePlayer(new H.THREE.Vector3(-12, 0, -66), new H.THREE.Vector3(-30, 0, -75)); H.controls.snapFollow(); });
-    const houses = await p.waitForFunction(() => window.__huellita.xmas.village.count > 0, null, { timeout: 15000 * SLOW }).then(() => p.evaluate(() => window.__huellita.xmas.village.count), () => 0);
+    const houses = await p.waitForFunction(() => window.__huellita.xmas.village?.count > 0, null, { timeout: 15000 * SLOW }).then(() => p.evaluate(() => window.__huellita.xmas.village.count), () => 0);
     check(tag, 'Navidad: el pueblito alrededor del jardín', houses > 0, `${houses} casas`);
   }
   if (await p.evaluate(() => !!window.__huellita.xmas?.village)) {
     // Los renos que pasean doblan las patas al andar (deer.js).
     const deer = await p.evaluate(async () => {
+      if (!window.__huellita.xmas.reindeer) return 'verde';
       const d = window.__huellita.xmas.reindeer.find((x) => x.walk);
       if (!d?.rig) return null;
       const seen = new Set();
       for (let i = 0; i < 60 && seen.size < 4; i++) { await new Promise((r) => setTimeout(r, 300)); seen.add(d.rig.legs.map((l) => l.lo.rotation.x.toFixed(3)).join()); }
       return { bones: d.rig.mesh.skeleton.bones.length, poses: seen.size, ok: Number.isFinite(d.rig.g.position.x + d.rig.neck.rotation.x) };
     });
-    check(tag, 'Navidad: los renos se mueven con huesos', !!deer && deer.bones === 20 && deer.poses > 2 && deer.ok, JSON.stringify(deer));
+    if (deer !== 'verde') check(tag, 'Navidad: los renos se mueven con huesos', !!deer && deer.bones === 20 && deer.poses > 2 && deer.ok, JSON.stringify(deer));
     // Entrar a una casita, mirar adentro y salir caminando.
     const inside = await p.evaluate(() => { const H = window.__huellita; const h = H.xmas.village.houses.slice().sort((a, b) => Math.hypot(a.x, a.z) - Math.hypot(b.x, b.z))[0]; if (!h) return false; H.indoors.enter(h); return true; })
       && await p.waitForFunction(() => window.__huellita.indoors.on && !window.__huellita.indoors.busy, null, { timeout: 40000 * SLOW }).then(() => true, () => false);
     if (inside) await p.evaluate(() => document.querySelector('#home-exit').click());
     const outside = inside && await p.waitForFunction(() => !window.__huellita.indoors.on && !window.__huellita.indoors.busy, null, { timeout: 30000 * SLOW }).then(() => true, () => false);
     check(tag, 'Navidad: entrar a una casita y salir', inside && outside, `adentro ${inside}, afuera ${outside}`);
+  }
+  // El resto del año: el mismo mundo, en verde (wilds.js): montañas, lago de agua donde se hace pie y nada de nieve.
+  if (await p.evaluate(() => !window.__huellita.xmas?.ride)) {
+    const w = await p.evaluate(async () => {
+      const H = window.__huellita;
+      const lago = H.regions(0, 0, 1500).filter((r) => r.type === 'lago')[0];
+      H.controls.placePlayer(new H.THREE.Vector3(lago.x, 0, lago.z), new H.THREE.Vector3(0, 0, 0));
+      H.controls.snapFollow();
+      await new Promise((r) => setTimeout(r, 2500));
+      const m = H.xmas.mountains;
+      return { nombre: lago.name, y: +H.controls.player.pos.y.toFixed(2), patina: !!H.controls.skating, montañas: (m.near?.(0, 0, 900) ?? m.count ?? 1) !== 0, mapa: !document.querySelector('#places-item').hidden, trineo: document.querySelector('#call-sleigh').hidden };
+    });
+    check(tag, 'Verde: el lago es de agua y se hace pie', w.y < -0.2 && !w.patina, JSON.stringify(w));
+    check(tag, 'Verde: mapa de viajes, y sin trineo que llamar', w.mapa && w.trineo);
+    await p.evaluate(() => { const H = window.__huellita; H.controls.placePlayer(new H.THREE.Vector3(0, 0, 30), new H.THREE.Vector3(0, 0, 0)); H.controls.snapFollow(); });
   }
   if (await p.evaluate(() => !!window.__huellita.xmas?.lake)) {
     await p.evaluate(() => { const H = window.__huellita; const l = H.xmas.lake.center; H.controls.placePlayer(new H.THREE.Vector3(l.x, 0, l.z + 4), new H.THREE.Vector3(l.x, 0, l.z - 4)); H.controls.snapFollow(); });

@@ -666,8 +666,8 @@ export function buildRiver({ ground, animated, colliders, r, density = 1, kit = 
             float qa = (th - ts) * r * 1.6;
             float qb = (k - 0.5) * 3.0;
             float sp = ${spark ? 'exp(-qa * qa) * exp(-qb * qb)' : '0.0'};
-            float a = edge * (${amp.toFixed(2)} + 0.05 * sin(uTime * 0.6 + k * 3.0 + th * 2.0)) + sp * mix(0.9, 0.16, uDay); // de día, apenas: sobre el cielo claro se volvía un manchón blanco
-            gl_FragColor = vec4(band(${rev ? '1.0 - k' : 'k'}) + sp * vec3(0.6) * (1.0 - uDay), a * face * foot);
+            float a = edge * (${amp.toFixed(2)} + 0.05 * sin(uTime * 0.6 + k * 3.0 + th * 2.0)) + sp * mix(0.34, 0.16, uDay); // apenas: más que esto y el brillo de la escena lo volvía un manchón blanco
+            gl_FragColor = vec4(band(${rev ? '1.0 - k' : 'k'}) + sp * vec3(0.25) * (1.0 - uDay), a * face * foot * smoothstep(3.0, 11.0, length(cameraPosition - vW))); // al cruzarlo no te tapa
           }`,
       }),
     );

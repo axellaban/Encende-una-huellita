@@ -43,7 +43,8 @@ import { MOODS, DAY_U } from './scene/daylight.js';
 import { updatePeek } from './scene/peek.js';
 import { createGrabPass } from './scene/mirror.js';
 import { setFrost, uFeet } from './scene/flora.js';
-import { navidadOn, setNavidadChoice, loadNavidadKit, applyWinter, snowCover, createNavidad, SNOW_GOAL } from './scene/navidad.js';
+import { navidadOn, setNavidadChoice, loadNavidadKit, applyWinter, snowCover, createNavidad, kitMaterial, SNOW_GOAL } from './scene/navidad.js';
+import { createWilds } from './scene/wilds.js';
 import { createMoves } from './moves.js';
 import { createJumpFx } from './scene/jumpfx.js';
 import { createCharacter, setUltraCharacters, setXmasHats } from './scene/character.js';
@@ -250,7 +251,7 @@ let offerFx; // los gestos de la ofrenda en 3D (llamita, flor, regalito, corazon
 let sparkles; // brillitos que caen en el aire
 // Navidad (diciembre y hasta Reyes): nieve, el árbol de la plazoleta, renos... ver scene/navidad.js.
 const NAVIDAD = navidadOn();
-let xmas = null;
+let xmas = null; // la Navidad (scene/navidad.js) o, el resto del año, el mundo de afuera en verde (scene/wilds.js)
 const xmasDir = new THREE.Vector3();
 let air; // Ultra: polen, pétalos y hojitas que lleva el viento (scene/air.js)
 let lightField = null; // farolitos, llamitas y resplandores, en tres dibujos (lightfield.js)
@@ -585,6 +586,25 @@ async function compileLater({ items }) {
   }
   await warmTextures(scene); // las de lo que quedó fuera de cuadro
   mark('todo-listo');
+  await bringVillage().catch((e) => console.warn(e));
+}
+// Fuera de la Navidad, las casitas y los ciervos se bajan recién ahora: así entrar no tarda más.
+async function bringVillage() {
+  if (NAVIDAD || !xmas?.addKit) return;
+  const kit = await loadNavidadKit();
+  if (!kit || graphicsLost) return;
+  const coat = (o) => kitMaterial(tier, { emissive: '#1c1008', ...o });
+  const group = xmas.addKit(kit, kitMaterial, {
+    mats: { body: coat({ roughness: 0.95 }), head: coat({ roughness: 0.85 }) },
+    pivot: new THREE.Vector3(0, 1.28, 0.48),
+    hips: kit.reindeer_trunk?.userData.extra?.hips || { f: [0.15, 0.96, 0.38], b: [0.135, 1.0, -0.44] },
+  });
+  if (!group) return;
+  // Las mismas casitas, en las mesetas del valle de los pisos altos.
+  const V = xmas.village?.mats;
+  if (V && kit.house_b) heaven?.setCabins(['house_b', 'house_a'].map((t) => ({ geo: kit[t], glow: kit[`${t}_glow`], mat: V.house, glowMat: V.glow })));
+  await precompile(xmas.root, scene);
+  mark('pueblito');
 }
 
 // Los pases de la imagen (limpieza, bloom, tono, FXAA, sombras de contacto) también tienen shaders (11 en el
@@ -743,13 +763,13 @@ async function buildScene() {
     avatars.onSnow = (from, heading) => { if (snowballs && !indoors?.on) { snowballs.throw(from, heading, snowAims(), false); snowSound(false, 0.5); } };
     if (spirits) spirits.pawPrint = xmas.pawPrint;
     avatars.onStep = (x, z, h, side) => { if (!world.colliders.up) xmas.footprint(x, z, h, side); };
-  }
+  } else xmas = createWilds(scene, { tier, colliders: world.colliders, world, pixelRatio: renderer.getPixelRatio(), reduced });
   setupWinterPlay(); // pasos de cempasúchil y paseos con historia (siempre); bolas de nieve y frío, sólo en Navidad
   bakeGardenLight(insideHall);
   // Bruma en capas sobre el río y a lo lejos (se esconde con el jardín en los pisos del cielo).
   mist = createMist(world.ground, { tier, reduced });
   // Lo que tapan las paredes del salón no se dibuja.
-  salonView = createSalonView(scene, [...hallRoots, ...(xmas?.inHall.children ?? [])]);
+  salonView = createSalonView(scene, [...hallRoots, ...(xmas?.inHall?.children ?? [])]);
   // El sol y la luna proyectan sombras en todos lados (menos en Ahorro).
   onlySeen = createOnlySeen(scene, salonView);
   if (tier.bloom) sunShade = createSunShade(renderer, scene, { tier, light: world.moonLight, coarse });
@@ -2598,7 +2618,7 @@ function openHub() {
   $('#emote-tray').hidden = true;
   syncMusicBtn();
   updateTodayBadge();
-  $('#places-item').hidden = !NAVIDAD;
+  $('#places-item').hidden = false;
   $('#train-item').hidden = !train;
   $('#finds-item').hidden = !Object.keys(finds).length;
   $('#stories-item').hidden = !walking && !Object.keys(told).length;
@@ -3649,7 +3669,7 @@ function computeAction() {
   }
   // Un reno al lado (del jardín o de la manada de afuera): se deja acariciar.
   const dr = xmas && currentFloor() === 0 && !P.moving && xmas.nearestDeer(P.pos, 1.9);
-  if (dr) return { kind: 'deer', ic: '🦌', lbl: 'Acariciar al reno', key: 'deer', run: () => { P.heading = Math.atan2(dr.x - P.pos.x, dr.z - P.pos.z); dr.poke(); me.pet(); jingle(4, 0.6); haptic(8); } };
+  if (dr) return { kind: 'deer', ic: '🦌', lbl: NAVIDAD ? 'Acariciar al reno' : 'Acariciar al ciervo', key: 'deer', run: () => { P.heading = Math.atan2(dr.x - P.pos.x, dr.z - P.pos.z); dr.poke(); me.pet(); if (NAVIDAD) jingle(4, 0.6); else petalNote(3); haptic(8); } };
   if (xmas?.snowman && currentFloor() === 0 && P.pos.distanceTo(xmas.snowman.pos) < 2.8) return { kind: 'snow', ic: '⛄', lbl: 'Sumar nieve', key: 'snow', run: addSnow };
   if (xmas?.ornaments && currentFloor() === 0) {
     if (eveReady() && P.pos.distanceTo(xmas.ornaments.center) < 6.2) return { kind: 'eve', ic: '✨', lbl: 'Encender la Nochebuena', key: 'eve', run: lightEve };
@@ -5277,7 +5297,7 @@ function trainTick(dt, t) {
     }
     return;
   }
-  if (trainAsk || !xmas || !introDone || (trainWait -= dt) > 0 || document.querySelector('dialog[open]')) return;
+  if (trainAsk || !NAVIDAD || !xmas || !introDone || (trainWait -= dt) > 0 || document.querySelector('dialog[open]')) return;
   trainAsk = Promise.all([import('./scene/train.js'), import('./railway.js')]).then(async ([T, R]) => {
     trainKit = await T.createTrain(scene, { tier, colliders: world.colliders, pixelRatio: renderer.getPixelRatio(), reduced, onlySeen, pause: breathe });
     trainKit.group.visible = false;
@@ -5355,7 +5375,7 @@ function openPlaces() {
   const dot = (x, y, r, col) => { const h = g.createRadialGradient(x, y, 2, x, y, r); h.addColorStop(0, col); h.addColorStop(1, 'rgba(255,200,110,0)'); g.fillStyle = h; g.beginPath(); g.arc(x, y, r, 0, 7); g.fill(); };
   dot(W / 2, H / 2, 105, 'rgba(255,190,95,.75)');
   g.font = '62px sans-serif';
-  g.fillText('🎄', W / 2, H / 2);
+  g.fillText(NAVIDAD ? '🎄' : '🏡', W / 2, H / 2);
   for (const p of list) {
     const [x, y] = at(p);
     dot(x, y, 66, 'rgba(255,214,140,.5)');
@@ -5447,7 +5467,7 @@ async function addSnow() {
 let eveTest = new URLSearchParams(location.search).has('nochebuena');
 let eveAt = -1e9;
 const isEve = () => { const d = new Date(); return eveTest || (d.getMonth() === 11 && (d.getDate() === 24 || d.getDate() === 25)); };
-const eveReady = () => !!xmas && !!lanterns && isEve() && performance.now() - eveAt > 90000;
+const eveReady = () => !!xmas?.ornaments && !!lanterns && isEve() && performance.now() - eveAt > 90000;
 function lightEve() {
   if (!eveReady()) return;
   eveAt = performance.now();

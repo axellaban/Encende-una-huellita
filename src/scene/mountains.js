@@ -17,6 +17,7 @@ import { HALL_CENTER, uTime } from './world.js';
 import { regionsNear, inClearing } from './regions.js';
 import { clearOfRivers } from './streams.js';
 import { DAY_U, DAY_GLSL } from './daylight.js';
+import { uFrost } from './flora.js';
 import { mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 
 const CELL = 170; // celdas de los macizos
@@ -393,7 +394,7 @@ const VERT = /* glsl */ `
     gl_Position = projectionMatrix * viewMatrix * w;
   }`;
 const FRAG = /* glsl */ `
-  uniform vec3 uFog; uniform float uDen; uniform vec3 uMoon; uniform float uTime; uniform float uView;
+  uniform vec3 uFog; uniform float uDen; uniform vec3 uMoon; uniform float uTime; uniform float uView; uniform float uFrost;
   varying vec3 vN; varying vec3 vW; varying vec4 vInfo;
   ${DAY_GLSL}
   float h3(vec3 p){ return fract(sin(dot(p, vec3(127.1, 311.7, 74.7))) * 43758.5453); }
@@ -428,7 +429,7 @@ const FRAG = /* glsl */ `
       // De cerca: lajas, grietas y grano (si no, la piedra era un manchón borroso).
       float lj = n3(vW * vec3(0.8, 2.3, 0.8) + g * 5.0);
       float gt = abs(n3(vW * vec3(1.1, 0.7, 1.1) + 21.0) - 0.5);
-      rock *= mix(1.0, (0.62 + 0.62 * lj) * (0.8 + 0.4 * n3(vW * 6.5)) * (0.45 + 0.55 * smoothstep(0.0, 0.06, gt)), cl);
+      rock *= mix(1.0, (0.62 + 0.62 * lj) * (0.8 + 0.4 * n3(vW * 6.5)) * mix(0.82 + 0.18 * smoothstep(0.0, 0.12, gt), 0.45 + 0.55 * smoothstep(0.0, 0.06, gt), uFrost), cl);
       n = normalize(n + vec3(lj - 0.5, 0.0, g3 - 0.5) * 0.7 * cl * (1.0 - hill));
     }
     // Bosque de pinos en las faldas que no son muy empinadas (en las lomas, casi todo), con nieve en las copas.
@@ -438,9 +439,12 @@ const FRAG = /* glsl */ `
     // Copas apretadas: puntitas oscuras con nieve finita entre medio (de cerca se ven los pinos de verdad, wonders.js).
     float cp = n3(vW * vec3(0.62, 0.3, 0.62) + 5.0);
     vec3 pine = vec3(0.03, 0.062, 0.07) * (0.55 + 0.9 * pn) * mix(1.0, 0.55 + 0.9 * n3(vW * 4.3), cl);
-    pine = mix(pine, vec3(0.3, 0.36, 0.54), (0.16 + 0.5 * smoothstep(0.42, 0.95, cp * 0.6 + g3 * 0.4)) * smoothstep(0.35, 0.85, n.y));
+    pine = mix(pine, vec3(0.3, 0.36, 0.54), (0.16 + 0.5 * smoothstep(0.42, 0.95, cp * 0.6 + g3 * 0.4)) * smoothstep(0.35, 0.85, n.y) * uFrost);
+    // Fuera del invierno, copas verdes con la luz en las puntas; en las lomas, manchones más claros.
+    pine = mix(mix(vec3(0.03, 0.085, 0.035), vec3(0.11, 0.2, 0.06), smoothstep(0.35, 0.9, cp * 0.65 + g3 * 0.35)) * (0.7 + 0.5 * pn), pine, uFrost);
     // Nieve: sobre la línea de nieve en lo que no es muy empinado; en la cumbre, toda.
-    float line = mix(H * 0.34 + (g - 0.5) * H * 0.28, -10.0, hill);
+    // El resto del año, sólo en las cumbres más altas (a partir de los 100 m).
+    float line = mix(mix(104.0 + (g - 0.5) * 34.0, H * 0.34 + (g - 0.5) * H * 0.28, uFrost), -10.0, hill);
     float steep = smoothstep(0.22, 0.55, n.y + (g2 - 0.5) * 0.45 + (n3(vW * vec3(0.4, 0.06, 0.4) + seed) - 0.5) * 0.5);
     float snow = smoothstep(line - 5.0, line + 5.0, vW.y) * mix(steep, 1.0, smoothstep(H * 0.84, H * 0.96, vW.y) * (1.0 - hill));
     // Canaletas de nieve que bajan por las laderas.
@@ -449,29 +453,48 @@ const FRAG = /* glsl */ `
     snow = clamp(snow, 0.0, 1.0);
     vec3 sn = mix(vec3(0.48, 0.55, 0.8), vec3(0.42, 0.46, 0.84), hill) * (0.86 + 0.14 * g2) * mix(1.0, 0.92 + 0.14 * w0, cl);
     vec3 c = mix(rock, pine, forest);
-    c = mix(c, sn, snow * (1.0 - forest * 0.75));
+    // Praderas de altura entre las piedras, y las lomas de pasto.
+    // De cerca, matas y briznas que caen con la ladera, manchones más secos y alguna florcita.
+    float tuft = 0.5, blade = 0.5;
+    if (cl > 0.01 && uFrost < 0.5) {
+      tuft = mix(0.5, n3(vW * vec3(2.6, 0.7, 2.6) + 3.0), cl);
+      float c2 = 1.0 - smoothstep(12.0, 45.0, d);
+      blade = mix(0.5, n3(vec3(vW.x * 15.0 + n.x * vW.y * 9.0, vW.y * 2.2, vW.z * 15.0 + n.z * vW.y * 9.0)), c2);
+      n = normalize(n + vec3(blade - 0.5, 0.0, tuft - 0.5) * 0.55 * cl);
+    }
+    vec3 grass = mix(vec3(0.05, 0.105, 0.03), vec3(0.15, 0.2, 0.055), g * 0.5 + g2 * 0.3 + (tuft - 0.5) * 0.7 + (blade - 0.5) * 0.9 + 0.1);
+    grass = mix(grass, vec3(0.2, 0.17, 0.07), smoothstep(0.62, 0.85, n3(vW * 0.09 + 31.0)) * 0.45);
+    {
+      vec3 fp = vW * vec3(1.9, 0.0, 1.9);
+      float fh = h3(floor(fp) + 5.0);
+      grass = mix(grass, fh > 0.985 ? vec3(0.9, 0.36, 0.03) : vec3(0.85, 0.8, 0.62), step(0.965, fh) * (1.0 - smoothstep(0.08, 0.16, length(fract(fp.xz) - 0.3 - 0.4 * fract(fh * 91.0)))) * (1.0 - smoothstep(20.0, 60.0, d)));
+    }
+    float meadow = smoothstep(0.5, 0.78, n.y + (g2 - 0.5) * 0.3) * (1.0 - smoothstep(70.0, 110.0, vW.y + (g - 0.5) * 40.0));
+    c = mix(mix(c, grass, max(meadow, hill) * (1.0 - forest) * (1.0 - uFrost)), sn, snow * (1.0 - forest * 0.75) * mix(1.0 - hill, 1.0, uFrost));
     // Luz de la luna y el cielo.
     float moon = max(dot(n, uMoon), 0.0);
     // Relleno frío del lado de la persona: desde el jardín las montañas se ven a contraluz y quedaban planas.
     float fill = max(dot(n, vec3(0.78, 0.28, 0.56)), 0.0);
     c *= 0.15 + 0.22 * uDay + 0.8 * moon + 0.46 * fill * fill + 0.06 * max(n.y, 0.0);
-    c += sn * vec3(0.05, 0.055, 0.1) * (0.6 + 0.4 * n.y) * max(snow, hill); // la luz azul del cielo adentro de la nieve
+    c += sn * vec3(0.05, 0.055, 0.1) * (0.6 + 0.4 * n.y) * max(snow * mix(1.0 - hill, 1.0, uFrost), hill * uFrost); // la luz azul del cielo adentro de la nieve
     // El pie se funde con la nieve del suelo (sin borde) y las lomas son de la misma nieve.
     // (De noche, azul profundo; de día, blanca con las sombras celestes.) De cerca, las olitas que peina el viento.
     float gl0 = max(dot(n, normalize(vec3(-0.45, 0.8, -0.4))), 0.0);
     vec3 gnd = mix(vec3(0.135, 0.165, 0.39), mix(vec3(0.25, 0.33, 0.6), vec3(0.43, 0.48, 0.67), smoothstep(0.35, 0.95, gl0)), uDay) * (0.72 + 0.45 * gl0);
+    vec3 lawn = grass * (0.3 + 0.3 * uDay + 0.6 * gl0);
     float rip = sin(dot(vW.xz, vec2(1.9, 1.1)) * 1.5 + vW.y * 2.2 + n3(vW * 0.21) * 9.0 + g3 * 0.8);
-    gnd *= 1.0 + (0.075 * rip + 0.16 * (w0 - 0.5) + 0.07 * (g3 - 0.5)) * cl;
+    gnd *= 1.0 + uFrost * (0.075 * rip + 0.16 * (w0 - 0.5) + 0.07 * (g3 - 0.5)) * cl;
+    gnd = mix(lawn, gnd, uFrost);
     c = mix(gnd, c, smoothstep(-1.0, 7.0, vW.y + (g - 0.5) * 6.0) * mix(1.0, 0.25 + 0.75 * forest, hill));
     // La aurora tiñe de verde las laderas que miran al norte.
     float north = clamp(-n.z, 0.0, 1.0);
     c = dayLit(c);
-    c += (1.0 - uDay) * vec3(0.04, 0.17, 0.12) * north * (0.55 + 0.45 * sin(uTime * 0.2 + vW.x * 0.004)) * (0.25 + snow) * 0.8;
+    c += (1.0 - uDay) * vec3(0.04, 0.17, 0.12) * north * (0.55 + 0.45 * sin(uTime * 0.2 + vW.x * 0.004)) * (0.25 + snow) * 0.8 * uFrost;
     // Destellos de la nieve bajo la luna (sólo cerca, si no titila todo).
     // De cerca, granitos de 2 cm; de lejos, celdas grandes (de cerca ésas eran baldosas blancas).
     float gl = step(0.9965, h3(floor(vW * 1.4))) * smoothstep(55.0, 90.0, d) * (1.0 - smoothstep(120.0, 300.0, d))
       + step(0.9988, h3(floor(vW * 42.0))) * (1.0 - smoothstep(9.0, 22.0, d));
-    c += vec3(0.5, 0.6, 0.9) * gl * snow * moon;
+    c += vec3(0.5, 0.6, 0.9) * gl * snow * moon * mix(1.0 - hill, 1.0, uFrost);
     // Bruma: abajo la misma niebla que el suelo; arriba mucho menos (las cumbres asoman sobre la neblina del valle).
     float fogF = 1.0 - exp(-uDen * uDen * d * d);
     float alt = clamp(vW.y / 130.0, 0.0, 1.0);
@@ -493,6 +516,7 @@ function pool(geo, mat, cap) {
   m.frustumCulled = false;
   m.userData.cap = cap;
   m.userData.noSnow = true;
+  m.userData.noAO = true; // las sombras de contacto dibujaban una línea negra en los filos lejanos
   m.name = 'montañas';
   return m;
 }
@@ -505,6 +529,7 @@ export function createMountains(root, { tier, fog, moon }) {
     uMoon: { value: moon.clone().normalize() },
     uView: { value: low ? 760 : TERRAIN_VIEW },
     uTime,
+    uFrost,
     ...DAY_U,
   };
   GRID.peak = low ? [48, 16] : [76, 24];

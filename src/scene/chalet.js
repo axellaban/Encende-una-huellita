@@ -10,11 +10,14 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { uTime } from './world.js';
 import { DAY_U } from './daylight.js';
+import { uFrost } from './flora.js';
 
 export const INSIDE = 2; // la capa que mira la cámara cuando estás adentro
 const W = 8.6;
 const D = 7.2;
 const H = 3.3;
+// En Navidad: árbol, regalos y medias. El resto del año, los mismos rincones con un arbolito florecido y macetas.
+const winter = () => uFrost.value > 0.5;
 const M = { paint: 0, wood: 1, plank: 2, check: 3, wool: 4, plaster: 5, stone: 6, metal: 7, light: 8, china: 9, view: 10, fire: 11, rug: 12, fir: 13, cheese: 14, bread: 15, log: 16, glass: 17 };
 
 function rng(s) {
@@ -42,7 +45,7 @@ function roomMaterial(uniforms, side) {
         gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
       }`.replace('uniform vec3 uEye;', 'uniform vec3 uEye;\n#ifdef LOCAL\nuniform mat4 uPose;\n#endif'),
     fragmentShader: /* glsl */ `
-      uniform float uTime; uniform vec3 uFireP; uniform vec3 uLampP; uniform vec3 uTreeP; uniform vec3 uWinP; uniform float uFlick; uniform sampler2D uAO; uniform float uDay; uniform vec3 uSkyLo; uniform vec3 uSkyHi;
+      uniform float uTime; uniform vec3 uFireP; uniform vec3 uLampP; uniform vec3 uTreeP; uniform vec3 uWinP; uniform float uFlick; uniform sampler2D uAO; uniform float uDay; uniform vec3 uSkyLo; uniform vec3 uSkyHi; uniform float uFrost;
       varying vec3 vC; varying vec4 vM; varying vec3 vP; varying vec3 vN; varying vec3 vE;
       float h1(vec2 p){ p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
       float n1(vec2 x){ vec2 i = floor(x), f = fract(x); f = f * f * (3.0 - 2.0 * f); return mix(mix(h1(i), h1(i + vec2(1, 0)), f.x), mix(h1(i + vec2(0, 1)), h1(i + vec2(1, 1)), f.x), f.y); }
@@ -63,7 +66,7 @@ function roomMaterial(uniforms, side) {
         c = mix(c, mix(vec3(0.09, 0.12, 0.29) * (1.0 + uDay), vec3(0.62, 0.7, 0.98) * (1.0 + 0.25 * uDay), sn), m1);
         float b = abs(fract(q.x * 2.6 + 0.37 + sd * 0.17) - 0.5) * 2.0;
         float r2 = 0.2 + 0.12 * (1.0 - b);
-        c = mix(c, mix(vec3(0.1, 0.14, 0.3), vec3(0.42, 0.5, 0.8) * (1.0 + 0.7 * uDay), smoothstep(-0.06, 0.02, q.y - r2 + 0.06 * n1(q * 30.0))), smoothstep(r2 + 0.01, r2 - 0.01, q.y));
+        c = mix(c, mix(mix(vec3(0.03, 0.09, 0.06), vec3(0.1, 0.14, 0.3), uFrost), mix(vec3(0.07, 0.14, 0.08) * (1.0 + 2.2 * uDay), vec3(0.42, 0.5, 0.8) * (1.0 + 0.7 * uDay), uFrost), smoothstep(-0.06, 0.02, q.y - r2 + 0.06 * n1(q * 30.0))), smoothstep(r2 + 0.01, r2 - 0.01, q.y));
         vec2 v = vec2(q.x * 16.0, q.y * 20.0);
         c += vec3(1.5, 0.85, 0.32) * step(0.8, h1(floor(v) + 3.1 + sd)) * smoothstep(0.42, 0.0, length(fract(v) - 0.5)) * smoothstep(0.17, 0.1, q.y) * 1.3;
         for (int k = 0; k < 3; k++) {
@@ -71,12 +74,12 @@ function roomMaterial(uniforms, side) {
           vec2 g = vec2(q.x * (7.0 + fk * 5.0) + sin(uTime * 0.5 + fk + q.y * 5.0) * 0.35, q.y * (7.0 + fk * 5.0) + uTime * (0.75 - fk * 0.12));
           vec2 id = floor(g);
           vec2 o = vec2(h1(id + fk * 9.0), h1(id + 17.0 + fk)) * 0.6 + 0.2;
-          c += vec3(0.85, 0.92, 1.1) * smoothstep(0.16, 0.03, length(fract(g) - o)) * step(0.45, h1(id + 31.0)) * (0.8 - fk * 0.2);
+          c += vec3(0.85, 0.92, 1.1) * smoothstep(0.16, 0.03, length(fract(g) - o)) * step(0.45, h1(id + 31.0)) * (0.8 - fk * 0.2) * uFrost;
         }
         // Escarcha en las esquinas del vidrio.
         vec2 e = min(q, 1.0 - q);
         float fr = smoothstep(0.24, 0.0, min(e.x, e.y) + min(e.x + e.y, 0.3) * 0.32 + 0.08 * fb(q * 22.0));
-        return mix(c, vec3(0.72, 0.8, 1.02), fr * 0.7);
+        return mix(c, vec3(0.72, 0.8, 1.02), fr * 0.7 * uFrost);
       }
       vec3 flame(vec2 q){
         float x = (q.x - 0.5) * 2.0;
@@ -424,6 +427,15 @@ function kitOf(S, R, info) {
       K.solid(x, z, r * 0.92);
     },
     gift(x, z, s, col, rib, ry = 0, y = 0) {
+      if (!winter()) {
+        // Una maceta de barro con cempasúchil.
+        if (y) return;
+        cyl(s * 0.5, s * 0.36, s * 0.62, x, 0.02, z, col === RED ? '#a9562f' : col, M.china, { seg: 14 });
+        cyl(s * 0.55, s * 0.55, s * 0.1, x, 0.02 + s * 0.56, z, '#b9683c', M.china, { seg: 14 });
+        for (let i = 0; i < 9; i++) { const a = i * 2.4; const r = s * 0.42 * Math.sqrt(i / 9); ball(s * 0.17, x + Math.cos(a) * r, s * (0.78 + 0.1 * (i % 3)), z + Math.sin(a) * r, i % 2 ? '#2f5a2c' : '#3f7238', M.fir, { seg: 6, seg2: 5, k: 0.3 }); K.marigold(x + Math.cos(a) * r * 1.1, s * (0.92 + 0.12 * (i % 3)), z + Math.sin(a) * r * 1.1, s * 0.15); }
+        K.blob(x, z, s * 0.7, s * 0.7, 0.5);
+        return;
+      }
       at(x, y, z, ry, () => {
         box(s, s * 0.8, s, 0, 0, 0, col, M.paint);
         box(s * 1.02, s * 0.82, s * 0.16, 0, 0, 0, rib, M.wool);
@@ -433,6 +445,33 @@ function kitOf(S, R, info) {
       });
     },
     tree(x, z, h = 2.6) {
+      if (!winter()) {
+        // Un arbolito en su maceta, con la copa redonda, florcitas y una vuelta de lucecitas cálidas.
+        cyl(0.3, 0.22, 0.42, x, 0.02, z, '#a9562f', M.china, { seg: 18 });
+        cyl(0.32, 0.32, 0.06, x, 0.42, z, '#b9683c', M.china, { seg: 18 });
+        cyl(0.045, 0.065, h * 0.5, x, 0.4, z, '#5a3418', M.log, { seg: 8 });
+        const top = h * 0.66;
+        const cr = h * 0.25;
+        for (let i = 0; i < 26; i++) {
+          const y = 1 - ((i + 0.5) / 26) * 2;
+          const a = i * 2.39996;
+          const q = Math.sqrt(1 - y * y);
+          ball(cr * (0.42 + 0.1 * ((i * 7) % 3)), x + Math.cos(a) * q * cr * 0.72, top + y * cr * 0.72, z + Math.sin(a) * q * cr * 0.72, ['#2c5a2e', '#38692f', '#477a37'][i % 3], M.fir, { seg: 9, seg2: 7, k: 0.3 });
+        }
+        for (let i = 0; i < 46; i++) {
+          const y = 1 - ((i + 0.5) / 46) * 2;
+          const a = i * 2.39996 + 1.1;
+          const q = Math.sqrt(1 - y * y);
+          const px = x + Math.cos(a) * q * cr * 1.13;
+          const py = top + y * cr * 1.13;
+          const pz = z + Math.sin(a) * q * cr * 1.13;
+          if (i % 3) K.marigold(px, py, pz, 0.045 + (i % 4) * 0.008);
+          else { ball(0.018, px, py, pz, new THREE.Color(2.9, 1.8, 0.7), M.light, { seg: 5, seg2: 4, k: 0.1 + R() }); glow(px, py, pz, 0.17, [0.95, 0.55, 0.2]); }
+        }
+        K.blob(x, z, 0.75, 0.75, 0.6);
+        K.solid(x, z, 0.42);
+        return;
+      }
       at(x, 0, z, R() * 6, () => {
         cyl(0.17, 0.13, 0.26, 0, 0, 0, '#a9642f', M.wood, { seg: 12 });
         ring(0.165, 0.014, 0, 0.2, 0, GOLD, M.metal, { rx: Math.PI / 2 });
@@ -544,7 +583,7 @@ function shell(S, K, R, st) {
   // El borde de la maqueta: una base de piedra con nieve.
   for (const [w, d, x, z] of [[W + 0.9, 0.45, 0, D / 2 + 0.22], [W + 0.9, 0.45, 0, -D / 2 - 0.22], [0.45, D, W / 2 + 0.22, 0], [0.45, D, -W / 2 - 0.22, 0]]) {
     box(w, 0.34, d, x, -0.36, z, '#5e5a63', M.stone);
-    box(w + 0.04, 0.05, d + 0.04, x, -0.03, z, '#dfe8f7', M.paint);
+    box(w + 0.04, 0.05, d + 0.04, x, -0.03, z, winter() ? '#dfe8f7' : '#5f7d3b', M.paint);
   }
   const wall = (name, len, x, z, ry) => {
     S.on(name);
@@ -613,7 +652,7 @@ function hearth(S, K, info, x, st) {
     info.photo = { x, y: 2.055, z: -D / 2 + 0.445, w: 0.69, h: 0.72 };
     K.garland(-0.8, 2.86, 0.47, 0.8, 2.86, 0.47, 0.2, false, 0.05);
     // Medias colgadas de la repisa.
-    [[RED, CREAM], ['#23603a', CREAM], [CREAM, RED], ['#7a2f5c', GOLD]].forEach(([a, b], i) => {
+    if (winter()) [[RED, CREAM], ['#23603a', CREAM], [CREAM, RED], ['#7a2f5c', GOLD]].forEach(([a, b], i) => {
       const sx = -0.88 + i * 0.585;
       soft(0.15, 0.27, 0.07, sx, 1.02, 0.73, a, M.wool, { r: 0.42 });
       soft(0.23, 0.13, 0.08, sx + 0.045, 0.95, 0.73, a, M.wool, { r: 0.48 });
@@ -807,8 +846,10 @@ function bakery(S, K, R, info, st) {
     lathe([[0, 0], [0.17, 0], [0.19, 0.03], [0.17, 0.06], [0.16, 0.4], [0.18, 0.43], [0.14, 0.5], [0.05, 0.56], [0.03, 0.62], [0, 0.63]], 1.28, 1.0, -0.06, '#d08a3a', M.metal, { seg: 24 });
     ring(0.163, 0.01, 1.28, 1.14, -0.06, GOLD, M.metal, { rx: Math.PI / 2, seg: 24 });
     for (const s of [-1, 1]) { cyl(0.012, 0.012, 0.13, 1.28 + s * 0.09, 1.13, 0.14, GOLD, M.metal, { rx: Math.PI / 2, seg: 7 }); ball(0.02, 1.28 + s * 0.09, 1.21, 0.2, '#2a1a10', M.china, { seg: 7, seg2: 5 }); }
-    S.add(new THREE.ConeGeometry(0.075, 0.17, 12), RED, M.wool, { x: 1.28, y: 1.71, z: -0.06, rz: 0.25 });
-    ball(0.028, 1.31, 1.8, -0.06, '#fff', M.wool, { seg: 7, seg2: 5 });
+    if (winter()) {
+      S.add(new THREE.ConeGeometry(0.075, 0.17, 12), RED, M.wool, { x: 1.28, y: 1.71, z: -0.06, rz: 0.25 });
+      ball(0.028, 1.31, 1.8, -0.06, '#fff', M.wool, { seg: 7, seg2: 5 });
+    }
     K.cup(1.19, 1.0, 0.2, RED, '#5a2f14', 0.5);
     K.cup(1.42, 1.0, 0.2, CREAM, '#5a2f14', -0.4);
     for (let i = 0; i < 4; i++) K.cup(1.72, 1.0 + (i % 2) * 0.1, -0.12 + Math.floor(i / 2) * 0.17, i % 3 ? RED : CREAM, '#2a1208', 1.2 + i, false);
@@ -926,9 +967,9 @@ function steamPoints(list, uH) {
 // La noche de afuera, alrededor de la maqueta: azul profundo, copos grandes y desenfocados y un resplandor cálido abajo.
 function nightDome() {
   const m = new THREE.Mesh(new THREE.SphereGeometry(38, 24, 16), new THREE.ShaderMaterial({
-    side: THREE.BackSide, depthWrite: false, uniforms: { uTime, ...DAY_U },
+    side: THREE.BackSide, depthWrite: false, uniforms: { uTime, uFrost, ...DAY_U },
     vertexShader: 'varying vec3 vD; void main(){ vD = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
-    fragmentShader: /* glsl */ `uniform float uTime; uniform float uDay; uniform vec3 uSkyLo; uniform vec3 uSkyHi; varying vec3 vD;
+    fragmentShader: /* glsl */ `uniform float uTime; uniform float uFrost; uniform float uDay; uniform vec3 uSkyLo; uniform vec3 uSkyHi; varying vec3 vD;
       float h1(vec2 p){ p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
       void main(){
         vec3 d = normalize(vD);
@@ -938,11 +979,11 @@ function nightDome() {
         vec2 q = vec2(atan(d.x, d.z + 1e-5) * 3.0, d.y * 5.0);
         for (int k = 0; k < 3; k++) {
           float fk = float(k);
-          vec2 g = q * (2.0 + fk * 1.6) + vec2(sin(uTime * 0.2 + fk) * 0.3, uTime * (0.32 + fk * 0.1));
+          vec2 g = q * (2.0 + fk * 1.6) + vec2(sin(uTime * 0.2 + fk) * 0.3, uTime * (0.32 + fk * 0.1) * mix(-0.35, 1.0, uFrost)); // en verde no nieva: suben lucecitas doradas, pocas
           vec2 id = floor(g);
           vec2 o = vec2(h1(id + fk * 7.0), h1(id + 13.0 + fk)) * 0.5 + 0.25;
           float r = 0.05 + 0.13 * h1(id + 29.0);
-          c += vec3(0.5, 0.6, 0.95) * smoothstep(r, r * 0.4, length(fract(g) - o)) * step(0.4, h1(id + 41.0)) * 0.16;
+          c += mix(vec3(1.0, 0.62, 0.2), vec3(0.5, 0.6, 0.95), uFrost) * smoothstep(r, r * 0.4, length(fract(g) - o)) * step(mix(0.82, 0.4, uFrost), h1(id + 41.0)) * mix(0.2 * (0.6 + 0.4 * sin(uTime + 40.0 * h1(id))), 0.16, uFrost);
         }
         gl_FragColor = vec4(c, 1.0);
         #include <tonemapping_fragment>
@@ -999,7 +1040,7 @@ export function createChalet({ house, photo = null, height = 800 }) {
   group.rotation.y = house.rot;
   const ao = aoTexture(info.blobs);
   const uniforms = {
-    ...DAY_U, uTime, uEye: { value: new THREE.Vector3(0, 2, 5) }, uFlick: { value: 0.5 }, uAO: { value: ao },
+    ...DAY_U, uTime, uFrost, uEye: { value: new THREE.Vector3(0, 2, 5) }, uFlick: { value: 0.5 }, uAO: { value: ao },
     uFireP: { value: info.fire }, uLampP: { value: info.lamp }, uTreeP: { value: info.tree }, uWinP: { value: info.win },
   };
   const mat = roomMaterial(uniforms, THREE.FrontSide);

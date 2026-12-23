@@ -19,8 +19,8 @@ Prioridad: **P0** = verificar/arreglar antes de mostrarlo a más gente, **P1** =
 - [x] Imagen: nubes esculpidas, tarde dorada, troncos que estaban del revés, corteza y piedras nuevas, pasto de invierno en matas doradas.
 - [x] El trencito del pueblito (estación, puentes, fotos en los vagones, chocolate), pinos de ramas junto a las casas, pisos altos con nubes esculpidas y
       piso de nube, obituario sin lamparitas sobre el nombre ni fotos quemadas (AGENTS).
-- [ ] **El mundo infinito sólo existe en la temporada de Navidad** (1/12 al 6/1): montañas, regiones, trineo, lago de las constelaciones y alebrije dependen de
-      `navidad.js`/`wonders.js`. Antes del 6/1 hay que decidir cómo sigue el resto del año (por ejemplo, el mismo mundo en verde, con las monarcas).
+- [x] El mundo infinito vive todo el año: en Navidad, nevado; el resto, en verde (AGENTS → El mundo de afuera todo el año). Antes desaparecía el 6/1.
+- [ ] Fuera de Navidad falta una manera de volar cerca del jardín (el trineo es de Navidad): hoy se llega lejos caminando o con el alebrije de luz.
 - [ ] Las palabras de Luca (`server/seed.js`, «Siempre en nuestro corazón.») las tiene que escribir su familia: una frase propia vale más que cualquier efecto.
 - [ ] Más ideas para el mundo infinito, a elegir por el dueño: mercado de Día de Muertos en la nieve, aguas termales, cueva de cristales, buzón, zorro blanco.
 

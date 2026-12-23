@@ -1,14 +1,18 @@
-// Entrar a las casitas del pueblito (Navidad). El interior lo arma scene/chalet.js, que se baja recién la primera vez.
+// Entrar a las casitas del pueblito (todo el año). El interior lo arma scene/chalet.js, que se baja recién la primera vez.
 // Mientras estás adentro, el jardín sigue andando pero no se dibuja: la cámara mira otra capa (`INSIDE`), donde están el
 // chalet, tu personaje y tu mascota. Las luces de la escena son las mismas (ni una más ni una menos: si no, se recompila
 // todo); sólo se entibian un rato, para que ustedes dos se vean iluminados por el hogar.
 import * as THREE from 'three';
 import { doorOf } from './scene/village.js';
 import { setRoomFloor } from './scene/world.js';
+import { uFrost } from './scene/flora.js';
 import { cuckoo, petVoice, bells, liftDoors, clink, setFire } from './audio.js';
 
+const winter = () => uFrost.value > 0.5;
+const pick = (list, n) => list[n % list.length];
 const NAMES = ['La casita del Edelweiss', 'El chalet de la abuela Heidrun', 'La casa del relojero', 'El refugio de los Alpes', 'La casita de la lana', 'La casa de los esquíes', 'El chalet del deshielo', 'La casita del queso', 'La casa de las campanas', 'El rincón del Matterhorn'];
 const HELLO = ['Pasá, pasá, que afuera nieva. El fuego está prendido ☕', 'Sacate la nieve de las botas: hay chocolate caliente ☕', 'La puerta estaba abierta. Siempre está abierta 🤍', 'Huele a pino, a canela y a pan recién hecho 🎄'];
+const HELLO_GREEN = ['Pasá, pasá, que ya está el agua para el mate. El fuego está prendido ☕', 'La puerta estaba abierta. Siempre está abierta 🤍', 'Huele a flores, a canela y a pan recién hecho 🌼'];
 
 export function createIndoors({ scene, camera, renderer, world, controls, spirits, getMe, getXmas, photoFor, toast, haptic, sit, wait, reduced, moves }) {
   const veil = document.querySelector('#home-veil');
@@ -91,13 +95,13 @@ export function createIndoors({ scene, camera, renderer, world, controls, spirit
       await Promise.all([drop(false), step && moves.scene(() => moves.stroll(room.enterAt.clone().lerp(room.lookAt, 0.1), 1.3))]);
       getMe()?.smile(6);
       const name = room.isBakery ? 'La panadería del pueblito' : NAMES[hs.h % NAMES.length];
-      toast(`🏠 ${name}. ${room.isBakery ? 'Pan de muerto, brezels y café: elegí una mesita.' : HELLO[(hs.h >>> 5) % HELLO.length]}`);
+      toast(`🏠 ${name}. ${room.isBakery ? 'Pan de muerto, brezels y café: elegí una mesita.' : pick(winter() ? HELLO : HELLO_GREEN, hs.h >>> 5)}`);
     } catch (e) {
       console.warn('no se pudo entrar a la casita', e);
       if (on) reset();
       controls.held = false;
       await drop(false);
-      toast('🚪 La puerta está trabada por la nieve. Probá de nuevo en un ratito.');
+      toast('🚪 La puerta está trabada. Probá de nuevo en un ratito.');
     }
     busy = false;
   }
@@ -186,7 +190,7 @@ export function createIndoors({ scene, camera, renderer, world, controls, spirit
           toast('☕ Chocolate suizo, con dos malvaviscos. Invita la casa.', null, true);
         } };
       }
-      if (near(p, room.doorAt, 1.5)) return { kind: 'door', ic: '🚪', lbl: 'Salir a la nieve', key: 'in-door', run: leave };
+      if (near(p, room.doorAt, 1.5)) return { kind: 'door', ic: '🚪', lbl: winter() ? 'Salir a la nieve' : 'Salir al jardín', key: 'in-door', run: leave };
       return null;
     },
     // Un toque en la pantalla estando adentro. `ray(objetos)` devuelve lo primero que hay abajo del dedo.

@@ -9,17 +9,20 @@ import * as THREE from 'three';
 import { bendingLeg, gaitMix, legPose, planted } from './deer.js';
 import { uTime, inWater, rand, WIND_GLSL } from './world.js';
 import { terrainHeight } from './mountains.js';
-import { giantTree, leafMaterial, barkMaterial } from './flora.js';
+import { giantTree, leafMaterial, barkMaterial, uFrost } from './flora.js';
 import { createPet, lookFor } from './petRig.js';
 import { DAY_U, DAY_GLSL } from './daylight.js';
 import { sprigTexture } from './pine.js';
 import { peek } from './peek.js';
+import { WATER_GLSL } from './waterfx.js';
+import { MIRROR_GLSL, MIRROR_U, wantsMirror } from './mirror.js';
 import { farGeometry } from './lod.js';
 import { clearOfRivers } from './streams.js';
 import { regionAt, regionsNear, lakeEdge, lakeNear, mirrorNear, rhash, vnoise, TYPES } from './regions.js';
 
 export const HAZE = /* glsl */ `
   uniform vec3 uFog; uniform float uDen;
+  uniform float uFrost; // 1: invierno (nieve, hielo, aurora); 0: el resto del año (verde, agua, flores)
   ${DAY_GLSL}
   vec3 wHaze(vec3 c, vec3 w){
     float d = length(w - cameraPosition);
@@ -241,7 +244,8 @@ function createPines(root, U, tier) {
             c = mix(vec3(0.014, 0.052, 0.045), vec3(0.07, 0.165, 0.098), l) * (0.8 + 0.5 * vS) * mix(0.35, 1.15, smoothstep(0.05, 0.75, vT)) * 1.25;
             float g = wn(vW.xz * 1.6 + vW.y * 1.1);
             float sn = smoothstep(0.56, 0.98, (g - 0.5) * 0.7 + l * 0.6 + vT * 0.22 + 0.08);
-            c = mix(c, vec3(0.5, 0.56, 0.78) * (0.5 + 0.6 * l), sn * 0.9);
+            c *= mix(vec3(1.2, 0.98, 0.62), vec3(1.0), uFrost);
+            c = mix(c, vec3(0.5, 0.56, 0.78) * (0.5 + 0.6 * l), sn * 0.9 * uFrost);
           }
         #else
         float a = atan(n.z, n.x + 1e-4);
@@ -250,7 +254,7 @@ function createPines(root, U, tier) {
         vec3 c = mix(vec3(0.012, 0.045, 0.04), vec3(0.04, 0.12, 0.085), g) * (0.75 + 0.5 * f) * (0.8 + 0.5 * vS);
         // Nieve cargada en cada falda: el borde de abajo queda verde oscuro (la sombra de la rama).
         float snow = (1.0 - smoothstep(0.5, 0.93, vT + (g - 0.5) * 0.55)) * smoothstep(0.12, 0.45, g + vY * 0.35 + 0.12);
-        c = mix(c, vec3(0.52, 0.58, 0.8) * (0.8 + 0.3 * f), snow * step(vT, 1.5));
+        c = mix(c, mix(vec3(0.055, 0.12, 0.045) * (0.7 + 0.6 * f), vec3(0.52, 0.58, 0.8) * (0.8 + 0.3 * f), uFrost), snow * step(vT, 1.5));
         if (vT > 1.5) c = vec3(0.05, 0.035, 0.03);
         #endif
         c *= 0.32 + 0.85 * max(dot(n, uMoon), 0.0) + 0.35 * max(dot(n, vec3(0.78, 0.28, 0.56)), 0.0);
@@ -309,10 +313,13 @@ function createPines(root, U, tier) {
   };
 }
 
-// ---------------------------------------------------------------- lagos helados
+// Fuera del invierno los lagos son de agua y los arcos de flores: es otro dibujo, así que se elige al compilar.
+const green = () => (uFrost.value > 0.5 ? {} : { GREEN: 1 });
+// ---------------------------------------------------------------- lagos (helados en Navidad)
 function createLakes(root, U) {
   const mat = () => new THREE.ShaderMaterial({
-    uniforms: { ...U, uC: { value: new THREE.Vector3() }, uL: { value: new THREE.Vector2(100, 0.5) } },
+    defines: green(),
+    uniforms: { ...U, ...MIRROR_U, uC: { value: new THREE.Vector3() }, uL: { value: new THREE.Vector2(100, 0.5) } },
     transparent: true,
     depthWrite: false,
     polygonOffset: true,
@@ -323,6 +330,10 @@ function createLakes(root, U) {
       uniform float uTime; uniform vec3 uMoon; uniform vec3 uC; uniform vec2 uL; varying vec3 vW;
       ${HAZE}${NOISE}
       float crack(vec2 p, float w){ float a = abs(wn(p) - 0.5) + abs(wn(p * 2.3 + 7.0) - 0.5) * 0.28; return 1.0 - smoothstep(0.0, w, a); }
+      #ifdef GREEN
+      ${WATER_GLSL}
+      ${MIRROR_GLSL}
+      #endif
       void main(){
         vec2 q = vW.xz - uC.xz;
         float a = atan(q.y, q.x + 1e-5);
@@ -333,6 +344,46 @@ function createLakes(root, U) {
         float d = length(vW - cameraPosition);
         float fine = 1.0 - smoothstep(40.0, 190.0, d);
         vec3 V = normalize(vW - cameraPosition);
+        #ifdef GREEN
+        {
+          // La misma agua que los ríos (waterfx.js): playa y turquesa en la orilla, honda en el medio, con el reflejo de las
+          // montañas de enfrente quebrado por las olitas.
+          vec2 P = vW.xz;
+          float mid = smoothstep(4.0, 60.0, in_);
+          vec2 dr = vec2(uTime * 0.16, -uTime * 0.11);
+          vec2 gw = wtSlope((P + dr) * vec2(0.34, 0.5)).xy * 0.34 + wtSlope((P - dr * 1.7) * 1.55).xy * 0.15 * fine;
+          gw *= mix(0.16, 1.0, 1.0 - smoothstep(18.0, 210.0, d)) * (0.55 + 0.75 * wn(P * 0.022 + uTime * 0.02));
+          vec3 N = normalize(vec3(-gw.x, 1.0, -gw.y));
+          float graze = clamp(1.0 + dot(V, N), 0.0, 1.0);
+          vec3 R = reflect(V, N); R.y = abs(R.y);
+          vec3 night = mix(vec3(0.24, 0.07, 0.19), vec3(0.02, 0.02, 0.07), smoothstep(0.0, 0.55, R.y));
+          vec2 st = R.xz / max(R.y, 0.03) * 26.0;
+          float sh = wh(floor(st));
+          night += vec3(0.9, 0.95, 1.2) * step(0.965, sh) * (1.0 - smoothstep(0.06, 0.32, length(fract(st) - 0.5))) * (0.5 + 0.5 * sin(uTime * 2.0 + sh * 90.0)) * smoothstep(0.12, 0.8, R.y);
+          float m = max(dot(R, uMoon), 0.0);
+          vec3 sky = daySky(night, R.y) + vec3(1.0, 0.95, 0.86) * (pow(m, 380.0) * 2.6 * (1.0 - 0.6 * uDay) + pow(m, 24.0) * 0.2);
+          vec3 Rm = reflect(V, normalize(vec3(-gw.x * 0.4, 1.0, -gw.y * 0.4))); Rm.y = abs(Rm.y);
+          vec2 rd = normalize(Rm.xz + 1e-5);
+          float qd = dot(q, rd);
+          float D = -qd + sqrt(max(qd * qd - dot(q, q) + edge * edge, 1.0)) + 30.0;
+          sky = wtMirror(vW, Rm, D, sky);
+          float dep = 0.28 + 3.4 * (1.0 - exp(-in_ * 0.045));
+          vec3 body = wtThrough(P, dep, -V, gw, fine);
+          vec3 c = mix(body, sky, clamp(max(0.05 + 0.95 * pow(graze, 4.0), 0.07 + 0.8 * pow(graze, 2.6)) * 0.96 + 0.03, 0.0, 1.0));
+          c = mix(c, wtFoamCol(), wtFoam(P, in_ - 0.5, 0.0) * 0.7);
+          // Destellos del sol en las olitas, y de noche el plancton.
+          vec2 sg = P * 3.2 + gw * 9.0;
+          float sk = wtH(floor(sg));
+          c += mix(vec3(0.15, 0.9, 1.3) * 0.8, vec3(1.5, 1.35, 1.0), uDay) * step(0.955, sk) * (1.0 - smoothstep(0.05, 0.3, length(fract(sg) - 0.5))) * pow(0.5 + 0.5 * sin(uTime * 2.6 + sk * 900.0), 6.0) * fine;
+          // Playita de arena mojada, que se pierde en el pasto.
+          vec3 sand = wtBed(P, fine) * mix(vec3(0.085, 0.075, 0.13), uDayTint * 0.62, uDay) * mix(1.0, 0.45, smoothstep(0.0, 0.7, in_));
+          c = mix(sand, c, smoothstep(0.35, 0.6, in_));
+          gl_FragColor = vec4(wHaze(c, vW), smoothstep(0.0, 0.5, in_ - 0.15 * wn(P * 3.0)));
+          #include <tonemapping_fragment>
+          #include <colorspace_fragment>
+          return;
+        }
+        #endif
         float n1 = wn(vW.xz * 0.05), n2 = wn(vW.xz * 0.21 + 9.0);
         vec3 N = normalize(vec3((n2 - 0.5) * 0.035, 1.0, (wn(vW.xz * 0.19 - 4.0) - 0.5) * 0.035));
         vec3 R = reflect(V, N);
@@ -379,6 +430,7 @@ function createLakes(root, U) {
     m.renderOrder = 1;
     m.userData.noSnow = true;
     root.add(m);
+    if (m.material.defines.GREEN) wantsMirror(m);
     return m;
   });
   return {
@@ -418,7 +470,8 @@ function createLanternValley(root, U, tier) {
     uniforms: { ...U, uPx: { value: 1 } },
     transparent: true,
     depthWrite: false,
-    blending: THREE.AdditiveBlending,
+    // De noche es luz que se suma; de día el papel tapa el cielo (si no, eran manchas blancas): el alfa dice cuánto.
+    blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor,
     vertexShader: /* glsl */ `
       uniform float uTime; uniform float uPx; uniform float uDen; attribute float aS; varying float vS; varying float vF;
       void main(){
@@ -434,7 +487,7 @@ function createLanternValley(root, U, tier) {
         gl_PointSize = clamp((4.2 + aS * 2.4) * uPx * projectionMatrix[1][1] / max(d, 1.0), 2.5, uPx * 0.16);
       }`,
     fragmentShader: /* glsl */ `
-      uniform float uTime; varying float vS; varying float vF;
+      uniform float uTime; uniform float uDay; varying float vS; varying float vF;
       void main(){
         vec2 q = (gl_PointCoord - 0.5) * 2.0; q.y = -q.y;
         float glow = exp(-dot(q, q) * 4.2) * 0.34;
@@ -446,8 +499,9 @@ function createLanternValley(root, U, tier) {
         vec3 col = mix(vec3(1.0, 0.42, 0.12), vec3(1.0, 0.68, 0.25), fract(vS * 7.0));
         if (vS > 0.86) col = vec3(1.0, 0.36, 0.42);
         vec3 c = col * glow * fl + col * body * ribs * fl * (0.75 + 1.1 * exp(-(q.y + 0.2) * (q.y + 0.2) * 14.0));
+        c = mix(c, col * glow * 0.5 * fl + col * body * ribs * (0.5 + 0.55 * exp(-(q.y + 0.2) * (q.y + 0.2) * 9.0)), uDay);
         c *= vF * (1.0 - smoothstep(0.8, 1.0, length(q)));
-        gl_FragColor = vec4(c, 1.0);
+        gl_FragColor = vec4(c, body * uDay * vF);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
       }`,
@@ -468,7 +522,7 @@ function createLanternValley(root, U, tier) {
         float k = 1.0 - smoothstep(0.2, 1.0, r);
         float spots = smoothstep(0.45, 0.85, wn(vW.xz * 0.07 + sin(uTime * 0.05) * 0.4)) * 0.8 + 0.25;
         float d = length(vW - cameraPosition);
-        gl_FragColor = vec4(vec3(0.3, 0.13, 0.045) * k * spots * exp(-uDen * uDen * d * d), 1.0);
+        gl_FragColor = vec4(vec3(0.3, 0.13, 0.045) * mix(0.32, 1.0, uFrost) * (1.0 - 0.75 * uDay * (1.0 - uFrost)) * k * spots * exp(-uDen * uDen * d * d), 1.0); // sobre el pasto, menos que sobre la nieve
       }`,
   }));
   pool.position.y = 0.12;
@@ -615,6 +669,7 @@ function createArches(root, U, tier) {
   geo.computeVertexNormals();
   geo.setAttribute('aHue', new THREE.InstancedBufferAttribute(new Float32Array(ARCH_N * 2), 1));
   const mat = new THREE.ShaderMaterial({
+    defines: green(),
     uniforms: { ...U },
     vertexShader: /* glsl */ `attribute float aHue; varying float vH; varying vec3 vN; varying vec3 vW; varying vec3 vP;
       void main(){ vH = aHue; vP = position; vec4 w = modelMatrix * instanceMatrix * vec4(position, 1.0); vW = w.xyz; vN = normalize(mat3(instanceMatrix) * normal); gl_Position = projectionMatrix * viewMatrix * w; }`,
@@ -640,6 +695,39 @@ function createArches(root, U, tier) {
         float snow = smoothstep(0.35, 0.8, n.y + (v - 0.5) * 0.5) * (1.0 - smoothstep(-0.4, 0.1, 0.0 - n.y));
         c = mix(c, dayLit(vec3(0.5, 0.57, 0.8)), snow * 0.85);
         c += vec3(1.0, 1.15, 1.3) * step(0.988, wh(floor(vW * 3.2).xz + floor(vW.y * 3.2) * 7.0)) * (0.5 + 0.5 * sin(uTime * 3.0 + v * 80.0)) * 0.8;
+        #ifdef GREEN
+        {
+          // De cempasúchil: pompones de verdad, desparejos y apretados (celdas al azar), cada uno redondeado por la luz y con sus
+          // vueltas de pétalos; entre medio asoman las hojas.
+          vec2 pq = vec2(a * 38.0, atan(vP.z, length(vP.xy) - 1.0 + 1e-4) * 5.6);
+          vec2 b0 = floor(pq), bo = vec2(0.0), bi = vec2(0.0);
+          float bd = 9.0;
+          for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) {
+            vec2 g = vec2(float(x), float(y));
+            vec2 id = b0 + g;
+            vec2 o = g + vec2(wh(id + 3.0), wh(id + 41.0)) * 0.7 + 0.15 - fract(pq);
+            float q = dot(o, o);
+            if (q < bd) { bd = q; bo = o; bi = id; }
+          }
+          float pr = sqrt(bd);
+          float tone = wh(bi + 7.0);
+          float far = smoothstep(120.0, 420.0, length(vW - cameraPosition)); // de lejos no se distinguen: color parejo
+          vec3 side = normalize(cross(n, vec3(0.0, 1.0, 0.0)) + 1e-4);
+          vec3 pn = normalize(n - (side * bo.x + cross(side, n) * bo.y) * 1.5);
+          float ptl = 0.5 + 0.5 * sin(atan(bo.y, bo.x + 1e-4) * 11.0 + tone * 20.0 + pr * 9.0);
+          float rings = 0.5 + 0.5 * sin(pr * 30.0 + ptl * 1.6);
+          vec3 fl = mix(vec3(0.86, 0.2, 0.0), vec3(1.0, 0.44, 0.02), tone) * (0.62 + 0.38 * mix(rings, 0.6, far));
+          fl = mix(fl, vec3(0.42, 0.07, 0.0), (1.0 - smoothstep(0.0, 0.13, pr)) * 0.7 * (1.0 - far));
+          float gap = smoothstep(0.5, 0.68, pr + 0.06 * ptl) * (1.0 - far);
+          fl = mix(fl, vec3(0.03, 0.1, 0.025) * (0.6 + 0.8 * v), gap);
+          // En el pie, ramas verdes que suben entre las flores.
+          float lv = (1.0 - smoothstep(0.02, 0.32, sin(a))) * smoothstep(0.35, 0.6, wn(vec2(a * 30.0, vP.z * 40.0) + 3.0));
+          fl = mix(fl, vec3(0.05, 0.15, 0.04) * (0.6 + 0.8 * v), lv * 0.9);
+          pn = normalize(mix(pn, n, far));
+          c = dayLit(fl * (0.3 + 0.62 * max(dot(pn, uMoon), 0.0) + 0.24 * max(dot(pn, vec3(0.78, 0.28, 0.56)), 0.0) + 0.14 * max(pn.y, 0.0)));
+          c += vec3(1.0, 0.42, 0.08) * run * run * (0.03 + 0.2 * (1.0 - uDay)) * (1.0 - gap) * (1.0 - lv);
+        }
+        #endif
         gl_FragColor = vec4(wHaze(c, vW), 1.0);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
@@ -1325,6 +1413,7 @@ export function createWonders(root, { tier, fog, moon, colliders, houses, cellHo
   root.add(group);
   const U = {
     uTime,
+    uFrost,
     uFog: { value: fog ? fog.color : new THREE.Color('#1a2140') },
     uDen: { value: fog ? fog.density : 0.009 },
     uMoon: { value: moon.clone().normalize() },
@@ -1340,7 +1429,7 @@ export function createWonders(root, { tier, fog, moon, colliders, houses, cellHo
   const towns = createTownLights(group, U, cellHouses, ring || [], tier);
   const trails = createStarTrails(group, U);
   createBeacon(group, U);
-  const herd = deer ? createHerd(group, kit, deer.mats, deer.hips, deer.pivot, tier, colliders, print) : null;
+  let herd = deer ? createHerd(group, kit, deer.mats, deer.hips, deer.pivot, tier, colliders, print) : null;
 
   // Choques: troncos de los pinos y de los gigantes al caminar; por arriba de todo, volando.
   colliders.wonderAt = (x, z, body = 0.3) => {
@@ -1450,7 +1539,9 @@ export function createWonders(root, { tier, fog, moon, colliders, houses, cellHo
     starPet,
     arches,
     trails,
-    herd,
+    get herd() { return herd; },
+    // La manada, cuando el paquete de los renos llega después (fuera de Navidad).
+    addHerd(k, d) { herd ||= createHerd(group, k, d.mats, d.hips, d.pivot, tier, colliders, print); return herd; },
     towns,
     get region() { return here; },
     get pineCount() { return pines.mesh.count; },

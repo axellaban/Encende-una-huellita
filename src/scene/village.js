@@ -16,6 +16,7 @@ import { terrainNear } from './mountains.js';
 import { inClearing, lakeNear, mirrorNear, regionAt, vnoise } from './regions.js';
 import { onRails } from './rails.js';
 import { DAY_U } from './daylight.js';
+import { uFrost } from './flora.js';
 
 const TYPES = ['house_a', 'house_b', 'house_c', 'house_d'];
 // Choques de cada casa (medio ancho x, medio fondo z y corrimiento en z del centro: la galería de troncos sale adelante).
@@ -177,7 +178,20 @@ float hB = 0.0; float hSpark = 0.0;
   // Destellos de la nieve: cambian con el ángulo de la mirada (titilan al caminar).
   vec3 vd = normalize(vViewPosition);
   float sp = vhh(floor(vHP * 55.0) + floor(dot(vd, vec3(7.0, 11.0, 13.0)) * 3.0));
-  hSpark = snowK * step(0.996, sp) * 0.7;
+  hSpark = snowK * step(0.996, sp) * 0.7 * uHouseFrost;
+  // Fuera del invierno no hay nieve: los mismos techos gordos son de pasto (como las casas de montaña), con florcitas.
+  if (uHouseFrost < 0.5) {
+    float shade = clamp(dot(c, vec3(0.3, 0.6, 0.1)) * 1.25, 0.0, 1.0);
+    float bl = vnz(vec3(vHP.x * 34.0, vHP.y * 9.0, vHP.z * 34.0));
+    float pt = vnz(vHP * 2.1 + 5.0);
+    vec3 turf = mix(vec3(0.055, 0.115, 0.03), vec3(0.2, 0.27, 0.07), bl * 0.65 + pt * 0.35) * (0.45 + 0.75 * shade);
+    vec3 fc = floor(vHP * 7.0);
+    float fh = vhh(fc + 11.0);
+    float fl = step(0.93, fh) * (1.0 - smoothstep(0.1, 0.26, length(fract(vHP * 7.0) - 0.5))) * step(0.45, vHN.y);
+    turf = mix(turf, fh > 0.975 ? vec3(0.95, 0.42, 0.05) : fh > 0.95 ? vec3(0.9, 0.86, 0.72) : vec3(0.95, 0.7, 0.12), fl * 0.9);
+    diffuseColor.rgb = mix(diffuseColor.rgb, turf, snowK);
+    hB = mix(hB, bl * 0.03 + pt * 0.02, snowK);
+  }
 }`;
 const HOUSE_BUMP = `#include <normal_fragment_maps>
 {
@@ -197,13 +211,14 @@ export function houseMaterial(tier, kitMaterial) {
   const m = kitMaterial(tier, { roughness: 0.86 });
   m.onBeforeCompile = (sh) => {
     sh.vertexShader = HOUSE_VERT_HEAD + sh.vertexShader.replace('#include <begin_vertex>', HOUSE_VERT);
+    sh.uniforms.uHouseFrost = uFrost;
     sh.uniforms.uHouseDay = DAY_U.uDay; // de día la nieve de alrededor aclara lo que está a la sombra
-    sh.fragmentShader = `uniform float uHouseDay;\n${HOUSE_FRAG_HEAD}${sh.fragmentShader}`
+    sh.fragmentShader = `uniform float uHouseDay; uniform float uHouseFrost;\n${HOUSE_FRAG_HEAD}${sh.fragmentShader}`
       .replace('#include <color_fragment>', HOUSE_FRAG)
       .replace('#include <normal_fragment_maps>', HOUSE_BUMP)
       .replace('#include <emissivemap_fragment>', HOUSE_EMIT);
   };
-  m.customProgramCacheKey = () => (tier.ultra ? 'village-house-u2' : 'village-house-2');
+  m.customProgramCacheKey = () => (tier.ultra ? 'village-house-u3' : 'village-house-3');
   return m;
 }
 
@@ -262,15 +277,10 @@ function smokeMaterial(pixelRatio) {
   });
 }
 
-export function createVillage(parent, { kit, tier, colliders, kitMaterial, pixelRatio = 1, reduced = false }) {
-  if (!TYPES.every((t) => kit[t] && kit[t + '_glow'])) return null;
+// El plano: dónde va cada casa (sin una sola malla). Sirve antes de que llegue el paquete horneado: así los árboles y los
+// pinares ya les dejan el lugar.
+export function planVillage(tier) {
   const high = tier.grass >= 18000;
-  const low = tier.grass < 10000;
-  const VIEW = high ? 118 : low ? 82 : 100;
-  const CAP = high ? 14 : low ? 7 : 10;
-  const group = new THREE.Group();
-  group.name = 'pueblito';
-  parent.add(group);
   const ring = ringHouses(high);
   // Casas del anillo agrupadas por celda (para preguntar rápido qué hay cerca de un punto).
   const ringCells = new Map();
@@ -301,6 +311,25 @@ export function createVillage(parent, { kit, tier, colliders, kitMaterial, pixel
     if (terrainNear(x, z, 1)) return true; // ni en las faldas de una montaña
     return false;
   });
+  return {
+    ring,
+    cellHouses,
+    housesAround,
+    // ¿Hay una casa a menos de 9 m? (los pinares les dejan lugar)
+    houseNear(x, z) { for (const hs of housesAround(x, z)) if (Math.hypot(x - hs.x, z - hs.z) < 9) return true; return false; },
+  };
+}
+
+export function createVillage(parent, { kit, tier, colliders, kitMaterial, pixelRatio = 1, reduced = false, plan = null }) {
+  if (!TYPES.every((t) => kit[t] && kit[t + '_glow'])) return null;
+  const high = tier.grass >= 18000;
+  const low = tier.grass < 10000;
+  const VIEW = high ? 118 : low ? 82 : 100;
+  const CAP = high ? 14 : low ? 7 : 10;
+  const group = new THREE.Group();
+  group.name = 'pueblito';
+  parent.add(group);
+  const { ring, housesAround, houseNear } = plan || planVillage(tier);
 
   const body = houseMaterial(tier, kitMaterial);
   const glow = glowMaterial();
@@ -506,8 +535,7 @@ export function createVillage(parent, { kit, tier, colliders, kitMaterial, pixel
     },
     cellHouses,
     ring,
-    // ¿Hay una casa a menos de 9 m? (los pinares les dejan lugar)
-    houseNear(x, z) { for (const hs of housesAround(x, z)) if (Math.hypot(x - hs.x, z - hs.z) < 9) return true; return false; },
+    houseNear,
     // Llamar con la posición del personaje: rearma lo que se ve cada 10 m caminados.
     update(px, pz, up = false) {
       group.visible = !up;
