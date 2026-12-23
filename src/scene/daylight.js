@@ -21,15 +21,15 @@ export const DAY_GLSL = /* glsl */ `
 // `tint` son multiplicadores (no un color de pantalla): por eso van como números.
 const DAWN = {
   top: '#2f4687', mid: '#8d86c2', low: '#eba9b4', horizon: '#ffd2a0', fog: '#9d97bd', bg: '#8d86c2',
-  hemiSky: '#c9c4ee', hemiGround: '#8d7f92', key: '#ffc9a0', hemiK: 1.05, moonK: 1.35, day: 0.6, tint: [1.55, 1.2, 0.95],
+  hemiSky: '#c9c4ee', hemiGround: '#8d7f92', key: '#ffc193', hemiK: 0.88, moonK: 1.85, day: 0.6, tint: [1.55, 1.2, 0.95],
 };
 const DAY = {
   top: '#3f7cc2', mid: '#7db0de', low: '#bdd8ec', horizon: '#f3e6d3', fog: '#b4c9df', bg: '#7db0de',
-  hemiSky: '#cfe0fa', hemiGround: '#a7a3ab', key: '#ffedd0', hemiK: 1.3, moonK: 1.75, day: 1, tint: [1.72, 1.55, 1.14],
+  hemiSky: '#cfe0fa', hemiGround: '#a7a3ab', key: '#ffe6bd', hemiK: 1.02, moonK: 2.4, day: 1, tint: [1.72, 1.55, 1.14],
 };
 const GOLD = {
   top: '#38549a', mid: '#8f86bd', low: '#f0a583', horizon: '#ffc070', fog: '#b39aa8', bg: '#8f86bd',
-  hemiSky: '#d0c0e4', hemiGround: '#957a78', key: '#ffb673', hemiK: 1.05, moonK: 1.6, day: 0.68, tint: [1.7, 1.2, 0.86],
+  hemiSky: '#d0c0e4', hemiGround: '#957a78', key: '#ffab62', hemiK: 0.86, moonK: 2.35, day: 0.68, tint: [1.7, 1.2, 0.86],
 };
 const BLUE = {
   top: '#101b4a', mid: '#39408c', low: '#a0629c', horizon: '#ff9f68', fog: '#4c4c7c', bg: '#2a2f6c',

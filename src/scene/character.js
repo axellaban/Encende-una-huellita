@@ -6,6 +6,7 @@ import * as THREE from 'three';
 import { Spring } from './spring.js';
 import { createMood } from './charFace.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { sunShadeOn } from './sunshade.js';
 import { glowTexture, lanternTexture } from './textures.js';
 
 const TAU = Math.PI * 2;
@@ -814,12 +815,11 @@ export function createCharacter({ hue = 30, hat: wearHat = null, light = false, 
   let blinkT = 1 + Math.random() * 3;
 
   // Sombra de contacto suave.
-  const shadow = new THREE.Mesh(G.shadow, new THREE.MeshBasicMaterial({ map: glowTexture(), color: '#000', transparent: true, opacity: 0.6, depthWrite: false }));
+  const shadow = new THREE.Mesh(G.shadow, new THREE.MeshBasicMaterial({ map: glowTexture(), color: '#000', transparent: true, opacity: sunShadeOn() ? 0.38 : 0.6, depthWrite: false }));
   const shadowY = 0.025;
   shadow.position.y = shadowY;
   shadow.renderOrder = 1;
-  // Con sombras de verdad (pisos del cielo, calidad alta) el cuerpo proyecta su sombra.
-  g.traverse((o) => { if (o.isMesh) o.castShadow = true; });
+  g.userData.sunDyn = true; // proyecta en el mapa de lo que se mueve (sunshade.js)
   g.add(shadow);
 
   let phase = Math.random() * TAU;

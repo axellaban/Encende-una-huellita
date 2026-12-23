@@ -70,12 +70,14 @@ function bladesTexture() {
         g.quadraticCurveTo(x0, (S + y1) / 2, x1, y1);
         g.stroke();
         if (q === 1) {
-          // Espiga: granitos encimados.
-          for (let j = 0; j < 9; j++) for (const s of [-1, 1]) {
-            g.fillStyle = `rgb(${170 + r() * 80},${128 + s * 60},255)`;
+          // Espiga: granitos encimados que se afinan hacia la punta, con sus barbas.
+          for (let j = 0; j < 11; j++) for (const s of [-1, 1]) {
+            const w = Math.sin(((j + 0.6) / 11.6) * Math.PI) * 0.8 + 0.25;
+            g.fillStyle = `rgb(${110 + j * 7 + r() * 70},${128 + s * 70},255)`;
             g.beginPath();
-            g.ellipse(x1 + s * 2.9 * (1 - j * 0.07), y1 - 12 + j * 6, 2.3, 5, s * -0.5, 0, 7);
+            g.ellipse(x1 + s * 2.6 * w + (j - 5) * (x1 - x0) * 0.02, y1 - 6 + j * 4.6, 1.9 * w, 4.2, s * -0.55, 0, 7);
             g.fill();
+            if (j < 7) { g.strokeStyle = 'rgba(190,128,255,0.7)'; g.lineWidth = 1; g.beginPath(); g.moveTo(x1 + s * 3 * w, y1 - 6 + j * 4.6); g.lineTo(x1 + s * 8 * w, y1 - 22 + j * 4.2); g.stroke(); }
           }
         } else {
           // Florcita de seis pétalos con el centro claro.
@@ -166,7 +168,7 @@ export function createMeadow(parent, { tier, ground, allow, lush }) {
     Object.assign(sh.uniforms, U, { uTime, uFrost, uFeet, uDay: DAY_U.uDay, uMoonDir: { value: MOON_DIR } });
     sh.vertexShader = `uniform float uTime; uniform float uFrost; uniform vec3 uFeet[4]; uniform sampler2D uMask; uniform vec2 uC;
       attribute vec4 aO; attribute vec4 aK; attribute vec3 aPl;
-      varying vec4 vG; varying vec3 vTan; varying vec3 vMV; varying float vCell;
+      varying vec4 vG; varying vec3 vTan; varying vec3 vMV; varying float vCell; varying vec2 vMW;
       float mdH(vec2 p){ return fract(sin(dot(p, vec2(41.3, 289.1))) * 43758.5453); }
       float mdN(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
         return mix(mix(mdH(i), mdH(i + vec2(1.0, 0.0)), f.x), mix(mdH(i + vec2(0.0, 1.0)), mdH(i + vec2(1.0, 1.0)), f.x), f.y); }
@@ -205,12 +207,14 @@ export function createMeadow(parent, { tier, ground, allow, lush }) {
         // Qué dibujo le toca: las espigas y las flores van por manchones.
         float pick = fract(aO.w * 7.31 + aPl.z * 0.37);
         float bloomy = mdN(gw * 0.06 + 31.0);
-        vCell = pick < 0.55 ? 0.0 : pick < 0.8 ? 2.0 : bloomy > 0.6 ? 3.0 : patchy > 0.62 && pick > 0.88 ? 1.0 : pick < 0.9 ? 2.0 : 0.0;
+        vCell = pick < 0.55 ? 0.0 : pick < 0.8 ? 2.0 : bloomy > 0.6 ? 3.0 : patchy > 0.6 && bloomy < 0.42 && pick > 0.9 ? 1.0 : pick < 0.9 ? 2.0 : 0.0;
         vTan = normalize(normalMatrix * vec3(rot * aPl.xy, 0.0).xzy);
-        vMV = vec3(aO.w, aK.w, bloomy);`)
+        vMV = vec3(aO.w, aK.w, bloomy);
+        vMW = vec2(mdN(gw * 0.047 + 11.0) * 0.72 + mdN(gw * 0.19 + 3.0) * 0.28, mdN(gw * 0.036 + 53.0) * 0.75 + mdN(gw * 0.21 + 23.0) * 0.25);`)
       .replace('#include <uv_vertex>', '#include <uv_vertex>\n');
-    sh.fragmentShader = `uniform float uFrost; uniform float uDay; uniform vec3 uBase; uniform vec3 uMoonDir;
-      varying vec4 vG; varying vec3 vTan; varying vec3 vMV; varying float vCell; vec4 mdT;
+    sh.fragmentShader = `#define SUN_TAPS 1
+uniform float uFrost; uniform float uDay; uniform vec3 uBase; uniform vec3 uMoonDir;
+      varying vec4 vG; varying vec3 vTan; varying vec3 vMV; varying float vCell; varying vec2 vMW; vec4 mdT;
       ${sh.fragmentShader}`
       .replace('#include <map_fragment>', `vec2 mdU = vec2((floor(vCell + 0.5) + clamp(vMapUv.x, 0.01, 0.99)) * 0.25, vMapUv.y);
         mdT = texture2D(map, mdU);
@@ -230,10 +234,13 @@ export function createMeadow(parent, { tier, ground, allow, lush }) {
           c = mix(c, tip, smoothstep(0.62, 1.0, t) * 0.7);
           // Afuera del jardín, pasto más seco y apagado.
           c = mix(mix(${lin('#5b5f3a')}, ${lin('#a79a5e')}, t) , c, 0.25 + 0.75 * vG.w);
-          c *= mix(0.5, 1.35, l);
+          // Manchones grandes de otro verde (trébol azulado, musgo hondo): la pradera deja de ser una alfombra de un solo color.
+          c = mix(c, c * vec3(0.5, 0.78, 0.86), smoothstep(0.52, 0.86, vMW.x) * 0.85);
+          c = mix(c, c * vec3(1.16, 0.92, 0.6), smoothstep(0.58, 0.9, vMW.y) * 0.6);
+          c *= mix(0.42, 1.28, l);
           // Espigas y florcitas: blancas, amarillas, rosadas o lilas, una sola por manchón.
           vec3 fl = vMV.z < 0.645 ? ${lin('#fff4e2')} : vMV.z < 0.7 ? ${lin('#ffc93c')} : vMV.z < 0.78 ? ${lin('#ff9ec2')} : ${lin('#b79cf0')};
-          vec3 sd = vCell > 2.5 ? mix(${lin('#ffb52e')}, fl, smoothstep(0.55, 0.9, mdT.b)) : ${lin('#d9bd7a')};
+          vec3 sd = vCell > 2.5 ? mix(${lin('#ffb52e')}, fl, smoothstep(0.55, 0.9, mdT.b)) : mix(${lin('#8f6f36')}, ${lin('#d8b368')}, smoothstep(0.3, 0.9, l));
           c = mix(c, sd * mix(0.5, 0.86, l), smoothstep(0.35, 0.6, mdT.b));
           // El viento se ve pasar: la ráfaga da vuelta las puntas y brillan.
           c *= 1.0 + vG.z * t * 0.55;
@@ -257,7 +264,7 @@ export function createMeadow(parent, { tier, ground, allow, lush }) {
           totalEmissiveRadiance += diffuseColor.rgb * vG.x * (0.1 + 0.5 * thru * thru * mix(0.35, 0.9, uDay)) * (1.0 - 0.6 * uFrost);
         }`);
   };
-  mat.customProgramCacheKey = () => 'pradera-1';
+  mat.customProgramCacheKey = () => 'pradera-2';
   const mesh = new THREE.Mesh(geo, mat);
   mesh.frustumCulled = false;
   mesh.name = 'pradera';

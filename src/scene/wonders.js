@@ -833,7 +833,7 @@ function createStarPet(root) {
       pet.group.traverse((o) => {
         if (o.isSprite || o.isLine || o.isPoints) { o.visible = false; return; }
         if (!o.isMesh) return;
-        if (o.isSkinnedMesh) { o.material = mat; o.frustumCulled = false; o.castShadow = o.receiveShadow = false; o.userData.noSnow = true; } else o.visible = false;
+        if (o.isSkinnedMesh) { o.material = mat; o.frustumCulled = false; o.userData.noSnow = true; } else o.visible = false;
       });
       const pre = new THREE.SkinnedMesh(pet.mesh.geometry, depth);
       pre.bind(pet.mesh.skeleton, pet.mesh.bindMatrix);

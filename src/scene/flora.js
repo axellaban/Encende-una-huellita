@@ -7,6 +7,7 @@
 // Pesan menos triángulos que las facetadas de antes (~260 por árbol).
 import * as THREE from 'three';
 import { DAY_U } from './daylight.js';
+import { SUN_U } from './sunshade.js';
 import { mergeGeometries, mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { uTime, rand, WIND_GLSL } from './world.js';
 import { peek } from './peek.js';
@@ -280,7 +281,9 @@ export function leafMaterial() {
         mvPosition.z += aCard.w * 0.12;
         vLeafV = mvPosition.xyz;
         gl_Position = projectionMatrix * mvPosition;`);
-    sh.fragmentShader = `uniform float uFrost; uniform float uDay; uniform vec3 uMoonDir; varying float vCard; varying vec3 vLeafV; varying vec2 vLfR; float leafL; vec2 leafN;\n${sh.fragmentShader}`
+    sh.fragmentShader = `#define SUN_TAPS 1
+#define SUN_OFF 0.3
+uniform float uFrost; uniform float uDay; uniform vec3 uMoonDir; varying float vCard; varying vec3 vLeafV; varying vec2 vLfR; float leafL; vec2 leafN;\n${sh.fragmentShader}`
       .replace('#include <map_fragment>', `vec4 lfT = texture2D(map, vMapUv);
         if (vCard < 0.5) lfT.a = 1.0;
         else {
@@ -313,7 +316,7 @@ export function leafMaterial() {
             + vec3(0.2, 0.09, 0.03) * clamp(-upL, 0.0, 1.0) * 0.1;
         }`);
   };
-  leafMat.customProgramCacheKey = () => 'hojas-5';
+  leafMat.customProgramCacheKey = () => 'hojas-6';
   peek(leafMat);
   return leafMat;
 }
@@ -447,7 +450,7 @@ let shadeMat = null;
 function shadeMaterial() {
   if (shadeMat) return shadeMat;
   shadeMat = new THREE.ShaderMaterial({
-    uniforms: { uTime, uFrost },
+    uniforms: { uTime, uFrost, uShC: SUN_U.uShC },
     transparent: true,
     depthWrite: false,
     blending: THREE.CustomBlending,
@@ -456,7 +459,7 @@ function shadeMaterial() {
     polygonOffset: true,
     polygonOffsetFactor: -1,
     polygonOffsetUnits: -2,
-    vertexShader: `uniform float uTime; varying vec2 vP; varying float vD; varying float vS;\n${WIND_GLSL}
+    vertexShader: `uniform float uTime; uniform vec4 uShC; varying vec2 vP; varying float vD; varying float vS; varying float vFar;\n${WIND_GLSL}
       void main(){
         vP = position.xz;
         vec4 w = modelMatrix * instanceMatrix * vec4(position, 1.0);
@@ -465,9 +468,11 @@ function shadeMaterial() {
         w.xz += vec2(0.82, 0.57) * windGust(instanceMatrix[3].xz, uTime) * k * k * 0.25;
         vec4 mv = viewMatrix * w;
         vD = -mv.z;
+        // Cerca tuyo están las sombras de verdad (sunshade.js): estas quedan sólo para lo que está más lejos.
+        vFar = mix(1.0, smoothstep(25.0, 33.0, distance(w.xz, uShC.xz)), uShC.w);
         gl_Position = projectionMatrix * mv;
       }`,
-    fragmentShader: `uniform float uTime; uniform float uFrost; varying vec2 vP; varying float vD; varying float vS;
+    fragmentShader: `uniform float uTime; uniform float uFrost; varying float vFar; varying vec2 vP; varying float vD; varying float vS;
       float h(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
       float n(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
         return mix(mix(h(i), h(i + vec2(1, 0)), f.x), mix(h(i + vec2(0, 1)), h(i + vec2(1, 1)), f.x), f.y); }
@@ -480,7 +485,7 @@ function shadeMaterial() {
         float crown = 1.0 - smoothstep(0.62, 0.92, length(q) + e - 0.2);
         // Claros de luz que se cuelan entre las hojas.
         crown *= 0.72 + 0.28 * smoothstep(0.25, 0.6, n(vP * vec2(11.0, 19.0) + vS * 17.0 + sin(uTime * 0.6 + vS * 9.0) * 0.12));
-        float a = max(trunk * 0.9, crown) * (1.0 - smoothstep(38.0, 72.0, vD));
+        float a = max(trunk * 0.9, crown) * (1.0 - smoothstep(38.0, 72.0, vD)) * vFar;
         vec3 c = mix(vec3(0.4, 0.42, 0.56), vec3(0.5, 0.57, 0.8), uFrost);
         gl_FragColor = vec4(mix(vec3(1.0), c, a), 1.0);
       }`,
@@ -499,7 +504,7 @@ export function createTreePool(parent, tier, max) {
   const shadeGeo = new THREE.PlaneGeometry(2, 1.06).rotateX(-Math.PI / 2).translate(0, 0, 0.49);
   const shades = new THREE.InstancedMesh(shadeGeo, shadeMaterial(), max);
   shades.renderOrder = 1;
-  shades.userData.noSnow = true;
+  shades.userData.noSnow = shades.userData.noSun = true;
   shades.name = 'sombras-de-luna';
   for (const m of [trunks, shades, ...crowns]) {
     m.frustumCulled = false;

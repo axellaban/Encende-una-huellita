@@ -129,6 +129,7 @@ import { createCold } from './cold.js';
 import { FINDS, pickFind, findMesh } from './scene/finds.js';
 import { createReminders } from './remind.js';
 import { bakeGardenLight, setGardenFloor, setGardenLight } from './scene/gardenlight.js';
+import { installSunShade, createSunShade } from './scene/sunshade.js';
 import { createSnowballs } from './scene/snowballs.js';
 import { createPetalSteps } from './scene/petalsteps.js';
 import { TIERS, isMobile, pickTier, savedQuality, saveQuality, stepDownForSession, bootOk, bootAlive, createQualityMonitor, createAdaptiveResolution, reducedMotion } from './quality.js';
@@ -247,8 +248,8 @@ const NAVIDAD = navidadOn();
 let xmas = null;
 const xmasDir = new THREE.Vector3();
 let air; // Ultra: polen, pétalos y hojitas que lleva el viento (scene/air.js)
-let sunShadows = null; // la luz del sol con sombras (pisos del cielo, calidad alta)
-const sunDir = new THREE.Vector3();
+let sunShade = null; // las sombras del sol y de la luna (sunshade.js; en Ahorro, no)
+if (tier.bloom) installSunShade();
 let cozy;
 let avatars;
 let elevator;
@@ -281,10 +282,8 @@ const qualityMonitor = createQualityMonitor({
     activeTierName = 'mid';
     world.setQuality(TIERS.mid);
     spirits.setQuality(TIERS.mid);
-    renderer.shadowMap.enabled = false;
-    sunShadows = null;
+    if (sunShade) sunShade.lite = true;
     if (aoPass) aoPass.enabled = false;
-    scene.traverse((o) => { if (o.isLight && o.shadow) { o.shadow.map?.dispose(); o.shadow.map = null; } });
     adaptive.setLimits({ max: TIERS.mid.maxPixelRatio, min: 1 });
     syncQualityStatus();
     toast('✨ Ajustamos algunos detalles para que el jardín se mueva mejor.');
@@ -399,7 +398,7 @@ function setupRenderer() {
     clearTimeout(graphicsTimer);
     sizeDirty = true;
     // Recrear las sombras que el navegador liberó junto con el contexto.
-    scene.traverse((o) => { if (o.isLight && o.shadow) { o.shadow.map?.dispose(); o.shadow.map = null; o.shadow.needsUpdate = true; } });
+    sunShade?.refresh();
     if (entryReady && $('#splash') && !$('#splash').classList.contains('out')) showEntryReady();
   });
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -738,21 +737,8 @@ async function buildScene() {
   bakeGardenLight(insideHall);
   // Bruma en capas sobre el río y a lo lejos (se esconde con el jardín en los pisos del cielo).
   mist = createMist(world.ground, { tier, reduced });
-  // Sombras de día en los pisos del cielo (sólo calidad alta): el sol proyecta tu sombra y la de los
-  // espíritus sobre el piso del salón. La luz sigue a tu personaje (así alcanza un mapa chico).
-  if (highTier) {
-    renderer.shadowMap.enabled = true;
-    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-    const L = world.moonLight;
-    L.shadow.mapSize.set(tier.shadowSize || 1024, tier.shadowSize || 1024);
-    Object.assign(L.shadow.camera, { left: -14, right: 14, top: 14, bottom: -14, near: 1, far: 150 });
-    L.shadow.camera.updateProjectionMatrix();
-    L.shadow.bias = -0.0008;
-    L.shadow.normalBias = 0.03;
-    scene.add(L.target);
-    world.deck.traverse((o) => { if (o.isMesh) o.receiveShadow = true; });
-    sunShadows = L;
-  }
+  // El sol y la luna proyectan sombras en todos lados (menos en Ahorro).
+  if (tier.bloom) sunShade = createSunShade(renderer, scene, { tier, light: world.moonLight, coarse });
   spirits.setHand((v) => me.leashHand(v));
   spirits.camera = camera;
   wireSpirits();
@@ -854,7 +840,7 @@ async function buildScene() {
     },
   });
   $('#home-exit').onclick = () => indoors.leave();
-  if (new URLSearchParams(location.search).has('debug')) window.__huellita = { controls, get moves() { return moves; }, get butterflies() { return butterflies; }, get jumpFx() { return jumpFx; }, get heaven() { return heaven; }, camera, scene, renderer, get aoPass() { return aoPass; }, THREE, get xmas() { return xmas; }, boardSleigh: () => boardSleigh(), get wings() { return wings; }, boardWings, regions: (x, z, R) => regionsNear(x, z, R), eve: () => { eveTest = true; eveAt = -1e9; }, lanterns, get sleighing() { return sleighing; }, spirits, get offerFx() { return offerFx; }, elevator, get indoors() { return indoors; }, get me() { return me; }, get cold() { return cold; }, get snowballs() { return snowballs; }, throwSnow: () => throwSnow(), findNow: () => { findT = 0; }, get stories() { return stories; }, beginStory: (id) => beginStory(id), invite: () => { inviteIn = 0; }, get world() { return world; }, hall, qualityMonitor, adaptive, get quality() { return activeTierName; }, startWalk: (id) => startWalk(memorials.find((m) => m.id === id)),
+  if (new URLSearchParams(location.search).has('debug')) window.__huellita = { controls, get moves() { return moves; }, get butterflies() { return butterflies; }, get jumpFx() { return jumpFx; }, get heaven() { return heaven; }, get sunShade() { return sunShade; }, camera, scene, renderer, get aoPass() { return aoPass; }, THREE, get xmas() { return xmas; }, boardSleigh: () => boardSleigh(), get wings() { return wings; }, boardWings, regions: (x, z, R) => regionsNear(x, z, R), eve: () => { eveTest = true; eveAt = -1e9; }, lanterns, get sleighing() { return sleighing; }, spirits, get offerFx() { return offerFx; }, elevator, get indoors() { return indoors; }, get me() { return me; }, get cold() { return cold; }, get snowballs() { return snowballs; }, throwSnow: () => throwSnow(), findNow: () => { findT = 0; }, get stories() { return stories; }, beginStory: (id) => beginStory(id), invite: () => { inviteIn = 0; }, get world() { return world; }, hall, qualityMonitor, adaptive, get quality() { return activeTierName; }, startWalk: (id) => startWalk(memorials.find((m) => m.id === id)),
     goFloor: (f) => goFloor(f, true, true),
     gardenLight: setGardenLight,
     ogCard: async (id) => { const m = memorials.find((x) => x.id === id); return (await drawOgCard(m, photoSrc(m))).toDataURL('image/jpeg', 0.88); } };
@@ -878,7 +864,7 @@ async function buildScene() {
   // Primero lo que se ve en la entrada; lo demás (el trineo del cielo, los pisos de arriba, lo que está escondido o a tus
   // espaldas), mientras mirás la entrada: es un tercio de los shaders que antes había que esperar.
   const [inView, offView] = splitByView(scene);
-  const compiling = Promise.all([precompile(inView, scene), precompilePasses()]);
+  const compiling = Promise.all([precompile(inView, scene), precompilePasses(), sunShade?.warm()]);
   await warmTextures(inView);
   mark('texturas');
   try { await compiling; } catch { /* algunos navegadores no lo soportan */ }
@@ -993,16 +979,6 @@ async function buildScene() {
     if (hourT < 0) { hourT = 20; syncHour(); }
     indoors?.update(dt, t);
     mist?.update(world.fog);
-    if (sunShadows) {
-      // De día (arriba) hay sombras; de noche, en el jardín, no.
-      const day = heaven.k > 0.3;
-      sunShadows.castShadow = day;
-      if (day) {
-        sunDir.set(-30 + heaven.k * 60, 50 + heaven.k * 30, -40).normalize();
-        sunShadows.target.position.copy(P.pos);
-        sunShadows.position.copy(P.pos).addScaledVector(sunDir, 70);
-      }
-    }
     hall.animate(t);
     lanterns.update(dt, t);
     offerFx.update(dt);
@@ -1080,8 +1056,15 @@ async function buildScene() {
     cozy.animate(t, dt);
     elevator.animate(t, dt);
     avatars.animate(dt, t);
-    if (composer) composer.render(dt);
-    else renderer.render(scene, camera);
+    // Las posiciones se calculan una sola vez por cuadro (las sombras y los pases de la imagen las comparten).
+    scene.updateMatrixWorld();
+    scene.matrixWorldAutoUpdate = false;
+    try {
+      if (indoors?.on) sunShade?.off();
+      else sunShade?.update(dt, P.pos, camera);
+      if (composer) composer.render(dt);
+      else renderer.render(scene, camera);
+    } finally { scene.matrixWorldAutoUpdate = true; }
     if (!firstFrame) { firstFrame = true; mark('primer-cuadro'); }
     // Modo foto: leer el cuadro recién dibujado (antes de que el navegador lo borre).
     if (captureNext) {

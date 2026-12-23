@@ -307,8 +307,6 @@ export function createVillage(parent, { kit, tier, colliders, kitMaterial, pixel
     g.frustumCulled = false;
     b.count = 0;
     g.count = 0;
-    b.castShadow = false;
-    b.receiveShadow = true;
     g.setColorAt(0, new THREE.Color(1, 1, 1));
     group.add(b, g);
     return { b, g, t, chimney: new THREE.Vector3(...(kit[t].userData.extra.chimney || [0, 6, 0])) };

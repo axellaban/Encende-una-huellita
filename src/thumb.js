@@ -2,6 +2,7 @@
 // emoji. Usa el mismo renderer del jardín en un destino aparte (no toca la pantalla) y un material propio, sin luces
 // de la escena: así no recompila nada del jardín. Se hace una vez por modelo, de a una por cuadro.
 import * as THREE from 'three';
+import { SUN_U } from './scene/sunshade.js';
 
 const N = 176;
 const done = new Map();
@@ -57,8 +58,8 @@ function draw(renderer, mesh, turn) {
   cam.position.set(s.center.x, s.center.y, s.center.z + (b.max.z - b.min.z) * 0.5 + (r * 1.01) / Math.tan((12 * Math.PI) / 180));
   cam.lookAt(s.center);
   cam.updateMatrixWorld();
-  const was = { rt: renderer.getRenderTarget(), clear: renderer.getClearColor(new THREE.Color()), a: renderer.getClearAlpha(), auto: renderer.autoClear, sh: renderer.shadowMap.autoUpdate };
-  renderer.shadowMap.autoUpdate = false;
+  const was = { rt: renderer.getRenderTarget(), clear: renderer.getClearColor(new THREE.Color()), a: renderer.getClearAlpha(), auto: renderer.autoClear, sun: SUN_U.uShK.value.clone() };
+  SUN_U.uShK.value.x = SUN_U.uShK.value.y = 0; // sin las sombras del jardín
   renderer.autoClear = true;
   renderer.setClearColor(0x000000, 0);
   renderer.setRenderTarget(rt);
@@ -67,7 +68,7 @@ function draw(renderer, mesh, turn) {
   renderer.setRenderTarget(was.rt);
   renderer.setClearColor(was.clear, was.a);
   renderer.autoClear = was.auto;
-  renderer.shadowMap.autoUpdate = was.sh;
+  SUN_U.uShK.value.copy(was.sun);
   scene.remove(g);
   const c = document.createElement('canvas');
   c.width = c.height = N;

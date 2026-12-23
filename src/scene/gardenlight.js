@@ -11,6 +11,7 @@
 // Este archivo se importa antes de crear materiales: engancha los uniforms en Lambert, Phong, Standard y Toon.
 import * as THREE from 'three';
 import { DAY_U } from './daylight.js';
+import { SUN_U } from './sunshade.js';
 
 const N = 128;
 const SIZE = 100;
@@ -25,6 +26,7 @@ const U = {
   uGl: { value: blank() },
   uGlK: { value: new THREE.Vector4(0, 1, 1, 1) }, // prendido, titileo, penumbra, noche afuera (0 en los pisos del cielo)
   uGlDay: DAY_U.uDay,
+  ...SUN_U, // las sombras del sol y de la luna (sunshade.js)
 };
 const lamps = [];
 const shades = [];
@@ -130,6 +132,10 @@ if (uGlK.x > 0.0) {
   vec3 glNight = mix(vec3(1.0), vec3(0.46, 0.54, 0.74), glIn * (1.0 - uGlDay) * uGlK.w);
   reflectedLight.indirectDiffuse *= mix(vec3(1.0), glAo * glNight, uGlK.x * uGlK.z);
   reflectedLight.directDiffuse *= mix(vec3(1.0), 0.25 + 0.75 * glNight, uGlK.x * uGlK.z);
+  #ifdef SUN_SHADE
+    // En la sombra no sólo falta el sol: también se ve menos cielo, y lo que llega es azul.
+    reflectedLight.indirectDiffuse *= mix(mix(vec3(0.6, 0.66, 0.82), vec3(0.7, 0.8, 0.98), uGlDay), vec3(1.0), sunLit);
+  #endif
   // La luz: de costado según de dónde viene, desde arriba si estás más abajo que los faroles (y desde abajo si no), y un
   // poco pareja en todos lados porque la nieve la devuelve.
   float glH = clamp((3.0 - glP.y) * 0.6, -0.8, 0.8);

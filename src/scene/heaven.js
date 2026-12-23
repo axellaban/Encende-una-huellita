@@ -223,7 +223,7 @@ export function createHeaven(scene, world, { renderer, bloom = null, hideUp = []
   function paintHour() {
     dayAt(hour, night0, NIGHT);
     // Sin nieve el suelo devuelve menos luz: hace falta más sol.
-    if (!uFrost.value) { NIGHT.hemiK += 0.75 * NIGHT.day; NIGHT.moonK += 0.9 * NIGHT.day; }
+    if (!uFrost.value) { NIGHT.hemiK += 0.24 * NIGHT.day; NIGHT.moonK += 1.35 * NIGHT.day; }
     if (shower && NIGHT.day < 0.02) NIGHT.top = '#03051c';
   }
   // Los colores y las luces, según el piso y la hora (al pasar las horas no se toca nada más: la niebla la maneja el vuelo).

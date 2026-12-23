@@ -2,6 +2,7 @@
 // camino con balizas, faroles, bancos y luciérnagas. Todo procedural (sin modelos ni imágenes externas).
 import { salon } from './salonlight.js';
 import { gardenLamp, gardenShade } from './gardenlight.js';
+import { createUndergrowth, createIvy } from './undergrowth.js';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { grassTexture, stoneTexture, woodTexture, floorTexture, glowTexture, blobShadowTexture, moonTexture } from './textures.js';
@@ -976,7 +977,7 @@ export function buildWorld(scene, tier, kit = null) {
   // Dónde crece y cuánto. En invierno sólo asoma por manchones y al pie de los árboles; el resto es nieve.
   const wn = (x, z) => { const h = Math.sin(x * 127.1 + z * 311.7) * 43758.5453; return h - Math.floor(h); };
   const soft = (x, z) => { const i = Math.floor(x); const j = Math.floor(z); const u = x - i; const v = z - j; const a = u * u * (3 - 2 * u); const b = v * v * (3 - 2 * v); return (wn(i, j) * (1 - a) + wn(i + 1, j) * a) * (1 - b) + (wn(i, j + 1) * (1 - a) + wn(i + 1, j + 1) * a) * b; };
-  const grows = (x, z) => {
+  const grows = (x, z, bare = false) => {
     const d = Math.hypot(x, z);
     if (d < GARDEN_RADIUS + 10) {
       if (onPath(x, z, 0.3) || insideHall(x, z, 0.5) || nearCreek(x, z, -0.1) || inFeature(x, z, 0.15) || onBridge(x, z, 0.4)) return 0;
@@ -987,9 +988,12 @@ export function buildWorld(scene, tier, kit = null) {
       if (pond && Math.hypot(x - pond.x, z - pond.z) < pond.r + 0.7) return 0;
       if (terrainY && terrainY(x, z) > 0.04) return 0;
     }
+    if (bare) return 1;
     if (uFrost.value > 0.5) return THREE.MathUtils.smoothstep(soft(x * 0.16, z * 0.16) * 0.7 + soft(x * 0.5 + 9, z * 0.5) * 0.3, 0.52, 0.74) * 0.95;
     return 0.72 + 0.28 * soft(x * 0.21, z * 0.21);
   };
+  // Lo mismo, sin el invierno: dónde puede haber una planta (o una piedra).
+  const grows0 = (x, z) => grows(x, z, true) > 0;
   const meadow = createMeadow(groundRoot, { tier, ground: new THREE.Color('#4a6a3a').multiply(groundMat.color), allow: grows, lush: (x, z) => (outside(x, z) ? 0.25 : 1) });
   qualityMeshes.push({ mesh: { userData: {}, set count(v) { meadow.shown = v; } }, key: 'grass', count: meadow.count });
 
@@ -1030,6 +1034,10 @@ export function buildWorld(scene, tier, kit = null) {
   const blobs = [];
   const addBlob = (x, z, sx, sz = sx) => blobs.push([x, z, sx, sz]);
 
+  // ---------- monte bajo (undergrowth.js): helechos, hojas anchas, flores, arbustos y piedras con musgo ----------
+  const wild = createUndergrowth(groundRoot, { tier, allow: (x, z) => grows0(x, z) });
+  const wr = rand(6060);
+
   // ---------- árboles ----------
   {
     const greens = ['#5f8a4c', '#6f9a56', '#7ea45a', '#557f49'].map((c) => new THREE.Color(c));
@@ -1059,6 +1067,7 @@ export function buildWorld(scene, tier, kit = null) {
       colliders.circles.push({ x, z, r: 0.5, ground: true });
       gardenShade(x, z, 3.7 * s, 0.5);
       addBlob(x, z, 3.4 * s);
+      wild.plantTree(x, z, s, wr);
       placed++;
     }
     pool.end();
@@ -1085,6 +1094,75 @@ export function buildWorld(scene, tier, kit = null) {
       const hedge = new THREE.Mesh(crownGeometry({ lobes, cards: lobes.length * (tier.ultra ? 34 : tier.bloom ? 22 : 13), size: 0.95, seed: 55, puffs: 1 }), mat);
       hedge.name = 'setos';
       groundRoot.add(hedge);
+    }
+  }
+
+  // Lo que crece contra las paredes del salón, en las orillas y a los costados del camino.
+  {
+    const near = (x, z, d) => colliders.circles.some((c) => Math.hypot(c.x - x, c.z - z) < c.r + d) || LAMP_SPOTS.some(([lx, lz]) => Math.hypot(lx - x, lz - z) < 0.6);
+    const pick = (list) => list[Math.floor(wr() * list.length)];
+    const SIZE = { arbusto: [0.75, 0.55], piedra: [0.45, 0.6], laja: [0.5, 0.7], helecho: [0.8, 0.6], ancha: [0.8, 0.6], flor: [0.85, 0.45], nube: [0.8, 0.4] };
+    const set = (x, z, kind) => { const [a, b] = SIZE[kind]; if (!near(x, z, 0.25)) wild.plant(x, z, kind, a + wr() * b, wr); };
+    // Paredes: { de, hasta, hacia afuera, alto }. Van con enredadera arriba y plantas al pie.
+    const walls = [];
+    const wall = (x0, z0, x1, z1, nx, nz, h) => {
+      walls.push({ x0, z0, x1, z1, nx, nz, h });
+      const len = Math.hypot(x1 - x0, z1 - z0);
+      for (let d = 0.3; d < len; d += 0.55 + wr() * 0.5) {
+        const t = d / len;
+        const off = 0.95 + wr() * wr() * 1.5;
+        set(x0 + (x1 - x0) * t + nx * off, z0 + (z1 - z0) * t + nz * off, pick(off < 1.4 ? ['arbusto', 'arbusto', 'helecho', 'ancha', 'arbusto', 'flor'] : ['flor', 'nube', 'helecho', 'flor', 'ancha', 'piedra', 'laja']));
+      }
+    };
+    const ring = (deg, R) => [HALL_CENTER.x + Math.sin(THREE.MathUtils.degToRad(deg)) * R, HALL_CENTER.z + Math.cos(THREE.MathUtils.degToRad(deg)) * R];
+    const OUT = 0.17; // medio espesor del muro
+    for (const [a0, a1] of ROOM_ARCS) {
+      if (LIFT_ARCS.some((l) => l && l[0] === a0)) continue;
+      const n = Math.max(1, Math.ceil((a1 - a0) / 9));
+      for (let k = 0; k < n; k++) {
+        const ta = a0 + ((a1 - a0) * k) / n;
+        const tb = a0 + ((a1 - a0) * (k + 1)) / n;
+        const [x0, z0] = ring(ta, ROOM_R + OUT);
+        const [x1, z1] = ring(tb, ROOM_R + OUT);
+        const [nx, nz] = ring((ta + tb) / 2, 1);
+        wall(x0, z0, x1, z1, nx - HALL_CENTER.x, nz - HALL_CENTER.z, ROOM_WALL_H);
+      }
+    }
+    CORRIDOR_DEG.forEach((_, c) => {
+      const { u, v, o } = corridorFrame(c);
+      const w = CORRIDOR.hw + CORRIDOR.wall + 0.02;
+      const L = CORRIDOR.len + 0.32;
+      for (const s of [-1, 1]) wall(o.x + v.x * w * s + u.x * 1.4, o.z + v.z * w * s + u.z * 1.4, o.x + v.x * w * s + u.x * L, o.z + v.z * w * s + u.z * L, v.x * s, v.z * s, CORRIDOR.h);
+      wall(o.x + u.x * L - v.x * w, o.z + u.z * L - v.z * w, o.x + u.x * L + v.x * w, o.z + u.z * L + v.z * w, u.x, u.z, CORRIDOR.h);
+    });
+    createIvy(groundRoot, { tier, walls });
+    // Las dos orillas del río: matas grandes, piedras y flores, en grupos.
+    for (const side of [-1, 1]) {
+      for (let x = -54; x < 54; x += 0.62 + wr() * 0.9) {
+        if (Math.abs(x) < 3.4) continue;
+        const clump = 0.5 + 0.5 * Math.sin(x * 0.55 + side * 2.1) * Math.cos(x * 0.21);
+        if (wr() > 0.25 + clump * 0.75) continue;
+        const off = CREEK_HALF + 0.35 + wr() * wr() * 2.2;
+        set(x, creekZ(x) + side * off, pick(off < CREEK_HALF + 0.8 ? ['ancha', 'laja', 'ancha', 'piedra', 'helecho'] : ['helecho', 'nube', 'flor', 'ancha', 'piedra', 'arbusto']));
+      }
+    }
+    // El estanque, los canteros y el pie de la plazoleta.
+    const around = (cx, cz, R, step, list) => { for (let a = wr(); a < 6.28; a += step / R) { const d = R + wr() * 0.6; set(cx + Math.sin(a) * d, cz + Math.cos(a) * d, pick(list)); } };
+    around(POND.x, POND.z, POND.r + 0.75, 0.75, ['ancha', 'helecho', 'ancha', 'piedra', 'flor', 'nube']);
+    around(PLAZA.x, PLAZA.z, PLAZA.r + 0.75, 0.95, ['flor', 'nube', 'helecho', 'flor', 'ancha']);
+    // El camino: matitas de flores a los costados, por tramos, y alguna piedra. Nada alto: se tiene que ver venir a la gente.
+    for (const side of [-1, 1]) for (let z = PATH_START + 1; z < SPAWN.z + 5; z += 0.5 + wr() * 0.8) {
+      if (Math.sin(z * 0.8 + side * 1.4) < -0.25) continue;
+      set(side * (PATH_HALF + 0.62 + wr() * wr() * 1.5), z, pick(['flor', 'flor', 'nube', 'helecho', 'ancha', 'laja']));
+    }
+    // Y rinconcitos sueltos por el pasto.
+    for (let i = 0; i < 46; i++) {
+      const a = wr() * 6.28;
+      const d = 14 + Math.sqrt(wr()) * (GARDEN_RADIUS - 16);
+      const x = Math.sin(a) * d;
+      const z = Math.cos(a) * d;
+      if (Math.hypot(x - MEADOW.x, z - MEADOW.z) < MEADOW_R - 1) continue;
+      for (let k = 0; k < 5; k++) set(x + (wr() - 0.5) * 2.2, z + (wr() - 0.5) * 2.2, pick(['piedra', 'helecho', 'flor', 'nube', 'arbusto', 'laja', 'ancha']));
     }
   }
 
@@ -1351,7 +1429,9 @@ export function buildWorld(scene, tier, kit = null) {
     trail(PATH_HALF, 13.0, 7.2 - 2.0, 12.8);
     trail(-PATH_HALF, 19.5, -14.5 + 1.9, 21.4);
     const geo = mergeGeometries(stones.map((g) => { g.deleteAttribute('uv'); return g; }));
-    groundRoot.add(new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ color: '#9a8f8a', flatShading: true })));
+    const trailMat = new THREE.MeshLambertMaterial({ color: '#9a8f8a', flatShading: true });
+    trailMat.userData.snowCover = 0.34; // pisadas y barridas: asoman de la nieve
+    groundRoot.add(new THREE.Mesh(geo, trailMat));
   }
 
   // ---------- canteros y estanque ----------
@@ -1621,6 +1701,7 @@ export function buildWorld(scene, tier, kit = null) {
       if (gfCache.size > 160) gfCache.clear();
       let nT = 0;
       openTrees.begin();
+      wild.begin(cx0 * CHUNK, cz0 * CHUNK);
       let nF = 0;
       let nS = 0;
       let nL = 0;
@@ -1729,6 +1810,7 @@ export function buildWorld(scene, tier, kit = null) {
             const yaw = cr() * Math.PI * 2;
             const blossomKind = cr() < 0.38 ? (cr() < 0.5 ? 3 : 5) : 0;
             openTrees.add(tx, tz, yaw, sc, blossomKind === 3 ? 1 : blossomKind ? 0 : cr() < 0.4 ? 2 : 0, crownCols[blossomKind ? blossomKind + (t % 2) : t % 3]);
+            if (Math.abs(tx - ((cx0 + 0.5) * CHUNK)) < 68 && Math.abs(tz - ((cz0 + 0.5) * CHUNK)) < 68) wild.aroundTree(tx, tz, sc, rand(Math.abs(Math.round(tx * 91 + tz * 57)) + 7));
             nT++;
             colliders.openCircles.push({ x: tx, z: tz, r: 0.48 * sc, top: 7.2 * sc, w: 2.9 * sc });
           }
@@ -1752,6 +1834,7 @@ export function buildWorld(scene, tier, kit = null) {
       }
 
       openTrees.end();
+      wild.end();
       openFlowers.count = nF;
       openStones.count = nS;
       openLamps.count = nL;

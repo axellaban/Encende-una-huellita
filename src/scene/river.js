@@ -3,6 +3,8 @@
 // El río es natural: orillas de barro húmedo, piedras, juncos, nenúfares, agua que corre con reflejos
 // del cielo, pétalos y velitas que flotan, y bruma.
 import * as THREE from 'three';
+import { gatePillar } from './pillar.js';
+import { mossRock } from './undergrowth.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { CREEK_HALF, BRIDGE, creekZ, uTime, lampGlass, riverLevel, riverBed } from './world.js';
 import { peek } from './peek.js';
@@ -11,7 +13,7 @@ import { WATER_GLSL } from './waterfx.js';
 import { MIRROR_GLSL, MIRROR_U, wantsMirror } from './mirror.js';
 import { uFrost } from './flora.js';
 import { glowTexture, labelTexture, woodTexture, twoSided } from './textures.js';
-import { paintedWallTexture, talaveraTexture, marigoldCluster, picadoBanner, PALETTE } from './muertos.js';
+import { marigoldCluster, picadoBanner, PALETTE } from './muertos.js';
 
 // La orilla: arena y piedritas, mojadas y oscuras contra el agua, que se deshilachan hacia el pasto.
 function bankMaterial() {
@@ -755,37 +757,17 @@ export function buildRiver({ ground, animated, colliders, r, density = 1, kit = 
     const gate = new THREE.Group();
     const gz = BRIDGE.z - halfL - 1.4;
     gate.position.set(BRIDGE.x, 0, gz);
-    const pillarMat = new THREE.MeshLambertMaterial({ map: paintedWallTexture('#c2186b') });
-    const tile = talaveraTexture().clone();
-    tile.repeat.set(1, 4);
-    tile.needsUpdate = true;
-    const tileMat = new THREE.MeshLambertMaterial({ map: tile });
     const PX = 2.5;
     const PH = 3.6;
-    // Con kit (nivel Ultra): fuste pintado + zócalo, molduras y capitel de piedra, en una sola malla con dos materiales.
-    let kitPillar = null;
-    if (kit?.gate_pillar) {
-      const paint = pillarMat.map.clone();
-      paint.wrapS = paint.wrapT = THREE.RepeatWrapping;
-      paint.needsUpdate = true;
-      kitPillar = [
-        new THREE.MeshLambertMaterial({ map: paint, vertexColors: true }),
-        new THREE.MeshLambertMaterial({ color: '#d9c7a3', emissive: '#2a2012', vertexColors: true }),
-      ];
-    }
     for (const s of [-1, 1]) {
-      const pillar = kitPillar ? new THREE.Mesh(kit.gate_pillar, kitPillar) : new THREE.Mesh(new THREE.BoxGeometry(0.6, PH, 0.6), pillarMat);
-      pillar.position.set(s * PX, kitPillar ? 0 : PH / 2, 0);
-      const band = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.9, 0.62), tileMat);
-      band.position.set(s * PX, 0.6, 0);
-      const cap = new THREE.Mesh(new THREE.ConeGeometry(0.5, 0.55, 4).rotateY(Math.PI / 4), new THREE.MeshLambertMaterial({ color: '#b5482a' }));
-      cap.position.set(s * PX, PH + 0.27, 0);
+      const pillar = gatePillar(PH, mossRock());
+      pillar.position.set(s * PX, 0, 0);
       const lamp = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.34, 0.24), lampGlass());
       lamp.position.set(s * PX, PH - 0.5, 0.42);
       const gl = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTexture(), color: '#ffb066', blending: THREE.AdditiveBlending, transparent: true, depthWrite: false, opacity: 0.45 }));
       gl.scale.setScalar(1.7);
       gl.position.copy(lamp.position);
-      gate.add(pillar, band, cap, lamp, gl);
+      gate.add(pillar, lamp, gl);
       colliders.circles.push({ x: BRIDGE.x + s * PX, z: gz, r: 0.45, ground: true });
     }
     // Arco de cempasúchil bien tupido.
@@ -795,7 +777,13 @@ export function buildRiver({ ground, animated, colliders, r, density = 1, kit = 
       const a = Math.PI * t;
       for (let k = 0; k < 2; k++) fl.push([-Math.cos(a) * PX + (r() - 0.5) * 0.25, PH + Math.sin(a) * 1.5 + (r() - 0.5) * 0.25, (r() - 0.5) * 0.3, 1 + r() * 0.5]);
     }
-    for (const s of [-1, 1]) for (let i = 0; i < 26; i++) fl.push([s * PX + (r() - 0.5) * 0.5, PH * r(), 0.36, 0.8 + r() * 0.4]);
+    // Y una guirnalda que se enrosca en cada pilar, del pie hasta arriba.
+    for (const s of [-1, 1]) for (let i = 0; i < 74; i++) {
+      const t = i / 74;
+      const a = s * t * 11 + 0.6;
+      const k = 0.37 / Math.max(Math.abs(Math.sin(a)), Math.abs(Math.cos(a)));
+      fl.push([s * PX + Math.sin(a) * k + (r() - 0.5) * 0.06, 0.5 + t * (PH - 0.75) + (r() - 0.5) * 0.09, Math.cos(a) * k + (r() - 0.5) * 0.06, 0.7 + r() * 0.35]);
+    }
     gate.add(marigoldCluster(fl, { r: 0.1, rnd: r }));
     // Cartel colgado.
     const signOpts = { w: 980, h: 180, font: '400 74px "Young Serif", Georgia, serif', bg: 'rgba(74,48,34,0.96)', fg: '#f6e3c4' };
