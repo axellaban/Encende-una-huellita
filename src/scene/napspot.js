@@ -1,4 +1,4 @@
-// La mantita de la siesta: un sarape tendido en el césped, al costado de la entrada del salón, donde Luca y Alf duermen juntos
+// La mantita de la siesta: un sarape tendido en el césped, al costado de la entrada del salón, donde Luca y Fausto duermen juntos
 // (el estado `siesta` está en spirits.js). Un solo dibujo.
 import * as THREE from 'three';
 import { NAP_SPOT } from './world.js';

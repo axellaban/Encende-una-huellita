@@ -73,7 +73,7 @@ function cleanPet(p) {
   const n = cleanText(p.n, 30);
   if (!n) return null;
   const look = cleanLook(p) || {};
-  // Las destacadas (Luca, Alf) mandan su id: su aspecto exacto sale del código (seed.js) y no entra en cleanLook.
+  // Las destacadas (Luca) mandan su id: su aspecto exacto sale del código (seed.js) y no entra en cleanLook.
   const star = FEATURED_IDS.has(p.id) ? { id: p.id } : {};
   return { n, sp: ['perro', 'gato', 'otro'].includes(p.sp) ? p.sp : 'perro', ...star, ...look };
 }

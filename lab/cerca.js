@@ -50,10 +50,10 @@ const SETS = {
   ].map((look) => ({ species: 'gato', look: { size: 'l', ...look } })),
 };
 SETS.otros = [{ species: 'otro', look: { fur: 'crema' } }, { species: 'otro', look: { fur: 'marron', pattern: 'bicolor' } }, { species: 'otro', look: { fur: 'blanco' } }];
-// Las destacadas, por su id (que=luca, que=alf): con &solo, una sola; que=juntos, todas en fila.
-const { FEATURED } = await import('../server/seed.js');
-for (const f of FEATURED) SETS[f.id] = q.has('solo') ? [f] : [f, f, f];
-SETS.juntos = FEATURED;
+// Las destacadas y sus compañeros, por su id (que=luca, que=fausto): con &solo, uno solo; que=juntos, todos en fila.
+const { FEATURED, FRIENDS } = await import('../server/seed.js');
+for (const f of [...FEATURED, ...FRIENDS]) SETS[f.id] = q.has('solo') ? [f] : [f, f, f];
+SETS.juntos = [...FEATURED, ...FRIENDS];
 if (q.get('look')) for (const k in SETS) SETS[k] = SETS[k].map((f) => ({ ...f, look: { ...f.look, ...JSON.parse(q.get('look')) } }));
 const items = [];
 if (que === 'gente') {

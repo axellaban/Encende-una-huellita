@@ -5,7 +5,7 @@ import * as THREE from 'three';
 import { createPet, lookFor, loadPetKit } from '../src/scene/petRig.js';
 import { setTufts } from '../src/scene/petFur.js';
 import { FACES } from '../src/scene/petFace.js';
-import { FEATURED } from '../server/seed.js';
+import { FEATURED, FRIENDS } from '../server/seed.js';
 
 const q = new URLSearchParams(location.search);
 const renderer = new THREE.WebGLRenderer({ canvas: document.getElementById('c'), antialias: true, preserveDrawingBuffer: true });
@@ -22,7 +22,7 @@ scene.add(dl);
 setTufts(1);
 await loadPetKit();
 const que = q.get('que') || 'luca';
-const F = FEATURED.find((f) => f.id === que); // luca, alf
+const F = [...FEATURED, ...FRIENDS].find((f) => f.id === que); // luca, fausto
 const extra = q.get('look') ? JSON.parse(q.get('look')) : {};
 const m = F || { id: 'cara', species: que, look: { fur: que === 'gato' ? 'naranja' : 'caramelo', size: 'm', ears: 'down', coat: 'normal', pattern: que === 'gato' ? 'tabby' : 'solid', eyes: que === 'gato' ? 'green' : 'honey', ...extra } };
 const names = q.get('caras')?.split(',') || Object.keys(FACES);

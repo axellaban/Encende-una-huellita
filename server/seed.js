@@ -19,34 +19,36 @@ export const FEATURED = [
     passedDay: '10-25', // 'MM-DD'
     birthYear: 2012,
     passedYear: 2026,
-    message: 'Alf siempre fue un perro', // palabras de su familia: van tal cual
+    // Palabras de su familia: van tal cual. «Alf» es ALF, el de la tele: Luca se le parecía. No es otra mascota.
+    message: 'Alf siempre fue un perro',
     // Cómo es su espíritu en el Prado (ver server/looks.js): como en sus fotos. Un perrazo peludo, dorado, con manto, melena y
     // orejas oscuras con flecos, cejas claras, canas en el hocico, la lengua afuera y su collar con el huesito.
     look: { fur: 'canela', fur2: 'chocolate', coat: 'fluffy', ears: 'down', tail: 'fluffy', eyes: 'dark', size: 'l', snout: 'mid', pattern: 'sable', wear: 'hueso', smile: true, grey: 0.55 },
-    pal: 'alf', // su compañero: juegan, pasean y duermen la siesta juntos (src/scene/spirits.js), y cada ficha lleva a la del otro
+    pal: 'fausto', // su compañero (abajo, en FRIENDS): juegan, pasean y duermen la siesta juntos (src/scene/spirits.js)
     nap: 'belly', // en la siesta: panza arriba, como en su foto
-    featured: true,
-  },
-  {
-    // Alf es el perro negro que duerme al lado de Luca en su foto principal. Va enfrente suyo en el mismo pasillo (79), cara a cara.
-    // Faltan sus fechas y las palabras de su familia: no inventarlas; cuando lleguen, van acá con los mismos campos que Luca.
-    id: 'alf',
-    slot: 79,
-    name: 'Alf',
-    species: 'perro',
-    photo: '/huellitas/alf.jpg',
-    extraPhotos: ['/huellitas/luca.jpg'], // los dos juntos: de ahí sale su retrato
-    og: '/huellitas/alf-og.jpg?v=1',
-    hue: 268,
-    message: '',
-    // Como se lo ve en la foto: negro, de pelo corto y brilloso, delgado, hocico largo y las orejas con la punta doblada.
-    look: { fur: 'negro', coat: 'short', ears: 'tip', tail: 'thin', eyes: 'dark', size: 'm', snout: 1.3, pattern: 'solid', adult: true, even: 0.8, flop: 1 },
-    pal: 'luca',
-    nap: 'curl', // enroscado al lado
-    // Mientras no sepamos si ya partió, su tarjeta y su vista previa dicen esto en vez de "En memoria de Alf". Sin este campo, dicen lo de siempre.
-    intro: 'compañero de Luca',
     featured: true,
   },
 ];
 
 export const FEATURED_IDS = new Set(FEATURED.map((m) => m.id));
+
+// Compañeros que viven y vienen a ver a una destacada. **No son huellitas**: no tienen lugar en el muro, ni obituario, ni velas,
+// ni aparecen en ninguna lista; sólo están en el jardín, al lado de `of` (src/scene/spirits.js).
+export const FRIENDS = [
+  {
+    // Fausto es el perro negro que duerme al lado de Luca en su foto. Está vivo: nunca «en memoria de» ni «espíritu». No hacerle una
+    // huellita salvo que su familia lo pida.
+    id: 'fausto',
+    of: 'luca',
+    name: 'Fausto',
+    species: 'perro',
+    // Como se lo ve en la foto: negro, de pelo corto y brilloso, delgado, hocico largo y las orejas con la punta doblada.
+    // `alive`: sin el halo de luz de los espíritus.
+    look: { fur: 'negro', coat: 'short', ears: 'tip', tail: 'thin', eyes: 'dark', size: 'm', snout: 1.3, pattern: 'solid', adult: true, even: 0.8, flop: 1, vibe: 'tranquilo', alive: true },
+    pal: 'luca',
+    nap: 'curl', // en la siesta: enroscado al lado
+  },
+];
+
+// Huellitas que se publicaron desde el código y ya no van: se sacan de las listas y se libera su lugar (server/store.js). La base no borra nada.
+export const RETIRED = [{ id: 'alf', slot: 79 }];

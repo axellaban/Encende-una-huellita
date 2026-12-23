@@ -1019,7 +1019,6 @@ body.riding dialog#floors::backdrop { background: transparent; backdrop-filter: 
 .obit-msg { font-family: 'Cormorant Garamond', Georgia, serif; font-style: italic; font-size: 17px; line-height: 1.25; opacity: .95; max-width: 34ch; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .obit-msg:empty, .obit-years:empty { display: none; }
 .obit-lit { margin-top: 3px; font-weight: 800; font-size: 13.5px; color: #ffe0b0; text-decoration: underline dotted rgba(255,224,176,.6); text-underline-offset: 3px; max-width: 100%; }
-.obit-pal { margin-top: 5px; min-height: 32px; padding: 4px 13px; border-radius: 999px; font-weight: 800; font-size: 13.5px; color: #ffeccd; background: rgba(120, 34, 66, .55); border: 1px solid rgba(255, 214, 140, .5); }
 .obit-visits { font-size: 13px; font-weight: 700; opacity: .85; }
 .obit-visits b { color: #ffd27a; }
 .obit-nav { position: absolute; top: 50%; transform: translateY(-50%); width: 40px; height: 72px; border-radius: 14px; font-size: 30px; color: #fff6ea; background: rgba(28,14,36,.5); display: grid; place-items: center; }

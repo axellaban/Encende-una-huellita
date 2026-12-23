@@ -63,6 +63,7 @@ export function lookFor(m) {
     // panza ni hocico claros; `flop` = orejas dobladas que se abren para los costados.
     even: l.even || 0,
     flop: l.flop || 0,
+    alive: !!l.alive, // un compañero vivo, de visita (Fausto): sin halo, y con sombra en vez de luz en el piso
     fur,
     fur2,
     coat,
@@ -965,6 +966,12 @@ export function createPet(look) {
   pool.renderOrder = 2;
   const hit = new THREE.Mesh(new THREE.SphereGeometry(0.6 * s, 8, 6), new THREE.MeshBasicMaterial({ visible: false }));
   hit.position.y = 0.4 * s;
+  if (look.alive) {
+    aura.visible = false;
+    pool.material.blending = THREE.NormalBlending;
+    pool.material.color.set('#0a0610');
+    pool.material.opacity = 0.45;
+  }
   group.add(aura, pool, hit);
 
   const pet = {
@@ -993,7 +1000,7 @@ export function createPet(look) {
       vis = o > 0.02;
       for (const sh of shells) { sh.visible = vis && furOn; sh.material.transparent = o < 0.99; sh.material.opacity = o; }
       aura.material.opacity = 0.22 * o;
-      pool.material.opacity = o;
+      pool.material.opacity = look.alive ? 0.45 * o : o;
     },
     dispose() {
       geo.dispose();

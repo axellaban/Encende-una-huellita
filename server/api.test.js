@@ -6,7 +6,7 @@ import { createApp } from './index.js';
 import { parseDataUrl, validateMemorial } from './core.js';
 import { createMemoryKv } from './kv/memory.js';
 import { createStore } from './store.js';
-import { FEATURED } from './seed.js';
+import { FEATURED, FRIENDS, RETIRED } from './seed.js';
 import { demoRecords } from '../src/migrate.js';
 
 // JPG de 1x1.
@@ -95,12 +95,14 @@ for (const name of ['local', 'vercel']) {
     assert.ok(luca, 'Luca tiene que estar');
     assert.equal(luca.slot, 82);
     assert.equal(luca.featured, true);
-    // Alf, su compañero: enfrente en el mismo pasillo, y cada uno lleva al otro.
-    const alf = j.memorials.find((m) => m.id === 'alf');
-    assert.equal(alf.slot, 79);
-    assert.equal(alf.featured, true);
-    assert.deepEqual([luca.pal, alf.pal], ['alf', 'luca']);
-    assert.equal(j.memorials.filter((m) => m.slot === 79).length, 1, 'nadie más en su lugar');
+    // Su compañero vive: está en el jardín (FRIENDS), nunca entre las huellitas.
+    const friend = FRIENDS.find((f) => f.id === luca.pal);
+    assert.equal(friend.of, 'luca');
+    assert.ok(!('slot' in friend) && !('featured' in friend));
+    for (const id of [...FRIENDS, ...RETIRED].map((f) => f.id)) {
+      assert.ok(!j.memorials.some((m) => m.id === id), `${id} no es una huellita`);
+      assert.equal((await call(`/api/memorials/${id}`)).status, 404);
+    }
     assert.ok(j.memorials.every((m) => !('tokenHash' in m)));
   });
 
@@ -203,10 +205,10 @@ for (const name of ['local', 'vercel']) {
     assert.equal(p.fl, 0, 'sin piso: el jardín');
     assert.deepEqual(p.pet, { n: 'Toby', sp: 'perro', fur: 'dorado', ears: 'down', size: 'm' });
     // Quien pasea a una destacada manda su id (los demás la ven tal cual es); un id cualquiera no pasa.
-    await post('/api/now', { sid: 'p4', visitor: 'Con Alf', pet: { n: 'Alf', sp: 'perro', id: 'alf', fur: 'negro', smile: true } });
+    await post('/api/now', { sid: 'p4', visitor: 'Con Luca', pet: { n: 'Luca', sp: 'perro', id: 'luca', fur: 'canela', smile: true } });
     await post('/api/now', { sid: 'p5', visitor: 'Con otro', pet: { n: 'Otro', sp: 'perro', id: '<x>' } });
     const s = await (await post('/api/now', { sid: 'p2', visitor: 'Otra', pet: { n: '', sp: 'perro' } })).json();
-    assert.deepEqual(s.others.find((o) => o.name === 'Con Alf').pet, { n: 'Alf', sp: 'perro', id: 'alf', fur: 'negro' });
+    assert.deepEqual(s.others.find((o) => o.name === 'Con Luca').pet, { n: 'Luca', sp: 'perro', id: 'luca', fur: 'canela' });
     assert.deepEqual(s.others.find((o) => o.name === 'Con otro').pet, { n: 'Otro', sp: 'perro' });
     const k = await (await post('/api/now', { sid: 'p3', visitor: 'X' })).json();
     assert.equal(k.others.find((o) => o.name === 'Otra').pet, null, 'sin nombre no hay espíritu');
@@ -527,13 +529,30 @@ test('la vista previa de Luca no depende de la base de datos', async () => {
   const meta = await pageMeta(null, 'luca', { origin: 'https://x.test', de: 'Axel' });
   assert.match(meta.image, /^https:\/\/x\.test\/huellitas\/luca-og\.jpg(\?v=\d+)?$/);
   assert.match(meta.description, /Axel encendió una vela por Luca/);
-  // Alf: mientras no tengamos sus fechas, no dice "En memoria de".
-  const alf = await pageMeta(null, 'alf', { origin: 'https://x.test' });
-  assert.equal(alf.title, 'Alf, compañero de Luca 🕯️');
-  assert.match(alf.image, /\/huellitas\/alf-og\.jpg\?v=\d+$/);
+  for (const f of [...FRIENDS, ...RETIRED]) assert.equal(await pageMeta(null, f.id, { origin: 'https://x.test' }), null, 'no tiene página');
   assert.ok(FEATURED.every((f) => [f.photo, f.og, ...f.extraPhotos].every((s) => existsSync(`public${s.split('?')[0]}`))), 'todas las imágenes de las destacadas existen');
   assert.equal(await pageMeta(null, 'otra', { origin: 'https://x.test' }), null);
   const html = injectMeta('<head><meta charset="UTF-8" /><title>x</title><meta property="og:title" content="y" /></head>', meta);
   assert.match(html, /<title>En memoria de Luca · Encendé una huellita<\/title>/);
   assert.ok(!html.includes('content="y"'), 'saca las etiquetas viejas');
+});
+
+test('una huellita retirada del código deja de verse, libera su lugar y conserva sus datos', async () => {
+  const kv = createMemoryKv();
+  const [gone] = RETIRED;
+  // Como quedó la base cuando todavía estaba en el código.
+  await kv.pipeline([
+    ['HSETNX', `hu:m:${gone.id}`, 'data', JSON.stringify({ slot: gone.slot, createdAt: 0, featured: true })],
+    ['ZADD', 'hu:ids', '0', gone.id],
+    ['HSETNX', 'hu:slots', String(gone.slot), gone.id],
+  ]);
+  const store = createStore(kv);
+  assert.ok(!(await store.list()).some((m) => m.id === gone.id));
+  assert.equal(await store.get(gone.id), null);
+  assert.equal(await kv.cmd('HGET', 'hu:slots', String(gone.slot)), null, 'su lugar queda libre');
+  assert.ok(await kv.cmd('HGET', `hu:m:${gone.id}`, 'data'), 'no se borra ningún dato');
+  // Si otra familia ya eligió ese lugar, no se le toca.
+  await kv.cmd('HSETNX', 'hu:slots', String(gone.slot), 'otra');
+  await createStore(kv).list();
+  assert.equal(await kv.cmd('HGET', 'hu:slots', String(gone.slot)), 'otra');
 });

@@ -26,7 +26,7 @@ export async function pageMeta(store, id, { origin, de = '' } = {}) {
   const name = clean(m.name, 30) || 'una huellita';
   const who = clean(de, 40);
   const candles = Number(m.candles) || 0;
-  const intro = f?.intro ? `${name}, ${f.intro}` : `En memoria de ${name}`;
+  const intro = `En memoria de ${name}`;
   const title = `${intro} 🕯️`;
   const description = who
     ? `${who} encendió una vela por ${name} y te invita a encender la tuya 🕯️ Es gratis y lleva un segundo.`

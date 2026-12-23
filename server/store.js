@@ -16,7 +16,7 @@
 //   im:<origen>:<registro> STR recibos del rescate del modo demo (sin vencimiento)
 import { createPush } from './push.js';
 import { randomBytes, createHash } from 'node:crypto';
-import { FEATURED, FEATURED_IDS } from './seed.js';
+import { FEATURED, FEATURED_IDS, RETIRED } from './seed.js';
 import { GLOW, GIFT_SET, SAYINGS, EMOTES } from './glow.js';
 import { BACKGROUND_IDS } from './plans.js';
 import { createImporter } from './migration.js';
@@ -57,9 +57,10 @@ export function createStore(kv, { push: pushOpts } = {}) {
   const push = createPush(kv, pushOpts);
   let later = null; // en Vercel: lo que puede terminar después de responder
   const featuredById = new Map(FEATURED.map((f) => [f.id, f]));
+  const retired = new Set(RETIRED.map((r) => r.id));
 
   function toPublic(h, id) {
-    if (!h || !h.data) return null;
+    if (!h || !h.data || retired.has(id)) return null;
     const d = JSON.parse(h.data);
     const f = featuredById.get(id);
     return {
@@ -99,6 +100,11 @@ export function createStore(kv, { push: pushOpts } = {}) {
       if (f.slot >= 0) cmds.push(['HSETNX', `${P}slots`, String(f.slot), f.id]);
     }
     if (cmds.length) await kv.pipeline(cmds);
+    // Las que ya no van: fuera de la lista y su lugar, libre (sólo si sigue siendo suyo).
+    for (const r of RETIRED) {
+      const [, who] = await kv.pipeline([['ZREM', `${P}ids`, r.id], ['HGET', `${P}slots`, String(r.slot)]]);
+      if (who === r.id) await kv.cmd('HDEL', `${P}slots`, String(r.slot));
+    }
     featuredReady = true;
   }
 

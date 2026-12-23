@@ -57,7 +57,7 @@ import { createAir } from './scene/air.js';
 import { createMist } from './scene/mist.js';
 import { FURS, PATTERNS, COATS, EARS, TAILS, EYES, SIZES, SNOUTS, PERSONALITIES } from '../server/looks.js';
 import { createFirstSteps } from './firststeps.js';
-import { arrival, viaRef, myRef, shareUrl, uploadOgCard, drawOgCard, drawKeepsake, introOf, OG_VERSION } from './share.js';
+import { arrival, viaRef, myRef, shareUrl, uploadOgCard, drawOgCard, drawKeepsake, OG_VERSION } from './share.js';
 import { contentRect, drawCover } from './photoTrim.js';
 import { createTome } from './scene/tome.js';
 import { canvasBlob, saveImage, shareImage, copyText, whatsappUrl, isIOS } from './saveimg.js';
@@ -1806,17 +1806,11 @@ function setObit(on, m = current, fresh = false) {
     obitHintT = setTimeout(() => { hint.hidden = true; }, 7000);
   }
 }
-// El compañero de siempre de una huellita (Luca y Alf): un botón lleva de una a la otra.
-const palOf = (m) => (m?.pal && memorials.find((x) => x.id === m.pal)) || null;
-const visitPal = () => { const p = palOf(current); if (p) { haptic(8); visit(p); } };
 function fillObit(m) {
   $('#obit-name').textContent = m.name || '';
   const y = [m.birthYear, m.passedYear].filter(Boolean);
   $('#obit-years').textContent = y.length === 2 ? `${y[0]} – ${y[1]}` : y.length ? `🌈 ${y[0]}` : '';
   $('#obit-msg').textContent = m.message ? `“${m.message}”` : '';
-  const pal = palOf(m);
-  $('#obit-pal').hidden = !pal;
-  if (pal) $('#obit-pal').textContent = `🐾 Con ${pal.name}, su compañero ›`;
   // Quiénes le encendieron una vela (los últimos nombres y cuántos más).
   const lit = $('#obit-lit');
   const names = [];
@@ -1889,8 +1883,6 @@ $('#obit-back').onclick = () => { haptic(6); closeSheet(); };
 $('#obit-prev').onclick = () => obitStep(-1);
 $('#obit-next').onclick = () => obitStep(1);
 $('#obit-lit').onclick = () => obitExpand('#s-candles-who');
-$('#obit-pal').onclick = visitPal;
-$('#s-pal').onclick = visitPal;
 $('#obit-photo').onclick = () => { closeSheet(); photoMode(); };
 $('#obit-dock').onclick = (e) => {
   const b = e.target.closest('button[data-do]');
@@ -1992,9 +1984,6 @@ function fillSheet(m) {
   if (m.birthYear && m.passedYear) bits.push(`${m.passedYear - m.birthYear} años de amor`);
   $('#s-meta').textContent = bits.filter(Boolean).join(' · ');
   $('#s-msg').textContent = m.message ? `“${m.message}”` : '';
-  const pal = palOf(m);
-  $('#s-pal').hidden = !pal;
-  if (pal) $('#s-pal').textContent = `🐾 Con ${pal.name}, su compañero`;
   const tag = isBirthday(m) ? '🎂 Hoy es su cumpleaños' : m.slot >= 0 ? `Piso ${floorOf(m) + 1}` : m.featured ? 'Huellita destacada' : '';
   $('#s-tag').textContent = tag;
   $('#s-tag').hidden = !tag;
@@ -2389,7 +2378,7 @@ async function shareLinkNow() {
   const url = shareUrl(current.id, { invite: true, name: shareName() });
   const text = inviteText(current);
   if (navigator.share && (coarse || isIOS)) {
-    try { await navigator.share({ title: current.intro ? `${current.name}, ${current.intro}` : `En memoria de ${current.name}`, text, url }); } catch { /* cancelado */ }
+    try { await navigator.share({ title: `En memoria de ${current.name}`, text, url }); } catch { /* cancelado */ }
     return;
   }
   if (await copyText(`${text}\n👉 ${url}`)) toast('💌 Link copiado. Pegalo en WhatsApp o donde quieras.');
@@ -3751,7 +3740,7 @@ function computeAction() {
     if (m) return { kind: 'visit', ic: '🕯️', lbl: m.name, key: `v:${m.id}`, run: () => visitHere(m, cell.photo) };
     if (!cell.id) return { kind: 'add', ic: '＋', lbl: 'Sumar a tu mascota', key: `va:${cell.corridor ?? ''}`, run: () => addFromCell(cell.corridor) };
   }
-  // Luca y Alf en la mantita: se los puede acariciar sin despertarlos.
+  // Luca y Fausto en la mantita: se los puede acariciar sin despertarlos.
   const nap = currentFloor() === 0 && !P.moving && spirits?.napping(P.pos);
   if (nap) return { kind: 'pet', ic: '🐾', lbl: `Acariciar a ${nap.map((a) => a.name).sort((a, b) => b.localeCompare(a)).join(' y ')}`, key: 'nap', run: () => petNap(nap) };
   // La ofrenda central del salón: se la ofrece desde la entrada si la mirás.
@@ -4296,7 +4285,7 @@ async function drawShareCard(m) {
   // Fuentes que la página ya carga (antes usaba Lobster, que no se carga, y salía en letra genérica).
   await document.fonts?.load('italic 600 150px "Cormorant Garamond"').catch(() => {});
   g.font = 'italic 600 70px "Cormorant Garamond", Georgia, serif';
-  g.fillText(introOf(m), W / 2, 1290);
+  g.fillText('En memoria de', W / 2, 1290);
   g.fillStyle = '#ffffff';
   g.font = 'italic 600 160px "Cormorant Garamond", Georgia, serif';
   g.fillText(m.name, W / 2, 1450, W - 120);
@@ -6338,6 +6327,9 @@ function tapSpirit(a) {
     return toast(`🐾 ${a.name} ${line}`);
   }
   if (a.role === 'remote') return toast(`🐾 ${a.name} pasea con su familia`);
+  // Un compañero que vino de visita (Fausto): no tiene lugar en el muro; se ofrece el de su amigo.
+  const host = a.friend && memorials.find((x) => x.id === a.pal);
+  if (host) return toast(`🐾 ${a.name} vino a ver a ${host.name}`, { label: `Visitar a ${host.name}`, fn: () => visit(host) });
   const m = a.memorialId && memorials.find((x) => x.id === a.memorialId);
   if (m) toast(`🐾 ${m.name} ${line}`, { label: 'Visitar su lugar', fn: () => visit(m) });
   else toast(a.kind === 'gato' ? `🐱 Un gatito de luz ${line}` : `🐶 Un perrito de luz ${line}`);

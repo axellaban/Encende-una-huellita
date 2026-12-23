@@ -483,7 +483,7 @@ export const POND = { x: -14.2, z: 28, r: 2.7 };
 export const BEDS = [[-8.2, 27.2, 1.7], [8.2, 31.4, 1.6], [8.4, 12.8, 1.8], [-14.5, 21.6, 1.7], [11.5, 33.5, 1.5]];
 // Navidad: la laguna congelada para patinar (setIceLake antes de armar el jardín deja ese claro libre).
 export const ICE_LAKE = { x: -35, z: 17, r: 8 }; // lejos del ahuehuete (-24, 8)
-// La mantita donde Luca y Alf duermen la siesta (napspot.js), en el césped al costado de la entrada del salón.
+// La mantita donde Luca y Fausto duermen la siesta (napspot.js), en el césped al costado de la entrada del salón.
 export const NAP_SPOT = { x: -5.6, z: 6.7, yaw: 0.5, r: 1 };
 // Fuera de Navidad: el círculo de cempasúchil donde te esperan las alas de monarca (wingspot.js).
 export const WING_RING = { x: -9.6, z: 17.4, r: 1.5 };

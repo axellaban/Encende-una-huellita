@@ -237,16 +237,18 @@ Node 22. Sin dependencias de servidor (sólo `three` y `vite`).
     (lengua afuera) y `grey` (canas del hocico). **Luca se hizo mirando sus fotos**: no cambiarle la cara ni los colores sin compararlo.
     El pelo del personaje (`hairGeo`) son tres vueltas de mechones sobre una base oscura (`hairP(ángulo, v, alto)` da cualquier punto);
     `curly()` hace los rulitos del corderito. Lo claro casi no lleva luz propia (`RIM`): de día se quemaba. `&dia` en `/lab/cerca.html`.
-  - **Luca y Alf, compañeros** (23/12, `pal` en `server/seed.js`). Alf es el perro negro que duerme al lado de Luca en su foto. Va en el lugar 79, justo enfrente
-    del 82 (Luca). **Luca es siempre el primero** (`refresh()` en `main.js` ordena las destacadas como en `seed.js`; la base las devuelve por orden alfabético).
-    `intro` («compañero de Luca») reemplaza a «En memoria de» en tarjetas y vista previa mientras no sepamos si Alf partió: al tener sus fechas y palabras,
-    sumarlas y sacar `intro` (y subir el `?v=` de `alf-og.jpg`, que se arma con `__huellita.ogCard('alf')`). **No inventar datos de Alf.**
+  - **Luca y Fausto, compañeros** (23/12, `pal` y `FRIENDS` en `server/seed.js`). Fausto es el perro negro que duerme al lado de Luca en su foto. **Está vivo**: sólo
+    aparece en el jardín, de visita. No tiene lugar en el muro, obituario, velas, página ni está en ninguna lista, y en ningún texto va «en memoria de» ni
+    «espíritu». Con `look.alive` no lleva halo y tiene sombra. No hacerle una huellita salvo que su familia lo pida. **La frase de Luca («Alf siempre fue un
+    perro») habla de ALF, el personaje de la tele**, porque Luca se le parecía: no hay ninguna mascota que se llame Alf (el 23/12 se publicó mal unas horas;
+    `RETIRED` en `seed.js` la saca de las listas y libera su lugar, sin borrar datos). **Luca es siempre el primero** (`refresh()` en `main.js` ordena las
+    destacadas como en `seed.js`; la base las devuelve por orden alfabético).
     En `spirits.js`: `siesta` (los dos en la mantita, `napspot.js` y `NAP_SPOT` en `world.js`, al costado de la entrada del salón: así los encontrás al llegar;
-    `nap` dice cómo se acuesta cada uno, poses `belly` y `curl` de `petRig.js`), `escort` (si paseás a uno, el otro se suma suelto, sin correa; si se van volando,
-    vuelve a esperar al jardín) y juegan más entre ellos. Se los acaricia sin despertarlos (`petNap`). Botón «Con Alf, su compañero» en el obituario y la ficha.
-    Datos de aspecto que sólo valen para destacadas (`lookFor`): `adult` (cuerpo de perro grande aunque sea mediano), `even` (un solo color parejo), `flop` (orejas
-    dobladas hacia los costados) y `snout` en número. Los demás visitantes los ven iguales porque la presencia manda su `id`. Se miran en
-    `/lab/cerca.html?que=alf&solo` o `?que=juntos&poses=belly,curl`. Para probar: `__huellita.spirits.startNap(true)`.
+    `nap` dice cómo se acuesta cada uno, poses `belly` y `curl` de `petRig.js`), `escort` (si paseás a Luca, Fausto se suma suelto, sin correa; si se van volando,
+    vuelve a esperar al jardín) y juegan más entre ellos. Se los acaricia sin despertarlos (`petNap`).
+    Datos de aspecto que sólo valen para destacadas y compañeros (`lookFor`): `adult` (cuerpo de perro grande aunque sea mediano), `even` (un solo color parejo), `flop` (orejas
+    dobladas hacia los costados) y `snout` en número. Los demás visitantes ven a Luca igual porque la presencia manda su `id`. Se miran en
+    `/lab/cerca.html?que=fausto&solo` o `?que=juntos&poses=belly,curl`. Para probar: `__huellita.spirits.startNap(true)`.
     Una mascota que se topa con un poste o una pared prueba por el costado (`dodge`), y si queda del otro lado, a los 6 s aparece con vos (`stranded`).
   - **La cara de las mascotas** (22/12, `petFace.js`; se mira en `/lab/caras.html?que=luca|perro|gato|otro&zoom=1.9`): once huesos más en la misma
     malla (ojos, párpado de arriba y de abajo, cejas, comisuras y mandíbula), sin dibujos ni shaders nuevos. `faceRig` reparte el peso de cada
@@ -802,7 +804,7 @@ Node 22. Sin dependencias de servidor (sólo `three` y `vite`).
 - **Backend**: `server/core.js` (rutas, independiente del runtime) + `server/store.js` (lógica sobre
   comandos Redis) + `server/kv/` (cliente REST de Upstash y emulador de Redis en memoria/archivo).
   - Local: `server/index.js`. Vercel: `api/handler.js` (todas las `/api/*` llegan por el rewrite de `vercel.json`).
-  - `server/seed.js`: huellitas destacadas (Luca y Alf) definidas en código; la base sólo guarda sus contadores.
+  - `server/seed.js`: huellitas destacadas (Luca) y compañeros vivos (`FRIENDS`: Fausto) definidos en código; la base sólo guarda contadores.
   - `server/glow.js`: reglas del Glow, regalitos, frases y gestos. `server/plans.js`: funciones pagas y fondos.
 - **Presencia y novedades**: un solo pedido periódico, `POST /api/now` con `since` (posición del
   personaje, gesto, espíritu que pasea) que devuelve a los demás visitantes y los eventos nuevos. La
@@ -849,7 +851,7 @@ Antes de mergear algo grande, corré **`scripts/recorrido.mjs`** (con `npm run b
 el último argumento para los 6 dispositivos; `RECORRIDO_SHOTS=<carpeta>` guarda capturas de lo que falle
 `RECORRIDO_DEBUG=1` muestra las trazas de errores de JS y `RECORRIDO_LENTO=2` estira las esperas si corrés varios a la vez). Tarda: con swiftshader cada dispositivo son
 5 a 8 minutos. Si agregás algo a la app, agregalo al recorrido. Lo que cubre (como en la auditoría del 23/11/2026):
-entrar, bienvenida, visitar a Luca, pasar a Alf, su siesta juntos, vela (y que no sume dos veces), flor, abrazo, regalito, libro,
+entrar, bienvenida, visitar a Luca, su siesta con Fausto, vela (y que no sume dos veces), flor, abrazo, regalito, libro,
 compartir, sumar una mascota con foto y "cómo era", editar, diario, pasear, caminar, pelota, llamar,
 Hoy, lista con búsqueda, menú → Prado, gestos y frases, guía, frasco, farolillo, consuelo, "Así te
 ven los demás", pisos y quitar la huellita. En celular, compu, celular acostado, iPhone SE, modo demo

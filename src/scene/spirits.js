@@ -9,7 +9,7 @@ import { createLeash } from './leash.js';
 import { DAY_U } from './daylight.js';
 import { HALL_CENTER, HALL_RADIUS, ROOM_R, GARDEN_RADIUS, MEADOW, MEADOW_R, BRIDGE, PLAZA, PATH_HALF, creekZ, onBridge, inWater, inWet, groundY, onIce, waterY, wadeDepth, NAP_SPOT } from './world.js';
 import { SLOTS_PER_FLOOR } from './hall.js';
-import { FEATURED } from '../../server/seed.js';
+import { FEATURED, FRIENDS } from '../../server/seed.js';
 
 export { MEADOW, MEADOW_R };
 
@@ -289,7 +289,8 @@ function makeAgent(look, info) {
     role: 'pack',
     name: info.name || '',
     memorialId: info.memorialId || null,
-    pal: info.pal || null, // su compañero de siempre (id de la otra huellita): juegan, pasean y duermen la siesta juntos
+    friend: !!info.friend, // vive y vino de visita (FRIENDS en server/seed.js): no es una huellita
+    pal: info.pal || null, // su compañero de siempre (id): juegan, pasean y duermen la siesta juntos
     nap: info.nap || 'curl', // cómo se acuesta en la siesta: 'belly' (panza arriba) o 'curl' (enroscado)
     kind: look.kind,
     label: null,
@@ -1592,7 +1593,7 @@ export function createSpirits(scene, { blocked, tier }) {
     fx.emit(tmp.copy(a.pos).setY(a.pos.y + 0.4), a.rim, 20, { up: 1 });
   }
 
-  // ---------- compañeros de siempre (Luca y Alf) ----------
+  // ---------- compañeros de siempre (Luca y Fausto, que vive y viene a verlo) ----------
   const palOf = (a) => (a.pal && pack.find((b) => b.memorialId === a.pal)) || null;
   // Los dos a la mantita. `now`: ya están durmiendo (así los encontrás al llegar).
   function startNap(a, b, now = false) {
@@ -1800,7 +1801,10 @@ export function createSpirits(scene, { blocked, tier }) {
     const rotated = otherFloor.length
       ? otherFloor.slice((floor * 3) % otherFloor.length).concat(otherFloor.slice(0, (floor * 3) % otherFloor.length))
       : [];
-    const chosen = [...onThisFloor, ...rotated].slice(0, maxPack);
+    // Los compañeros vivos vienen sólo al jardín, siempre al lado de su amigo en la lista (así no cambian de zona si lo sacás a pasear).
+    const friends = up ? [] : FRIENDS.filter((f) => memorials.some((m) => m.id === f.of));
+    const rest = [...onThisFloor, ...rotated];
+    const chosen = [...rest.splice(0, 1), ...friends, ...rest].slice(0, maxPack);
     let idx = 0;
     while (chosen.length < maxPack) {
       const isCat = idx % 4 === 3;
@@ -1833,7 +1837,7 @@ export function createSpirits(scene, { blocked, tier }) {
       if (a) keep.delete(k);
       else {
         const make = () => {
-          const b = spawnAgent(lookFor(m), { name: m.name, memorialId: m.featured || m.candles !== undefined ? m.id : null, zone, pal: m.pal, nap: m.nap }, 'pack');
+          const b = spawnAgent(lookFor(m), { name: m.name, memorialId: m.featured || m.of || m.candles !== undefined ? m.id : null, friend: !!m.of, zone, pal: m.pal, nap: m.nap }, 'pack');
           b.d.key = k;
           if (zone === 'field') b.d.home = fieldHomes[i % fieldHomes.length];
           b.pos.copy(zonePoint(b));
@@ -1926,7 +1930,7 @@ export function createSpirits(scene, { blocked, tier }) {
       let a = remotes.get(o.sid);
       if (a && a.d.key !== key) { removeAgent(a); remotes.delete(o.sid); a = null; }
       if (!a) {
-        // Si pasea a una destacada (Luca, Alf), se la ve tal cual es.
+        // Si pasea a una destacada (Luca), se la ve tal cual es.
         const star = o.pet.id && FEATURED.find((f) => f.id === o.pet.id);
         a = spawnAgent(lookFor(star || { id: `${o.sid}-${o.pet.n}`, name: o.pet.n, species: o.pet.sp, look: o.pet }), { name: o.pet.n }, 'remote');
         a.d.key = key;

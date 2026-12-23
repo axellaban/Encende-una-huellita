@@ -223,7 +223,7 @@ export function createCozy(scene, tier, colliders, ground = scene, kit = null) {
     ground.add(g);
   }
 
-  createNapSpot(ground); // la mantita donde duermen la siesta Luca y Alf
+  createNapSpot(ground); // la mantita donde duermen la siesta Luca y Fausto
 
   // ---------- pétalos que caen ----------
   {
