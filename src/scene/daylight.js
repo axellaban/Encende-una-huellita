@@ -24,19 +24,24 @@ const DAWN = {
   hemiSky: '#c9c4ee', hemiGround: '#8d7f92', key: '#ffc193', hemiK: 0.88, moonK: 1.85, day: 0.6, tint: [1.55, 1.2, 0.95],
 };
 const DAY = {
-  top: '#3f7cc2', mid: '#7db0de', low: '#bdd8ec', horizon: '#f3e6d3', fog: '#b4c9df', bg: '#7db0de',
+  top: '#2b6cc4', mid: '#5fa3e0', low: '#a8d3f0', horizon: '#f8ead2', fog: '#b0cde6', bg: '#5fa3e0',
   hemiSky: '#cfe0fa', hemiGround: '#a7a3ab', key: '#ffe6bd', hemiK: 1.02, moonK: 2.4, day: 1, tint: [1.72, 1.55, 1.14],
 };
+// La tarde que empieza a dorarse: sin este paso, del celeste al naranja se pasaba por un gris lila.
+const LATE = {
+  top: '#2f68b8', mid: '#7fb0da', low: '#f2d6b0', horizon: '#ffd383', fog: '#e8c79c', bg: '#7fb0da',
+  hemiSky: '#d6d8ee', hemiGround: '#a89480', key: '#ffc886', hemiK: 0.94, moonK: 2.5, day: 0.88, tint: [1.78, 1.42, 0.98],
+};
 const GOLD = {
-  top: '#38549a', mid: '#8f86bd', low: '#f0a583', horizon: '#ffc070', fog: '#b39aa8', bg: '#8f86bd',
-  hemiSky: '#d0c0e4', hemiGround: '#957a78', key: '#ffab62', hemiK: 0.86, moonK: 2.35, day: 0.68, tint: [1.7, 1.2, 0.86],
+  top: '#34559f', mid: '#a895c4', low: '#ffb27e', horizon: '#ffc05c', fog: '#e3a37f', bg: '#a895c4',
+  hemiSky: '#dcc3dc', hemiGround: '#a07c6c', key: '#ff9f4f', hemiK: 0.86, moonK: 2.5, day: 0.72, tint: [1.78, 1.2, 0.8],
 };
 const BLUE = {
   top: '#101b4a', mid: '#39408c', low: '#a0629c', horizon: '#ff9f68', fog: '#4c4c7c', bg: '#2a2f6c',
   hemiSky: '#a6a8e6', hemiGround: '#544f70', key: '#c8bff0', hemiK: 0.98, moonK: 1.1, day: 0.2, tint: [1.3, 1.1, 1.0],
 };
 // Hora → paleta (null: la noche de siempre, la del jardín o la de Navidad).
-const KEYS = [[0, null], [5.3, null], [6.4, DAWN], [8.2, DAY], [17.8, DAY], [19.3, GOLD], [20.3, BLUE], [21.3, null], [24, null]];
+const KEYS = [[0, null], [5.3, null], [6.4, DAWN], [8.2, DAY], [16.4, DAY], [18.1, LATE], [19.3, GOLD], [20.3, BLUE], [21.3, null], [24, null]];
 export const MOODS = { night: 0, day: 13, sunset: 19.3, meteors: 0 }; // lo que se elige a mano en Opciones
 
 const COLORS = ['top', 'mid', 'low', 'horizon', 'fog', 'bg', 'hemiSky', 'hemiGround', 'key'];

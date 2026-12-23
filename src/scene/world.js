@@ -15,6 +15,7 @@ import { MIRROR_GLSL, MIRROR_U, wantsMirror } from './mirror.js';
 import { creek, openStreamX, openStreamZ, openPondAt, riverEdge, EDGE } from './streams.js';
 import { createOpenWater } from './openwater.js';
 import { DAY_U, DAY_GLSL } from './daylight.js';
+import { CLOUD_U, CLOUD_GLSL, createClouds } from './clouds.js';
 
 // Plano del jardín (en metros). Todo lo demás se ubica a partir de estos números.
 export const HALL_CENTER = new THREE.Vector3(0, 0, -16);
@@ -536,6 +537,7 @@ export function buildWorld(scene, tier, kit = null) {
         uTime,
         uDay: DAY_U.uDay, // la hora del jardín (scene/daylight.js)
         uSun: DAY_U.uSun,
+        ...CLOUD_U,
       },
       vertexShader: 'varying vec3 vP; void main(){ vP = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }',
       fragmentShader: `uniform vec3 top; uniform vec3 mid; uniform vec3 low; uniform vec3 horizon; uniform float uK; uniform float uWinter; uniform float uTime; uniform float uDay; uniform vec3 uSun; varying vec3 vP;
@@ -544,6 +546,7 @@ export function buildWorld(scene, tier, kit = null) {
           return mix(mix(mix(h3(i), h3(i + vec3(1,0,0)), f.x), mix(h3(i + vec3(0,1,0)), h3(i + vec3(1,1,0)), f.x), f.y),
                      mix(mix(h3(i + vec3(0,0,1)), h3(i + vec3(1,0,1)), f.x), mix(h3(i + vec3(0,1,1)), h3(i + vec3(1,1,1)), f.x), f.y), f.z); }
         float fbm3(vec3 p){ float v = 0.0, a = 0.5; for (int i = 0; i < 5; i++) { v += a * n3(p); p = p * 2.03 + 1.7; a *= 0.5; } return v; }
+        ${CLOUD_GLSL}
         void main(){
           float h = vP.y;
           vec3 c = mix(mid, top, smoothstep(0.18, 0.75, h));
@@ -631,6 +634,7 @@ export function buildWorld(scene, tier, kit = null) {
             // Cenit luminoso, como si el cielo no terminara nunca.
             c += vec3(0.25, 0.35, 0.5) * pow(max(0.0, h), 3.0) * 0.25 * day;
           }
+          c = paintClouds(c, d, sunD, uTime, uCloudK * (1.0 - smoothstep(0.0, 0.1, uK)) * mix(0.3, 1.0, smoothstep(0.1, 0.6, uDay)), mid, low, horizon, smoothstep(0.05, 0.6, uDay));
           // Navidad, de día (los pisos del cielo): el aire helado lleno de cristalitos pinta halos alrededor del sol.
           // Dos "parhelios" (soles falsos) a los costados, el círculo parhélico que los une, un pilar de luz que sube
           // del sol, el arco circuncenital (un arcoíris boca abajo cerca del cenit) y el halo grande de 46°.
@@ -1439,7 +1443,7 @@ export function buildWorld(scene, tier, kit = null) {
   {
     // Las mismas piedras gastadas y con musgo del monte bajo, en cinco formas.
     const rr = rand(4242);
-    const ROCKS = Array.from({ length: 5 }, () => rockGeometry(rr, 0.8, tier.bloom ? 2 : 1));
+    const ROCKS = Array.from({ length: 5 }, () => rockGeometry(rr, 0.8, tier.ultra ? 2 : 1));
     const soilMat = new THREE.MeshLambertMaterial({ color: '#3a2a20', emissive: '#120a06' });
     const stoneRing = (cx, cz, rad, n, size) => {
       const parts = [];
@@ -1549,7 +1553,7 @@ export function buildWorld(scene, tier, kit = null) {
 
     const water = createOpenWater(groundRoot, { tier, fog: scene.fog, moon: new THREE.Vector3(-150, 150, -300), uTime, uFrost, dry: (x, z) => !!iceOver && iceOver(x, z) });
 
-    const openStones = new THREE.InstancedMesh(rockGeometry(rand(88), 0.6, tier.bloom ? 2 : 1).scale(0.66, 0.62, 0.6), mossRock(), MAX_STONES);
+    const openStones = new THREE.InstancedMesh(rockGeometry(rand(88), 0.6, tier.ultra ? 2 : 1).scale(0.66, 0.62, 0.6), mossRock(), MAX_STONES);
     openStones.frustumCulled = false;
     openStones.userData.seen = { tiny: 0.0016 };
 
@@ -1882,5 +1886,5 @@ export function buildWorld(scene, tier, kit = null) {
     sky.userData.flies.geometry.setDrawRange(0, Math.min(tier.fireflies, quality.fireflies));
   }
 
-  return { colliders, animated, walkable, ground: groundRoot, deck, sky, stars: sky.userData.stars, moon, hemi, moonLight, warmFill, fog, flies: sky.userData.flies, meadow, updateOpen, setQuality };
+  return { colliders, animated, walkable, ground: groundRoot, deck, sky, stars: sky.userData.stars, moon, hemi, moonLight, warmFill, fog, flies: sky.userData.flies, meadow, updateOpen, setQuality, clouds: createClouds(rand(20260)) };
 }

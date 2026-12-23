@@ -330,8 +330,11 @@ function limb(points, r0, r1, sides, { flare = 0, seed = 1, twist = 1.2 } = {}) 
   const uv = [];
   const idx = [];
   const fr = curve.computeFrenetFrames(rows, false);
-  // Con ejes fijos (no los de Frenet) el anillo no gira de golpe.
-  const X = new THREE.Vector3(1, 0, 0);
+  // Con ejes fijos (no los de Frenet) el anillo no gira de golpe. Se usa el eje más atravesado a la rama: con uno paralelo,
+  // el anillo se aplastaba y la rama quedaba como un tablón.
+  const X = [[1, 0, 0], [0, 0, 1], [0, 1, 0]].map((v) => new THREE.Vector3(...v))
+    .map((v) => [Math.max(...fr.tangents.map((T) => Math.abs(T.dot(v)))), v]).sort((p, q) => p[0] - q[0])[0][1];
+  const around = Math.max(1, Math.round((r0 * Math.PI * 2) / 1.2)); // vetas del mismo ancho en un tronco gordo y en uno fino
   for (let j = 0; j <= rows; j++) {
     const t = j / rows;
     const c = curve.getPointAt(t);
@@ -341,17 +344,17 @@ function limb(points, r0, r1, sides, { flare = 0, seed = 1, twist = 1.2 } = {}) 
     const rr = THREE.MathUtils.lerp(r0, r1, t ** 0.8);
     for (let i = 0; i <= sides; i++) {
       const a = (i / sides) * Math.PI * 2;
-      const root = flare * Math.exp(-t * 7) * (0.55 + 0.75 * Math.max(0, Math.sin(a * 2.5 + seed)) ** 2);
+      const root = flare * Math.exp(-t * 7) * (0.55 + 0.75 * Math.max(0, Math.sin(a * 3 + seed)) ** 2);
       const k = rr * (1 + 0.07 * Math.sin(a * 5 + t * twist * 6 + seed) + root);
       pos.push(c.x + (N.x * Math.cos(a) + B.x * Math.sin(a)) * k, c.y + (N.y * Math.cos(a) + B.y * Math.sin(a)) * k, c.z + (N.z * Math.cos(a) + B.z * Math.sin(a)) * k);
-      uv.push(i / sides, t * curve.getLength());
+      uv.push((i / sides) * around, t * curve.getLength());
     }
   }
   const W = sides + 1;
   for (let j = 0; j < rows; j++) {
     for (let i = 0; i < sides; i++) {
       const a = j * W + i;
-      idx.push(a, a + W, a + 1, a + 1, a + W, a + W + 1);
+      idx.push(a, a + 1, a + W, a + 1, a + W + 1, a + W); // caras hacia afuera
     }
   }
   const g = new THREE.BufferGeometry();
@@ -376,7 +379,7 @@ export function barkMaterial() {
   if (barkMat) return barkMat;
   barkMat = new THREE.MeshLambertMaterial({ color: '#6f5a48', emissive: '#100c0a' });
   barkMat.userData.snowCover = 0.5;
-  barkMat.userData.snowLast = true;
+  Object.assign(barkMat.userData, { snowLast: true, snowAfter: 'bk *= 1.0 - snowK * 0.8; groove = mix(groove, 1.0, snowK * 0.8);' });
   barkMat.onBeforeCompile = (sh) => {
     sh.uniforms.uTime = uTime;
     // El tronco se dobla con la misma cuenta que la copa: las ramas no se despegan de las hojas.
@@ -399,29 +402,31 @@ export function barkMaterial() {
         return mix(mix(bkH(a), bkH(b), f.x), mix(bkH(a + vec2(0.0, 1.0)), bkH(b + vec2(0.0, 1.0)), f.x), f.y); }
       ${sh.fragmentShader}`.replace('#include <color_fragment>', `#include <color_fragment>
         // Corteza: surcos verticales que se cortan y musgo suave abajo.
-        float bk = bkN(vec2(vBark.x * 16.0, vBark.y * 2.6), 16.0) * 0.65 + bkN(vec2(vBark.x * 32.0, vBark.y * 7.0), 32.0) * 0.35;
-        float groove = smoothstep(0.28, 0.62, bk);
-        diffuseColor.rgb *= mix(0.42, 1.18, groove);
+        float bk = bkN(vec2(vBark.x * 16.0, vBark.y * 1.5), 16.0) * 0.65 + bkN(vec2(vBark.x * 32.0, vBark.y * 3.6), 32.0) * 0.35;
+        float bf = bkN(vec2(vBark.x * 64.0 + bk * 3.0, vBark.y * 9.0), 64.0);
+        bk += (bf - 0.5) * 0.3;
+        float groove = smoothstep(0.26, 0.6, bk);
+        diffuseColor.rgb *= mix(vec3(0.36, 0.33, 0.34), vec3(1.2, 1.17, 1.12), groove) * (0.84 + 0.32 * bf);
         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.09, 0.14, 0.05), (1.0 - smoothstep(0.1, 0.9, vBark.y)) * 0.35 * groove);`)
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
         // De noche la corteza no se va a negro: agarra el azul del cielo de arriba y un filito de luz en el contorno.
         {
           float bUp = clamp(dot(normalize(vNormal), (viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz) * 0.5 + 0.5, 0.0, 1.0);
           float bRim = 1.0 - clamp(abs(dot(normalize(vNormal), normalize(vViewPosition))), 0.0, 1.0);
-          totalEmissiveRadiance += diffuseColor.rgb * vec3(0.5, 0.52, 0.78) * (0.22 + 0.3 * bUp) + vec3(0.05, 0.055, 0.09) * bRim * bRim * bRim * (0.4 + 0.6 * groove);
+          totalEmissiveRadiance += diffuseColor.rgb * vec3(0.5, 0.52, 0.78) * (0.22 + 0.3 * bUp) + vec3(0.03, 0.033, 0.05) * bRim * bRim * bRim * groove;
         }`)
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
         {
           // Los surcos agarran luz: la normal se inclina según cuánto sube o baja la corteza.
           vec3 bpX = dFdx(vViewPosition), bpY = dFdy(vViewPosition);
-          float bh = groove * 0.035 + bk * 0.02;
+          float bh = groove * 0.042 + bk * 0.034;
           vec3 bR1 = cross(bpY, normal), bR2 = cross(normal, bpX);
           float bDet = dot(bpX, bR1);
           vec3 bG = sign(bDet) * (dFdx(bh) * bR1 + dFdy(bh) * bR2);
           normal = normalize(max(abs(bDet), 1e-7) * normal + bG * (1.0 - smoothstep(9.0, 26.0, length(vViewPosition))));
         }`);
   };
-  barkMat.customProgramCacheKey = () => 'corteza-4';
+  barkMat.customProgramCacheKey = () => 'corteza-6';
   return barkMat;
 }
 
@@ -565,7 +570,7 @@ export function ahuehuete(tier) {
   for (let i = 0; i < 7; i++) {
     const a = (i / 7) * Math.PI * 2 + 0.2;
     const l = 3.0 + r() * 1.1;
-    parts.push(limb([[0, 3.6 + (i % 3) * 0.7, 0], [Math.cos(a) * l * 0.5, 5.4 + r() * 0.6, Math.sin(a) * l * 0.5], [Math.cos(a) * l, 5.9 + r() * 0.8, Math.sin(a) * l]], 0.34, 0.1, 7, { seed: i }));
+    parts.push(limb([[0, 3.6 + (i % 3) * 0.7, 0], [Math.cos(a) * l * 0.5, 5.4 + r() * 0.6, Math.sin(a) * l * 0.5], [Math.cos(a) * l, 5.9 + r() * 0.8, Math.sin(a) * l]], 0.34, 0.1, tier.bloom ? 10 : 7, { seed: i }));
   }
   g.add(new THREE.Mesh(mergeGeometries(parts), barkMaterial()));
   const lobes = [[0, 8.0, 0, 2.5, 1.5, 2.5]];

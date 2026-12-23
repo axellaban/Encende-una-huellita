@@ -346,7 +346,7 @@ export function mossRock() {
   if (rockMat) return rockMat;
   const m = new THREE.MeshLambertMaterial({ color: '#ffffff' });
   m.userData.snowCover = 0.8;
-  m.userData.snowLast = true;
+  Object.assign(m.userData, { snowLast: true, snowAfter: 'rkH *= 1.0 - snowK * 0.9;' }); // la nieve tapa el grano
   m.onBeforeCompile = (sh) => {
     sh.uniforms.uFrost = uFrost;
     sh.vertexShader = `varying vec3 vRkP; varying vec3 vRkN; varying vec3 vRkR;\n${sh.vertexShader}`
@@ -396,7 +396,7 @@ export function mossRock() {
           normal = normalize(normal - (viewMatrix * vec4(gr, 0.0)).xyz * 0.045 / max(abs(dt), 1e-5) * (1.0 - smoothstep(9.0, 22.0, length(vViewPosition))));
         }`);
   };
-  m.customProgramCacheKey = () => 'piedra-musgo-1';
+  m.customProgramCacheKey = () => 'piedra-musgo-2';
   return (rockMat = m);
 }
 
@@ -431,7 +431,7 @@ export function createUndergrowth(parent, { tier, allow }) {
   }
   const o = new THREE.Object3D();
   const c = new THREE.Color();
-  const BUSH = ['#4f7f45', '#5d8a48', '#41714a', '#6b9450', '#3d6b52'];
+  const BUSH = ['#5f8a38', '#6e963e', '#517c36', '#7d9e46', '#4c783a'];
   const put = (x, z, kind, s, yaw, tint = 0.5) => {
     const p = pools[kind];
     if (p.n >= p.max) return;

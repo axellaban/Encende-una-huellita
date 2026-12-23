@@ -231,7 +231,7 @@ export function snowCover(roots) {
     // Ganchos por material: `snowLift` (suma a cuánto mira para arriba), `snowTint` (multiplica el blanco),
     // `snowGround` (relieve de médanos) y `snowPath` (camino barrido).
     // `snowLast`: la nieve va después de todo lo que el material le hace al color (si no, la piedra la vuelve a oscurecer).
-    const { snowLift = '', snowTint = '', snowGround = false, snowPath = '', snowLast = false } = m.userData;
+    const { snowLift = '', snowTint = '', snowGround = false, snowPath = '', snowLast = false, snowAfter = '' } = m.userData;
     const frag = (snowPath ? `#define SNOW_PATH ${snowPath}\n` : '') + SNOW_FRAG.replace('SNOW_LIFT', snowLift).replace('SNOW_TINT', snowTint) + (snowGround ? SNOW_DUNE_COLOR : '');
     m.onBeforeCompile = (sh, r) => {
       prev.call(m, sh, r);
@@ -239,12 +239,12 @@ export function snowCover(roots) {
       sh.vertexShader = `varying vec3 vSnowW; varying vec3 vSnowN;\n${sh.vertexShader}`
         .replace('#include <worldpos_vertex>', `#include <worldpos_vertex>\n${SNOW_VERT}`);
       let f = `${SNOW_FRAG_HEAD}${snowGround ? SNOW_DUNE_HEAD : ''}${sh.fragmentShader}`;
-      f = snowLast ? f.replace('#include <alphamap_fragment>', `${frag}\n#include <alphamap_fragment>`) : f.replace('#include <color_fragment>', `#include <color_fragment>\n${frag}`);
+      f = snowLast ? f.replace('#include <alphamap_fragment>', `${frag}\n${snowAfter}\n#include <alphamap_fragment>`) : f.replace('#include <color_fragment>', `#include <color_fragment>\n${frag}`);
       if (snowGround) f = f.replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>\n${SNOW_DUNE_NORMAL}`);
       if (m.isMeshStandardMaterial) f = f.replace('#include <metalnessmap_fragment>', `#include <metalnessmap_fragment>\n${SNOW_PBR}`);
       sh.fragmentShader = f.replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>\n${SNOW_GLINT}`);
     };
-    m.customProgramCacheKey = () => `${prevKey ? prevKey.call(m) : prevStr}|nieve3${snowLast ? 'u' : ''}${snowLift}${snowTint}${snowGround}${snowPath}`;
+    m.customProgramCacheKey = () => `${prevKey ? prevKey.call(m) : prevStr}|nieve3${snowLast ? `u${snowAfter}` : ''}${snowLift}${snowTint}${snowGround}${snowPath}`;
     m.needsUpdate = true;
   };
   const walk = (o) => {

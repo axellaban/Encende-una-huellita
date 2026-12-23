@@ -38,7 +38,7 @@ import { setTufts } from './scene/petFur.js';
 import { lightSalon, setSalonFloorShade } from './scene/salonlight.js';
 import { loadPetKit, setPetFur, setUltraPets, setXmasPets } from './scene/petRig.js';
 import { createHeaven, FLOORS, NIGHT } from './scene/heaven.js';
-import { MOODS } from './scene/daylight.js';
+import { MOODS, DAY_U } from './scene/daylight.js';
 import { updatePeek } from './scene/peek.js';
 import { createGrabPass } from './scene/mirror.js';
 import { setFrost, uFeet } from './scene/flora.js';
@@ -895,6 +895,7 @@ async function buildScene() {
     tome3d?.update(t);
     controls.update(dt);
     if (!entered && !introDone) waitingShot(t);
+    world.clouds.update(dt);
     // Lo que queda entre la cámara y tu personaje se cala para no taparlo (scene/peek.js).
     updatePeek(renderer, camera, peekAt.copy(controls.player.pos).setY(controls.player.pos.y + 0.75), controls.mode === 'follow' && !controls.flying);
     const P = controls.player;
@@ -994,6 +995,8 @@ async function buildScene() {
     heaven.update(dt, t);
     hourT -= dt;
     if (hourT < 0) { hourT = 20; syncHour(); }
+    // De día, los bordes de la pantalla no se oscurecen casi nada (ensuciaban el cielo).
+    { const v = (0.45 - 0.33 * DAY_U.uDay.value).toFixed(2); if (v !== vigNow) document.documentElement.style.setProperty('--vig', (vigNow = v)); }
     indoors?.update(dt, t);
     mist?.update(world.fog);
     hall.animate(t);
@@ -2636,6 +2639,7 @@ const HOUR_TEST = parseFloat(new URLSearchParams(location.search).get('hora'));
 let hourT = 20;
 let nightUntil = 0; // la Nochebuena se enciende de noche, sea la hora que sea
 const skyChoice = () => (store.get('huellita.sky') in MOODS ? store.get('huellita.sky') : 'auto');
+let vigNow = '0.45';
 function syncHour(instant = false) {
   if (!heaven) return;
   const mood = skyChoice();
