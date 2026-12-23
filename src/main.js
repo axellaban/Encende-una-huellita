@@ -12,6 +12,10 @@ import { releaseCanvases, canvasesReleased } from './scene/release.js';
 import { floorName } from './floors.js';
 import './fonts.css';
 import './styles.css';
+import './ui.css';
+import { watchIcons } from './icons.js';
+import { thumb } from './thumb.js';
+import { giftMesh, GIFT_EMOJIS } from './scene/gifts3d.js';
 
 // Initialize Vercel Web Analytics
 inject();
@@ -764,6 +768,8 @@ async function buildScene() {
     if (!sheetEl.hidden) { closeSheet(); return; }
     if (indoors?.on) { if (indoors.tap((list) => cast(e, list)) === 'spirit') tapSpirit(spirits.companion); hideHint(); return; }
     const hit = cast(e, [...hall.pickables(), ...hall.blockers, ...(world.colliders.up ? (currentFloor() === FLOORS - 1 && xmas?.rideUp ? xmas.upPickables : []) : [...cozy.pickables, ...(xmas?.pickables ?? [])]), ...spirits.pickables, ...elevator.hits, ...(tome3d?.visible ? [tome3d.hit] : []), ...world.walkable]);
+    // Tocarte a vos: saltás (en la compu, además, con espacio).
+    if (controls.mode === 'follow' && !controls.held && hit?.object.userData.kind !== 'spirit' && !hit?.object.userData.spirit && tappedMe()) { hideHint(); if (controls.jump()) haptic(8); return; }
     if (!hit) return;
     // Un reno: sacude la cabeza y suena su cascabel.
     if (hit.object.userData.kind === 'reindeer') { xmas.poke(hit.object); jingle(); haptic(8); return; }
@@ -2579,7 +2585,21 @@ function openHub() {
   $('#places-item').hidden = !NAVIDAD;
   $('#finds-item').hidden = !Object.keys(finds).length;
   $('#stories-item').hidden = !walking && !Object.keys(told).length;
+  const star = memorials.find((m) => m.featured);
+  if (star) $('#hub-star').src = photoSrc(star);
+  const pet = myPet();
+  const mine = $('#hub-mine');
+  mine.hidden = !pet;
+  $('#hub-pets').classList.toggle('three', !!pet);
+  if (pet) {
+    mine.querySelector('img').src = photoSrc(pet);
+    mine.querySelector('b').textContent = pet.name;
+    mine.onclick = () => visit(pet);
+  }
+  const next = game.missions(todayCtx()).find((x) => !x.done);
+  $('#hub-next').textContent = next ? `Ahora: ${next.label}` : 'Hiciste todos los gestos de hoy. Gracias 🤍';
   $('#hub').showModal();
+  $('#hub .dlg-body').scrollTop = 0;
   haptic(6);
 }
 // Cualquier botón de la hoja la cierra antes de hacer lo suyo (menos la música).
@@ -2680,7 +2700,21 @@ $$('dialog [data-close]').forEach((b) => {
     THEN[b.dataset.then]?.();
   };
 });
-$$('dialog').forEach((d) => d.addEventListener('click', (e) => { if (e.target === d) d.close(); }));
+// Tocar afuera de una hoja la cierra (afuera de verdad: el borde y el papel picado son parte de la hoja).
+$$('dialog').forEach((d) => d.addEventListener('click', (e) => {
+  if (e.target !== d) return;
+  const r = d.getBoundingClientRect();
+  if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) d.close();
+}));
+// El marco de cada hoja queda quieto (papel picado y cruz) y lo que se desliza es el contenido, por adentro.
+$$('dialog.modal:not(.guide)').forEach((d) => {
+  const body = document.createElement('div');
+  body.className = 'dlg-body';
+  body.append(...[...d.childNodes].filter((n) => !(n.classList?.contains('x') || n.classList?.contains('hub-grab') || n.classList?.contains('hub-head'))));
+  d.append(body);
+  d.classList.add('framed');
+});
+watchIcons();
 
 function goHome() {
   closeSheet();
@@ -3148,6 +3182,7 @@ function updateTodayBadge() {
   });
   const hb = $('#hub-btn');
   hb.style.setProperty('--ring', String(Math.round((p.done / Math.max(1, p.total)) * 100)));
+  $('#hub-ring').style.strokeDasharray = `${Math.round((p.done / Math.max(1, p.total)) * 100)} 100`;
   hb.classList.toggle('full', p.done === p.total);
   hb.classList.toggle('zero', p.done === 0);
   hb.setAttribute('aria-label', `Menú (gestos de hoy: ${p.done} de ${p.total})`);
@@ -3250,7 +3285,8 @@ function openGifts() {
     const b = document.createElement('button');
     b.innerHTML = '<i></i><span></span>';
     b.querySelector('i').textContent = emo;
-    b.querySelector('span').textContent = rest.join(' ').replace(/^(Un|Una|Unos|Unas) /, '');
+    if (GIFT_EMOJIS.includes(emo)) thumb(renderer, `g:${emo}`, () => giftMesh(emo), b.querySelector('i'));
+    b.querySelector('span').textContent = rest.join(' ').replace(/^(Un|Una|Unos|Unas) (?!poco)/, '').replace(/^./, (c) => c.toUpperCase());
     b.onclick = () => leaveGift(gft);
     grid.append(b);
   }
@@ -3391,6 +3427,17 @@ $$('[data-jar]').forEach((b) => { b.onclick = () => { b.closest('dialog')?.close
     tray.hidden = true;
     c.run();
   };
+}
+// ¿El toque cayó sobre tu personaje? (`ndc` es el último toque; se compara con la caja del cuerpo en pantalla.)
+const meLo = new THREE.Vector3();
+const meHi = new THREE.Vector3();
+function tappedMe() {
+  if (!me?.group) return false;
+  meLo.copy(me.group.position).project(camera);
+  meHi.copy(me.group.position).setY(me.group.position.y + 1.75).project(camera);
+  if (meLo.z > 1) return false;
+  const h = meHi.y - meLo.y;
+  return h > 0 && ndc.y > meLo.y && ndc.y < meHi.y && Math.abs(ndc.x - (meLo.x + meHi.x) / 2) * camera.aspect < h * 0.2;
 }
 function gesture(g) {
   $('#emote-tray').hidden = true;
@@ -4453,7 +4500,14 @@ $('#photo-save').onclick = async () => {
 };
 $('#walk-photo-btn').onclick = photoMode;
 $('#photo-btn').onclick = photoMode;
-$('#jump-btn').onclick = () => { if (!controls?.jump()) toast('Acá no se puede saltar 🐾', null, true); }; // en la compu, además, con espacio
+// Saltar en el celular: botón propio (o tocar a tu personaje); en la compu, espacio. Con `pointerdown`: así responde al
+// instante y también anda con el otro pulgar en la palanca (en iPhone, con dos dedos no llega el `click`).
+$('#jump-btn').addEventListener('pointerdown', (e) => {
+  e.preventDefault();
+  $('#emote-tray').hidden = true;
+  if (controls?.jump()) haptic(10); else if (!controls?.leap.on) toast('Acá no se puede saltar 🐾', null, true);
+});
+$('#jump-btn').onclick = (e) => { if (e.detail === 0) controls?.jump(); }; // con teclado o lector de pantalla
 $('#photo-share').onclick = sharePhoto;
 $('#photo-again').onclick = () => { $('#photo-dialog').close(); photoMode(); };
 
@@ -5284,6 +5338,10 @@ function gotFind(a) {
   haptic([10, 40, 16]);
   toast(`${f.ic} ${a.name} te trajo ${f.n.charAt(0).toLowerCase()}${f.n.slice(1)}. ${fresh ? f.line : '¡Otra más!'}`, { label: 'Ver', fn: openFinds });
 }
+function foundBar(sel, n, total, word) {
+  $(`${sel} i`).style.setProperty('--p', `${(n / total) * 100}%`);
+  $(`${sel} b`).textContent = `${n} de ${total} ${word}`;
+}
 function openFinds() {
   const names = [...new Set(Object.values(finds).map((x) => x.by).filter(Boolean))];
   const n = Object.keys(finds).length;
@@ -5298,12 +5356,20 @@ function openFinds() {
     const b = document.createElement('b');
     const s = document.createElement('small');
     li.className = got ? '' : 'no';
-    i.textContent = got ? f.ic : '🐾';
-    b.textContent = got ? f.n + (got.n > 1 ? ` ×${got.n}` : '') : 'Todavía no';
-    s.textContent = got ? f.line : 'Sigan paseando';
-    li.append(i, b, s);
-    if (got) ul.prepend(li); else ul.append(li);
+    i.textContent = got ? f.ic : '';
+    thumb(renderer, `f:${f.id}`, () => findMesh(f.id), i);
+    li.append(i);
+    if (got) {
+      b.textContent = f.n + (got.n > 1 ? ` ×${got.n}` : '');
+      s.textContent = f.line;
+      li.append(b, s);
+      ul.prepend(li);
+    } else {
+      li.setAttribute('aria-label', 'Todavía no la encontró');
+      ul.append(li);
+    }
   }
+  foundBar('#finds-bar', n, FINDS.length, 'encontradas');
   $('#finds').showModal();
 }
 // ---------- paseos con historia (stories.js) ----------
@@ -5476,12 +5542,19 @@ async function openStories() {
     const b = document.createElement('b');
     const sm = document.createElement('small');
     li.className = got ? '' : 'no';
-    i.textContent = got ? s.ic : '🐾';
-    b.textContent = got ? s.n : 'Todavía no';
-    sm.textContent = got ? s.line : 'Salgan a pasear';
-    li.append(i, b, sm);
-    if (got) ul.prepend(li); else ul.append(li);
+    i.textContent = s.ic;
+    li.append(i);
+    if (got) {
+      b.textContent = s.n;
+      sm.textContent = s.line;
+      li.append(b, sm);
+      ul.prepend(li);
+    } else {
+      li.setAttribute('aria-label', 'Una historia por vivir');
+      ul.append(li);
+    }
   }
+  foundBar('#stories-bar', n, mod.STORIES.length, 'historias');
   const go = $('#stories-go');
   go.hidden = !walking;
   go.textContent = walking ? `Pedirle a ${walking.name} que te lleve` : '';

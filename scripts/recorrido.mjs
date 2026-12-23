@@ -152,6 +152,7 @@ async function full(b, tag, dev) {
   await p.evaluate(() => document.querySelector('#s-gift').click());
   await wait(p, 800);
   check(tag, 'regalitos: se abre el catálogo', await isOpen(p, '#gifts'));
+  check(tag, 'regalitos: miniaturas en 3D', await p.waitForFunction(() => document.querySelectorAll('#gift-grid img.thumb').length === document.querySelectorAll('#gift-grid button').length, null, { timeout: 15000 * SLOW }).then(() => true, () => false));
   await p.evaluate(() => document.querySelector('#gift-grid button')?.click());
   await wait(p, 2500);
   check(tag, 'regalito dejado', (await toastIs(p, /regalito|ya tiene tu/)) && !(await isOpen(p, '#gifts')), await toastText(p));
@@ -300,14 +301,27 @@ async function full(b, tag, dev) {
   await p.evaluate(() => { const H = window.__huellita; window.__draw = H.renderer.render; H.renderer.render = () => {}; H.controls.placePlayer(new H.THREE.Vector3(16, 0, 26), new H.THREE.Vector3(16, 0, 0)); H.controls.snapFollow(); });
   await wait(p, 400);
   await p.keyboard.press(' ');
-  const up = await p.waitForFunction(() => window.__huellita.controls.leap.y > 0.25, null, { timeout: 8000 * SLOW, polling: 30 }).then(() => true, () => false);
-  const fell = up && await p.waitForFunction(() => window.__huellita.controls.leap.y === 0, null, { timeout: 8000 * SLOW }).then(() => true, () => false);
+  const up = await p.waitForFunction(() => window.__huellita.controls.leap.h > 0.25, null, { timeout: 8000 * SLOW, polling: 30 }).then(() => true, () => false);
+  const fell = up && await p.waitForFunction(() => window.__huellita.controls.leap.on === false, null, { timeout: 8000 * SLOW }).then(() => true, () => false);
   await p.keyboard.down('Shift');
   await p.keyboard.down('w');
   const ran = await p.waitForFunction(() => window.__huellita.controls.player.speed > 5.5, null, { timeout: 10000 * SLOW, polling: 30 }).then(() => true, () => false);
   await p.keyboard.up('w');
   await p.keyboard.up('Shift');
   check(tag, 'saltar con espacio y correr con Shift', up && fell && ran, `sube ${up}, cae ${fell}, corre ${ran}`);
+  // Tocar a tu propio personaje también lo hace saltar (en el celular no hay espacio).
+  await p.waitForFunction(() => window.__huellita.controls.player.speed < 0.1, null, { timeout: 8000 * SLOW }).catch(() => {});
+  await p.evaluate(() => window.__huellita.controls.snapFollow());
+  await wait(p, 500);
+  const spot = await p.evaluate(() => { const H = window.__huellita; const v = H.me.group.position.clone(); v.y += 0.9; H.camera.updateMatrixWorld(); v.project(H.camera); return { x: ((v.x + 1) / 2) * innerWidth, y: ((1 - v.y) / 2) * innerHeight }; });
+  await p.mouse.click(spot.x, spot.y);
+  check(tag, 'tocar a tu personaje lo hace saltar', await p.waitForFunction(() => window.__huellita.controls.leap.on, null, { timeout: 8000 * SLOW, polling: 30 }).then(() => true, () => false));
+  await p.waitForFunction(() => !window.__huellita.controls.leap.on, null, { timeout: 8000 * SLOW }).catch(() => {});
+  if (await p.evaluate(() => getComputedStyle(document.querySelector('#jump-btn')).display !== 'none')) {
+    await p.evaluate(() => document.querySelector('#jump-btn').dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, cancelable: true })));
+    check(tag, 'botón de saltar en el celular', await p.waitForFunction(() => window.__huellita.controls.leap.on, null, { timeout: 8000 * SLOW, polling: 30 }).then(() => true, () => false));
+    await p.waitForFunction(() => !window.__huellita.controls.leap.on, null, { timeout: 8000 * SLOW }).catch(() => {});
+  }
   // Mariposas: hay enjambres y, si te quedás quieto, una se posa en tu cabeza.
   const landedOn = await p.waitForFunction(() => window.__huellita.butterflies, null, { timeout: 15000 * SLOW }).then(async () => {
     await p.evaluate(() => { const H = window.__huellita; H.controls.placePlayer(new H.THREE.Vector3(3, 0, 26), new H.THREE.Vector3(6, 0, 30)); H.controls.snapFollow(); });
@@ -328,6 +342,16 @@ async function full(b, tag, dev) {
   check(tag, 'recordatorios', await p.evaluate(() => document.querySelector('#remind').open && document.querySelectorAll('#remind-pets input').length > 0 && (!document.querySelector('#remind-go').hidden || document.querySelector('#remind-msg').textContent.length > 20)));
   await closeTop(p);
 
+  // El menú: ningún emoji del sistema (íconos propios) y la cruz siempre a la vista, aunque se deslice el contenido.
+  await tap(p, tag, '#hub-btn', 'menú');
+  await wait(p, 600);
+  const menu = await p.evaluate(() => {
+    const h = document.querySelector('#hub'); const b = h.querySelector('.dlg-body'); b.scrollTop = 1e5;
+    const x = h.querySelector('.x').getBoundingClientRect(); const d = h.getBoundingClientRect();
+    return { emoji: (h.textContent.match(/\p{Extended_Pictographic}/gu) || []).join(''), icons: h.querySelectorAll('svg.gi').length, x: x.top >= d.top && x.bottom < d.top + 80 && x.right <= innerWidth, wide: b.scrollWidth <= b.clientWidth + 1 };
+  });
+  check(tag, 'menú con íconos propios y cruz fija', !menu.emoji && menu.icons > 12 && menu.x && menu.wide, JSON.stringify(menu));
+  await closeTop(p);
   // Hoy, lista con búsqueda, Prado, gestos.
   await hub(p, tag, '[data-today]', 'Hoy');
   await wait(p, 700);
@@ -665,7 +689,8 @@ async function full(b, tag, dev) {
   await p.evaluate(() => { const H = window.__huellita; H.controls.placePlayer(new H.THREE.Vector3(-2, 0, 36), new H.THREE.Vector3(-2, 0, 60)); H.controls.snapFollow(); });
   const wingAct = await p.waitForFunction(() => document.querySelector('#act-btn')?.dataset.kind === 'wings', null, { timeout: 15000 * SLOW }).then(() => true, () => false);
   if (wingAct) await p.evaluate(() => document.querySelector('#act-btn').click());
-  await wait(p, 600);
+  // Toma carrera antes de levantar vuelo.
+  await p.waitForFunction(() => window.__huellita.wings?.flying && !window.__huellita.moves?.on, null, { timeout: 25000 * SLOW }).catch(() => {});
   // (El vuelo se adelanta a mano: con el emulador serían minutos.)
   const wing = await p.evaluate(() => {
     const W = window.__huellita.wings; if (!W?.flying) return null;
@@ -678,6 +703,7 @@ async function full(b, tag, dev) {
     r.end = W.mode; r.free = !document.body.classList.contains('sleighing');
     return r;
   });
+  await p.waitForFunction(() => !window.__huellita.moves?.on && !window.__huellita.controls.held, null, { timeout: 25000 * SLOW }).catch(() => {});
   check(tag, 'piso 99: volar con las alas de monarca y volver', wingAct && !!wing && wing.mode === 'fly' && wing.y > 6 && wing.hud && wing.dive && wing.end === 'parked' && wing.free, JSON.stringify(wing));
   // Navidad: el trineo del piso 99 (valle infinito). Se ofrece al lado y el valle está nevado.
   if (await p.evaluate(() => !!window.__huellita.xmas?.rideUp)) {

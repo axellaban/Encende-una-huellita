@@ -1,0 +1,6 @@
+<!doctype html><meta charset="utf-8" /><title>Íconos</title>
+<style>body{background:#4a1734;color:#fbeedd;font:12px sans-serif;display:grid;grid-template-columns:repeat(12,1fr);gap:10px;margin:14px}div.c{display:grid;justify-items:center;gap:4px}.gi{width:64px;height:64px}</style>
+<script type="module">
+import { icon, ICONS } from '/src/icons.js';
+for (const n of ICONS) { const d = document.createElement('div'); d.className = 'c'; d.append(icon(n), n); document.body.append(d); }
+</script>

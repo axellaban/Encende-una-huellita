@@ -77,12 +77,12 @@
     <div class="joy-ghost" id="joy-ghost" aria-hidden="true" hidden><i></i><span>Arrastrá acá<br />para caminar</span></div>
     <!-- un solo botón de acción según lo que tengas cerca, y los gestos -->
     <button class="act-btn" id="act-btn" aria-label="Gestos y frases"><span class="ic" id="act-ic">🤍</span><span class="lbl" id="act-lbl">Gestos</span></button>
+    <button class="emote-btn hop-btn" id="jump-btn" aria-label="Saltar">⬆️</button>
     <button class="emote-btn snow-btn" id="snow-btn" aria-label="Tirar una bola de nieve" title="Bola de nieve (tecla B)" hidden>❄️</button>
     <button class="emote-btn" id="emote-btn" aria-label="Gestos y frases" hidden>🤍</button>
     <div class="emote-tray" id="emote-tray" hidden>
       <div class="emotes" id="emotes"></div>
       <div class="sayings" id="sayings"></div>
-      <button class="btn small wide" id="jump-btn">⬆️ Saltar</button>
       <button class="btn primary small wide" id="photo-btn">📸 Sacar una foto en el jardín</button>
     </div>
     <div class="glow-toast" id="glow-toast" hidden></div>
@@ -243,7 +243,7 @@
       <h2>Te damos la <em>bienvenida</em></h2>
       <p class="sub">Un jardín tranquilo para recordar a las mascotas que amamos.</p>
       <ul class="steps">
-        <li><span>👆</span><div><b>Caminá.</b> Apoyá el pulgar a la izquierda y arrastrá (o tocá el piso). A la derecha, deslizá para mirar.</div></li>
+        <li><span>👆</span><div><b>Caminá.</b> Apoyá el pulgar a la izquierda y arrastrá (o tocá el piso). A la derecha, deslizá para mirar. Con la flecha (o tocándote) saltás.</div></li>
         <li><span>🕯️</span><div><b>Encendé una vela.</b> Acercate a un marco y tocá el botón grande de abajo (o la foto): vela, flores y su libro.</div></li>
         <li><span>🖼️</span><div><b>Dale un lugar.</b> Tocá un marco libre para sumar a tu mascota.</div></li>
         <li><span>🐾</span><div><b>Sacalo a pasear.</b> Su espíritu te acompaña y juega en el Prado.</div></li>
@@ -278,10 +278,10 @@
             <label><input type="radio" name="species" value="otro" /><span><i>🐾</i>Otro</span></label>
           </fieldset>
           <div class="row2">
-            <label class="field">🎂 Cumpleaños o llegada
+            <label class="field"><span>🎂 Cumpleaños o llegada</span>
               <input name="birthday" type="date" />
             </label>
-            <label class="field">🌈 Día que partió
+            <label class="field"><span>🌈 Día que partió</span>
               <input name="passedDay" type="date" />
             </label>
           </div>
@@ -453,19 +453,25 @@
     <dialog class="modal hub" id="hub" aria-label="Menú">
       <div class="hub-grab" aria-hidden="true"><span></span></div>
       <div class="hub-head">
-        <button class="chip" id="me-chip" title="Cambiar tu nombre y personaje"><span class="avatar" id="me-initial">·</span><span id="me-name">…</span>&nbsp;✏️</button>
-        <span class="chip here-chip"><i class="dot"></i><b id="here">1</b>&nbsp;<span>acá ahora</span></span>
-        <button class="chip round-chip" id="hub-music" aria-pressed="false" aria-label="Música">🎵</button>
+        <button class="hub-me" id="me-chip" title="Cambiar tu nombre y personaje"><span class="avatar" id="me-initial">·</span><span class="hub-hi"><b id="me-name">…</b><small>Tu nombre y personaje</small></span></button>
+        <span class="here-chip"><i class="dot"></i><b id="here">1</b><span>acá ahora</span></span>
+        <button class="hub-round" id="hub-music" aria-pressed="false" aria-label="Música">🎵</button>
+        <button class="hub-round x" data-close aria-label="Cerrar">✕</button>
       </div>
+      <div class="hub-pets" id="hub-pets">
+        <button class="hub-pet" data-featured><img id="hub-star" alt="" /><span><small>Visitar a</small><b class="featured-name">Luca</b></span></button>
+        <button class="hub-pet" id="hub-mine" hidden><img alt="" /><span><small>Visitar a</small><b></b></span></button>
+        <button class="hub-pet add" data-then="add"><i>＋</i><span><b>Sumar mascota</b></span></button>
+      </div>
+      <button class="hub-today" data-today>
+        <svg class="ring" viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="21" /><circle class="fill" id="hub-ring" cx="24" cy="24" r="21" pathLength="100" /></svg><b class="today-count">0/4</b>
+        <span><b>Hoy en el jardín</b><small id="hub-next">Gestos chiquitos que hacen brillar su lugar</small></span><i class="go" aria-hidden="true"></i>
+      </button>
       <div class="hub-grid">
         <button data-list="all"><span class="ic">🐾</span><span>Huellitas</span></button>
-        <button data-featured><span class="ic">🕯️</span><span>Visitar</span></button>
-        <button data-today><span class="ic">✨<i class="badge today-count">0/4</i></span><span>Hoy</span></button>
-        <button class="hub-add" data-then="add"><span class="ic">＋</span><span>Sumar mascota</span></button>
-        <button data-then="floors"><span class="ic">🛗</span><span>Piso <b class="floor-num">1</b></span></button>
         <button data-then="meadow"><span class="ic">🌼</span><span>Prado</span></button>
+        <button data-then="floors"><span class="ic">🛗</span><span>Piso <b class="floor-num">1</b></span></button>
         <button data-then="photo"><span class="ic">📸</span><span>Foto</span></button>
-        <button data-then="options"><span class="ic">⚙️</span><span>Opciones</span></button>
       </div>
       <p class="hub-sub">Para el corazón</p>
       <div class="hub-row">
@@ -474,17 +480,20 @@
         <button data-then="farolillo"><span>🏮</span>Un farolillo</button>
         <button data-then="comfort"><span>💌</span>Consuelo</button>
       </div>
-      <div class="hub-links">
-        <button data-then="me">👤 Mi nombre y personaje</button>
-        <button data-list="waiting">🌙 Esperando una vela</button>
-        <button data-list="birthday">🎂 Cumpleaños</button>
-        <button data-then="remind" id="remind-item">🔔 Recordatorios</button>
-        <button data-then="stories" id="stories-item" hidden>🐾 <span>Nuestros paseos</span></button>
-        <button data-then="finds" id="finds-item" hidden>🧺 <span id="finds-label">Lo que me trajo</span></button>
-        <button data-then="places" id="places-item" hidden>🗺️ Mapa de mis viajes</button>
-        <button data-then="help">💡 Cómo funciona</button>
-        <button data-then="home">🚪 Volver a la entrada</button>
-        <button data-then="install" id="install-item" hidden>📲 Agregar a la pantalla de inicio</button>
+      <p class="hub-sub">Recuerdos y fechas</p>
+      <div class="hub-row">
+        <button data-then="stories" id="stories-item" hidden><span>🐶</span>Nuestros paseos</button>
+        <button data-then="finds" id="finds-item" hidden><span>🧺</span>Lo que me trajo</button>
+        <button data-then="places" id="places-item" hidden><span>🗺️</span>Mapa de mis viajes</button>
+        <button data-then="remind" id="remind-item"><span>🔔</span>Recordatorios</button>
+        <button data-list="birthday"><span>🎂</span>Cumpleaños</button>
+        <button data-list="waiting"><span>🌙</span>Esperan una vela</button>
+      </div>
+      <div class="hub-foot">
+        <button data-then="options"><span>⚙️</span>Opciones</button>
+        <button data-then="help"><span>💡</span>Cómo funciona</button>
+        <button data-then="home"><span>🚪</span>Entrada</button>
+        <button data-then="install" id="install-item" hidden><span>📲</span>Instalar</button>
       </div>
     </dialog>
     <!-- ---------- el mapa de los viajes en trineo ---------- -->
@@ -500,6 +509,7 @@
       <button class="x" data-close aria-label="Cerrar">✕</button>
       <h2><em id="finds-title">Lo que me trajo</em></h2>
       <p class="lead" id="finds-sub"></p>
+      <div class="found" id="finds-bar"><i></i><b></b></div>
       <ul id="finds-list"></ul>
     </dialog>
     <!-- ---------- recordatorios ---------- -->
@@ -518,22 +528,39 @@
       <button class="x" data-close aria-label="Cerrar">✕</button>
       <h2><em id="stories-title">Nuestros paseos</em></h2>
       <p class="lead" id="stories-sub"></p>
+      <div class="found" id="stories-bar"><i></i><b></b></div>
       <ul id="stories-list"></ul>
       <button class="btn wide" id="stories-go" hidden></button>
     </dialog>
     <!-- ---------- más opciones ---------- -->
     <dialog class="modal small-modal" id="menu">
       <button class="x" data-close aria-label="Cerrar">✕</button>
-      <p class="eyebrow">Ajustes</p>
       <h2><em>Opciones</em></h2>
+      <h4 class="grp">Sonido</h4>
       <div class="menu-list">
-        <label class="toggle"><span>🎵 Música</span><input type="checkbox" id="opt-music" /><i></i></label>
-        <label class="toggle"><span>🦗 Sonidos del jardín</span><input type="checkbox" id="opt-sounds" checked /><i></i></label>
-        <label class="toggle"><span>🎨 Estilo acuarela</span><input type="checkbox" id="opt-watercolor" /><i></i></label>
-        <label class="toggle" id="row-choques"><span>💥 Choques del trineo (con turbo)</span><input type="checkbox" id="opt-choques" /><i></i></label>
-        <label class="toggle"><span>🎄 Navidad (nieve, árbol y renos)</span><input type="checkbox" id="opt-navidad" /><i></i></label>
+        <label class="toggle"><span class="t-ic">🎵</span><span class="t-tx">Música<small>La cajita de música del jardín</small></span><input type="checkbox" id="opt-music" /><i></i></label>
+        <label class="toggle"><span class="t-ic">🦗</span><span class="t-tx">Sonidos<small>Pasos, agua, viento y grillos</small></span><input type="checkbox" id="opt-sounds" checked /><i></i></label>
+      </div>
+      <h4 class="grp">El jardín</h4>
+      <div class="menu-list">
         <div class="quality">
-          <span>✨ Calidad gráfica</span>
+          <span><span class="t-ic">🌗</span>Cielo</span>
+          <div class="seg tiles" id="opt-sky">
+            <button data-sky="auto"><i>🕰️</i>Según la hora</button>
+            <button data-sky="day"><i>☀️</i>Día</button>
+            <button data-sky="sunset"><i>🌅</i>Atardecer</button>
+            <button data-sky="night"><i>🌙</i>Noche</button>
+            <button data-sky="meteors"><i>🌠</i>Estrellas</button>
+          </div>
+        </div>
+        <label class="toggle"><span class="t-ic">🎄</span><span class="t-tx">Navidad<small>Nieve, árbol gigante y renos</small></span><input type="checkbox" id="opt-navidad" /><i></i></label>
+        <label class="toggle" id="row-choques"><span class="t-ic">💥</span><span class="t-tx">Choques del trineo<small>Sólo con el turbo sostenido</small></span><input type="checkbox" id="opt-choques" /><i></i></label>
+        <label class="toggle"><span class="t-ic">🙈</span><span class="t-tx">Modo tranquilo<small>Pasear sin ver a otras personas</small></span><input type="checkbox" id="opt-quiet" /><i></i></label>
+      </div>
+      <h4 class="grp">Imagen</h4>
+      <div class="menu-list">
+        <div class="quality">
+          <span><span class="t-ic">✨</span>Calidad gráfica</span>
           <div class="seg" id="opt-quality">
             <button data-q="auto">Auto</button>
             <button data-q="ultra" id="q-ultra" hidden>Ultra</button>
@@ -543,17 +570,7 @@
           </div>
           <small class="quality-status" id="quality-status">Auto empieza en Alta y se ajusta sólo si hace falta.</small>
         </div>
-        <div class="quality">
-          <span>🌗 Cielo del jardín</span>
-          <div class="seg" id="opt-sky">
-            <button data-sky="auto">Según la hora</button>
-            <button data-sky="day">Día</button>
-            <button data-sky="sunset">Atardecer</button>
-            <button data-sky="night">Noche</button>
-            <button data-sky="meteors">Estrellas</button>
-          </div>
-        </div>
-        <label class="toggle"><span>🙈 Modo tranquilo (ocultar visitantes)</span><input type="checkbox" id="opt-quiet" /><i></i></label>
+        <label class="toggle"><span class="t-ic">🎨</span><span class="t-tx">Estilo acuarela<small>Como pintado a mano</small></span><input type="checkbox" id="opt-watercolor" /><i></i></label>
       </div>
       <p class="menu-foot" id="menu-foot"></p>
     </dialog>
@@ -614,8 +631,8 @@
         <label class="photo-drop small-drop"><input type="file" accept="image/*" id="edit-photo" class="sr" /><img id="edit-preview" alt="" /><span class="photo-change">Cambiar foto</span></label>
         <label class="field">Nombre<input name="name" maxlength="30" required /></label>
         <div class="row2">
-          <label class="field">🎂 Cumpleaños o llegada<input name="birthday" type="date" /></label>
-          <label class="field">🌈 Día que partió<input name="passedDay" type="date" /></label>
+          <label class="field"><span>🎂 Cumpleaños o llegada</span><input name="birthday" type="date" /></label>
+          <label class="field"><span>🌈 Día que partió</span><input name="passedDay" type="date" /></label>
         </div>
         <label class="field">Unas palabras<textarea name="message" maxlength="200" rows="3"></textarea></label>
         <div class="look" id="edit-look"></div>
