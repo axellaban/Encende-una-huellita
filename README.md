@@ -95,6 +95,8 @@ ofrenda, encendé una vela, dejá flores y firmá su libro de visitas.
   lado, subir bien alto, hacer la vuelta al mundo y piruetas, y juntar estrellas en el cielo (y otro en el piso 99, para volar por un valle nevado infinito de montañas y
   cascadas), un **lago de hielo para patinar**, un **trencito a vapor** que da la vuelta con chocolate y las fotos de todos, y un **pueblito** de casitas con ventanas encendidas alrededor del
   jardín y en las afueras, con humo en las chimeneas.
+- **El resto del año, el mundo de afuera es verde**: las mismas montañas y lugares con nombre, con nieve sólo en las cumbres, lagos donde
+  las mascotas nadan, casitas con techo de pasto a las que se puede entrar, arcos gigantes de cempasúchil y un valle de farolitos.
 - **El jardín vive**: amanece y anochece con la hora de tu reloj (en Opciones → «Cielo del jardín» se puede elegir otra); paseando, tu
   mascota olfatea algo, escarba y **te trae cositas** que quedan guardadas en «Lo que me trajo»; en la nieve se pueden **tirar bolas de
   nieve** (❄️ o la tecla B) y, si andás mucho afuera, **te da frío**: se te pasa junto al fuego, en una casita o con un chocolate.

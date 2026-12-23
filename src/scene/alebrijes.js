@@ -438,7 +438,8 @@ export function createAlebrije(kind = KINDS[0]) {
 // ---------- el camino de pétalos ----------
 // Pétalos de cempasúchil encendidos que van apareciendo en el suelo delante tuyo, hacia donde está lo que falta conocer. Un
 // solo dibujo; se corren solos (cada uno está fijo en el mundo hasta que queda atrás).
-export function createPetalTrail(scene, { max = 130, ground }) {
+// `gap`: metros entre pétalo y pétalo; `bold`: cuánto más grandes y encendidos (la primera visita los necesita bien a la vista).
+export function createPetalTrail(scene, { max = 130, ground, gap = 0.42, bold = 1 }) {
   const g = new THREE.InstancedBufferGeometry();
   const q = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
   g.setAttribute('position', q.attributes.position);
@@ -461,8 +462,8 @@ export function createPetalTrail(scene, { max = 130, ground }) {
         vQ = position.xz * 2.0;
         vA = uK * smoothstep(0.0, 0.6, age) * smoothstep(2.0, 6.0, d) * (1.0 - smoothstep(48.0, 62.0, d));
         // Una ola de luz que corre hacia adelante: dice para dónde es.
-        vA *= 0.5 + 0.9 * pow(0.5 + 0.5 * sin(d * 0.42 - uTime * 3.2), 4.0);
-        float s = (0.3 + 0.24 * fract(aAt.w * 7.0)) * smoothstep(0.0, 0.5, age) * (1.0 + smoothstep(20.0, 60.0, d));
+        vA *= ${(0.5 + (bold - 1) * 0.7).toFixed(2)} + 0.9 * pow(0.5 + 0.5 * sin(d * 0.42 - uTime * 3.2), 4.0);
+        float s = (0.3 + 0.24 * fract(aAt.w * 7.0)) * ${bold.toFixed(2)} * smoothstep(0.0, 0.5, age) * (1.0 + smoothstep(20.0, 60.0, d));
         float a = aAt.w * 40.0 + sin(uTime * 0.7 + aAt.w * 30.0) * 0.3;
         vec3 p = vec3(position.x * cos(a) + position.z * sin(a), 0.0, position.z * cos(a) - position.x * sin(a)) * s + aAt.xyz;
         p.y += (1.0 - smoothstep(0.0, 0.9, age)) * 1.4;
@@ -490,6 +491,7 @@ export function createPetalTrail(scene, { max = 130, ground }) {
   mesh.visible = false;
   mesh.userData.noSnow = mesh.userData.noAO = mesh.userData.noSun = true;
   scene.add(mesh);
+  const wide = bold > 1 ? 0.8 : 1.5; // cuánto serpentea
   let i = 0;
   let reach = 0; // hasta dónde ya se sembró (metros desde donde estás)
   let last = null;
@@ -514,10 +516,10 @@ export function createPetalTrail(scene, { max = 130, ground }) {
       reach = Math.max(4, reach - Math.hypot(me.x - from.x, me.z - from.z));
       from.copy(me);
       // De a pocos por cuadro: el camino se va dibujando hacia adelante.
-      const top = Math.min(58, D - 4);
+      const top = Math.min(58, D - 4 / bold);
       for (let n = 0; n < 3 && reach < top; n++) {
-        reach += 0.42 + reach * 0.004;
-        const side = Math.sin((me.x * dz - me.z * dx) / D * 0.07 + (reach + me.x * 0.7 + me.z * 0.7) * 0.11) * 1.5 + (Math.random() - 0.5) * 1.5;
+        reach += gap + reach * 0.004;
+        const side = Math.sin((me.x * dz - me.z * dx) / D * 0.07 + (reach + me.x * 0.7 + me.z * 0.7) * 0.11) * wide + (Math.random() - 0.5) * wide;
         const x = me.x + (dx / D) * reach + (dz / D) * side;
         const z = me.z + (dz / D) * reach - (dx / D) * side;
         at.setXYZW(i, x, ground(x, z) + 0.06, z, Math.random());

@@ -17,7 +17,7 @@ const URL0 = process.argv[2] || 'http://localhost:8787';
 const ONLY = (process.argv[3] || 'celular,se,acostado,compu,demo,guardado,sinwebgl').split(',');
 const GL = ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'];
 const CHROME = process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : {};
-// RECORRIDO_URL='navidad=0&hora=16': lo mismo pero fuera de temporada (el mundo de afuera en verde).
+// RECORRIDO_URL='navidad=0': lo mismo pero fuera de temporada (el mundo de afuera en verde).
 const EXTRA = process.env.RECORRIDO_URL ? `&${process.env.RECORRIDO_URL}` : '';
 const PHOTO = path.join(ROOT, 'public/huellitas/luca-2.jpg');
 
@@ -293,7 +293,7 @@ async function full(b, tag, dev) {
   if (invited) await tap(p, tag, '#act-btn', 'seguir a tu mascota');
   const told = await p.waitForFunction(() => window.__huellita.stories?.on && document.querySelector('#story-line')?.textContent.length > 4 && document.body.classList.contains('story'), null, { timeout: 40000 * SLOW }).then(() => true, () => false);
   const petals = await p.evaluate(() => !!window.__huellita.scene.getObjectByName('pasos-de-luz'));
-  check(tag, 'paseo con historia: te invita y empieza', invited && told, `invita ${invited}, empieza ${told}`);
+  check(tag, 'paseo con historia: te invita y empieza', invited && told, invited && told ? '' : await p.evaluate(() => { const H = window.__huellita; const c = H.spirits.companion; const P = H.controls.player; return JSON.stringify({ mascota: c?.state, a: c && +c.pos.distanceTo(P.pos).toFixed(1), quieto: !P.moving, ficha: !document.querySelector('#sheet').hidden, hoja: document.querySelector('dialog[open]')?.id, boton: document.querySelector('#act-btn').dataset.kind, escena: H.moves?.on, adentro: H.indoors?.on, sentado: H.me?.sitting, patina: H.controls.skating, cuerpo: document.body.className, donde: P.pos.toArray().map((v) => +v.toFixed(1)) }); }));
   check(tag, 'pasos de cempasúchil armados', petals);
   await p.evaluate(() => { window.__huellita.renderer.render = window.__draw; });
   await tap(p, tag, '#walk-stop', 'terminar el paseo');

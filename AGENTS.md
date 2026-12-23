@@ -101,6 +101,7 @@ Node 22. Sin dependencias de servidor (sólo `three` y `vite`).
   - **Primera visita** (23/12, `#hello` y `src/firststeps.js`): una hoja corta con tres caminos (sumar a tu mascota, una vela a la destacada, recorrer) y después **un
     renglón por vez** en `#hint`, que se va al hacerlo: caminar, mirar, el botón que cambia, saltar y los pétalos hasta la plazoleta. Se guarda en `huellita.pasos`
     ('ok' = terminado). «Cómo funciona» (`#help`) sigue en el menú. Si sumás algo que tape la pantalla, agregalo a `busy` en `setupFirstSteps`.
+    Los pétalos son los del alebrije (`createPetalTrail`) más juntos y encendidos (`gap`, `bold`) y van derecho al árbol: se tienen que ver enteros desde el salón.
   - **Interfaz "modo juego"** (casi nada fijo en pantalla): arriba a la derecha `#hub-btn` abre la hoja
     de menú `#hub` (íconos grandes; ahí están "acá ahora", tu personaje, la música y todo lo que era
     la barra de abajo, que ya no existe). Abajo a la derecha, **un solo botón de acción** (`#act-btn`):
@@ -225,7 +226,7 @@ Node 22. Sin dependencias de servidor (sólo `three` y `vite`).
     con su resorte. Desde afuera: `me.smile(k)`, `me.feel('ternura', segundos)`, `me.mood` y `me.gaze` (a dónde mira). `faceTick` en `main.js` decide.
   - **Pasos con luz** (`petalsteps.js` + `petalNote` en `audio.js`): cada pisada deja una florcita de cempasúchil que se abre y se apaga sola, tuya y de tu mascota.
   - **Paseos con historia** (22/12, `src/stories.js`, se baja recién al invitarte; `src/paths.js` busca el camino): después de ~70 s de paseo tu
-    mascota te invita (botón «Seguir a …») y te lleva a un lugar donde pasa algo chiquito: `vela`, `lucecita`, `semilla`, `rincon`, `monarca`. **Sin
+    mascota te invita (botón «Seguir a …»; si te quedaste quieto y se fue a jugar, `AT_PLAY`, vuelve corriendo a buscarte) y te lleva a un lugar donde pasa algo chiquito: `vela`, `lucecita`, `semilla`, `rincon`, `monarca`. **Sin
     ganar ni perder, sin puntos ni apuro**. Cada historia es un `function*` que se avanza por cuadro con ayudas `s.*` (`lead`, `ask`, `say`, `frame`,
     `closeUp`…). La mascota obedece en el estado `led` (`spirits.direct(cue)`). Mientras dura, `computeAction` sólo ofrece lo de la historia y
     `body.story` esconde el resto. La flor que plantás queda (`huellita.flores`); las que viste, en `huellita.paseos` (menú → Paseos). Para
@@ -511,7 +512,7 @@ Node 22. Sin dependencias de servidor (sólo `three` y `vite`).
     compartidos con la Navidad. Las casas y los ciervos salen del paquete de Navidad, que se baja **después de entrar** (`bringVillage` en `main.js` → `xmas.addKit`): las
     casas suben del suelo; el lugar ya está reservado desde el armado (`planVillage` en `village.js`). `greenPlaces()` cambia ícono y frase de lagos y arcos. Las casitas
     por dentro (`winter()` en `chalet.js` e `indoors.js`): arbolito en flor y macetas en vez de árbol y regalos. Se prueba con `?navidad=0&hora=16`; el recorrido, con
-    `RECORRIDO_URL='navidad=0&hora=16'`. Trineo, patinar, fogata, pingüinos y trencito siguen siendo sólo de Navidad.
+    `RECORRIDO_URL='navidad=0'`. Trineo, patinar, fogata, pingüinos y trencito siguen siendo sólo de Navidad.
   - **Día y noche según la hora** (22/12, `src/scene/daylight.js`): `dayAt(hora, base, out)` mezcla paletas (amanecer 5.3-7, día, tarde
     dorada, hora azul, noche 21.3-5.3) sobre la paleta de noche `NIGHT` de `heaven.js`; `heaven.setHour(h, instantáneo, estrellas)` pasa el
     tiempo rápido. `syncHour` en `main.js` lee el reloj cada 20 s; Opciones → «Cielo del jardín» (`huellita.sky`: auto, day, sunset, night,

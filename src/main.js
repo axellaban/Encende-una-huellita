@@ -2801,7 +2801,7 @@ function setupFirstSteps() {
   firstSteps = createFirstSteps({
     store, coarse, controls, hint: $('#hint'), text: $('#hint-text'), button: $('#act-btn'), action: () => actionNow, goal: firstGoal,
     busy: () => !introDone || !sheetEl.hidden || !!obit || !!document.querySelector('dialog[open]') || sleighing || !!moves?.on || !!stories?.on || !!indoors?.on || controls.held || controls.mode !== 'follow' || document.body.classList.contains('riding') || document.body.classList.contains('photo-mode'),
-    trail: () => import('./scene/alebrijes.js').then((m) => m.createPetalTrail(scene, { max: 90, ground: (x, z) => (world.colliders.up ? 0 : groundY(x, z)) })),
+    trail: () => import('./scene/alebrijes.js').then((m) => m.createPetalTrail(scene, { max: 110, gap: 0.24, bold: 1.35, ground: (x, z) => (world.colliders.up ? 0 : groundY(x, z)) })),
   });
   // Ya conocía el jardín antes de que existieran los primeros pasos.
   if (store.get('huellita.welcomed') && !store.get('huellita.pasos')) firstSteps.known();
@@ -5696,6 +5696,7 @@ async function regrow() {
     }
   } catch { /* sin conexión: las vemos la próxima */ }
 }
+const AT_PLAY = new Set(['idle', 'wander', 'watch', 'explore', 'dig', 'bow', 'zoomies', 'chase', 'wrestle', 'tug', 'roll', 'tailchase', 'rest', 'butterfly']);
 function storyTick(dt, t, P) {
   for (const f of grown) {
     const d = f.pos.distanceTo(P.pos);
@@ -5712,13 +5713,17 @@ function storyTick(dt, t, P) {
     // Te mira, baja las patas de adelante, da un saltito: "¿venís?".
     if (c.state === 'follow' || c.state === 'led') {
       if (P.moving) spirits.direct(null);
+      else if (c.pos.distanceTo(P.pos) > 2.6) spirits.direct({ goal: { x: P.pos.x, z: P.pos.z, speed: 5, stop: 1.3 }, look: new THREE.Vector3(P.pos.x, P.pos.y + 1.2, P.pos.z), excite: 1, face: 'alegria' });
       else spirits.direct({ goal: { x: c.pos.x, z: c.pos.z, stop: 2, face: P.pos }, want: inviteT % 5 > 2.6 ? { bow: true } : { tilt: true }, look: new THREE.Vector3(P.pos.x, P.pos.y + 1.2, P.pos.z), excite: 1, face: 'picara' });
     }
     return;
   }
   if (!sheetEl.hidden || document.querySelector('dialog[open]')) return;
   inviteIn -= dt;
-  if (inviteIn > 0 || c.state !== 'follow' || c.pos.distanceTo(P.pos) > 5) return;
+  // Si te quedaste quieto y se fue a jugar con las demás, a los pocos segundos vuelve corriendo a buscarte.
+  const back = inviteIn < -5 && AT_PLAY.has(c.state) && c.pos.distanceTo(P.pos) < 30 && !P.moving;
+  if (inviteIn > 0 || !((c.state === 'follow' && c.pos.distanceTo(P.pos) <= 5) || back)) return;
+  if (back) spirits.direct({ goal: { x: P.pos.x, z: P.pos.z, speed: 5, stop: 1.3 }, excite: 1, face: 'alegria' });
   inviteT = 24;
   loadStories().catch(() => {});
   petVoice(c.kind);

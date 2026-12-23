@@ -87,7 +87,15 @@ export function createFirstSteps({ store, hint, text, button, coarse, controls, 
         way = goal().way.map((q) => ({ ...q }));
         if (!petals) trail().then((p) => { petals = p; }, () => {});
       }
-      while (way?.length > 1 && Math.hypot(way[0].x - P.x, way[0].z - P.z) < 5) way.shift();
+      // Al llegar a un punto, o si el que sigue queda derecho (así el camino se ve entero desde el salón), se va directo.
+      while (way?.length > 1) {
+        const [a, b] = way;
+        const da = Math.hypot(a.x - P.x, a.z - P.z);
+        const db = Math.hypot(b.x - P.x, b.z - P.z) || 1;
+        const straight = db > da && ((a.x - P.x) * (b.x - P.x) + (a.z - P.z) * (b.z - P.z)) / (da * db || 1) > 0.985;
+        if (da >= 5 && !straight) break;
+        way.shift();
+      }
       if (age > S.max) next();
     },
   };
