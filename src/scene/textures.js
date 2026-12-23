@@ -637,7 +637,20 @@ function drawGrass() {
     g.fillStyle = gr;
     g.beginPath(); g.arc(x, y, r, 0, Math.PI * 2); g.fill();
   }
-  noise(g, 512, 512, ['#56783f', '#425e34', '#608448', '#38522c', '#6e9450'], 4200, 3.5);
+  // Hojitas echadas para cualquier lado (con cuadraditos, de cerca parecía pixelado). Un solo relleno por color.
+  for (const tone of ['#4c6c39', '#425e34', '#567a41', '#38522c', '#628848']) {
+    g.fillStyle = tone;
+    g.beginPath();
+    for (let i = 0; i < 620; i++) {
+      const x = Math.random() * 512;
+      const y = Math.random() * 512;
+      const r = 1.6 + Math.random() * 2.6;
+      const a = Math.random() * Math.PI;
+      g.moveTo(x + Math.cos(a) * r, y + Math.sin(a) * r);
+      g.ellipse(x, y, r, r * 0.42, a, 0, Math.PI * 2);
+    }
+    g.fill();
+  }
   // Brizna pintada a mano y puntitos de polen dorado.
   g.lineWidth = 1.6;
   for (let i = 0; i < 900; i++) {

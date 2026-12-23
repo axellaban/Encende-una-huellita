@@ -317,6 +317,8 @@ Node 22. Sin dependencias de servidor (sólo `three` y `vite`).
     hojitas). Si sumás algo instanciado grande, medilo así. Papel picado con fibra y trasluz (`picadoMaterial`, bajo `setUltraFlowers`).
     (f) Obituario (`styles.css`, al final): viñeta cálida, nombre dorado, años con filetes, barra y flechas de vidrio con borde dorado, vela encendida
     que respira y motas de luz que suben (sólo con mouse: se apagan en celular y con `prefers-reduced-motion`).
+    **`applySurfaces` tiene que llevarse también el código propio del material** (`onBeforeCompile`; `Material.copy` no lo trae): sin eso el suelo perdía
+    el cauce y en Ultra **tapaba el río del jardín** (23/12; lo cuida `src/ultra.test.js`). Lo que se cambie en el suelo hay que mirarlo también en Ultra.
     **`applySurfaces` tiene que copiar `emissiveMap`** al pasar de Lambert a Standard: sin eso el emisivo blanco de
     las maderas se volvía un brillo parejo y las paredes salían lavadas (bug del 9/12, ya corregido). También los pilares del arco de entrada (`kit.gate_pillar`: una malla con dos materiales, fuste pintado y
     piedra; `split` en la cabecera de `models.bin` marca dónde cambia, y `boxUV` en `ultra.js` le da UV). El kit llega por `buildHall(..., kit)` y `createCozy(..., kit)` → `buildRiver({ kit })`. Los materiales de esas piezas son **copias** con `vertexColors` (`withAO` en
@@ -535,6 +537,8 @@ Node 22. Sin dependencias de servidor (sólo `three` y `vite`).
     tarjeta pasa su giro (`vLfR`) para que la dirección acompañe. `puffs` parte cada nube en racimos (luz arriba, sombra abajo): es lo que
     las hace ver esculpidas. El corazón oscuro lleva hojas estampadas (si no, se veía una bola lisa). `createTreePool` es el pool
     instanciado del jardín y del mundo abierto. `uFrost`/`setFrost(true)` (antes de `buildWorld`) escarcha todo en Navidad.
+    **El suelo donde no llega el pasto** toma el color de la pradera vista de lejos (`gFar` en `groundMat`, `world.js`; se mide contra el promedio de la
+    textura porque la de Ultra es más oscura). Sin eso, a 35 m quedaba marrón y pelado.
     (2) **Pradera** (`meadow.js`, `createMeadow`): **un solo dibujo** de matas que acompaña a la cámara; cada mata está fija en el mundo y al
     quedar atrás reaparece adelante (`round` en el shader), dos tamaños de baldosa (cerca tupida, lejos rala). Dónde crece sale de una
     mascarita de 128x128 (alto y verdor) que se completa de a poco (1,6 ms por cuadro) con `grows()` de `world.js`: si sumás algo al suelo,

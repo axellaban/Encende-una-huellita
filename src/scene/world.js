@@ -813,12 +813,13 @@ export function buildWorld(scene, tier, kit = null) {
   grassTex.repeat.set(55, 55);
   const groundMat = new THREE.MeshLambertMaterial({ map: grassTex, color: '#cee0b8' });
   groundMat.onBeforeCompile = (sh) => {
+    sh.uniforms.uFrost = uFrost;
     sh.vertexShader = `varying vec3 vGroundW;\n${sh.vertexShader}`.replace(
       '#include <worldpos_vertex>',
       '#include <worldpos_vertex>\nvGroundW = (modelMatrix * vec4(transformed, 1.0)).xyz;',
     );
     // Donde corre el río no hay pasto: el cauce (river.js) está más abajo.
-    sh.fragmentShader = `varying vec3 vGroundW;\n${sh.fragmentShader}`.replace(
+    sh.fragmentShader = `uniform float uFrost;\nvarying vec3 vGroundW;\n${sh.fragmentShader}`.replace(
       '#include <map_fragment>',
       `if (abs(vGroundW.x) < 66.0 && abs(vGroundW.z - 40.0) < 9.0) {
          float rx = vGroundW.x;
@@ -826,7 +827,18 @@ export function buildWorld(scene, tier, kit = null) {
          float rd = cos(rx * 0.07) * 0.224 + cos(rx * 0.19 + 1.0) * 0.171;
          if (abs(vGroundW.z - rz) / sqrt(1.0 + rd * rd) < ${(CREEK_HALF + 0.62).toFixed(2)}) discard;
        }
-       #include <map_fragment>`,
+       #include <map_fragment>
+       // Donde el pasto ya no llega, el suelo toma el color de la pradera vista de lejos (si no, quedaba marrón y pelado).
+       if (uFrost < 0.5) {
+         float gArr = smoothstep(42.0, 48.0, vGroundW.z) * (1.0 - smoothstep(56.0, 70.0, length(vGroundW.xz))); // la llegada sigue apagada
+         float gFar = smoothstep(9.0, 34.0, distance(vGroundW.xz, cameraPosition.xz)) * (1.0 - gArr * 0.7);
+         vec3 gA = texture2D(map, vGroundW.xz * 0.0043).rgb;
+         vec3 gB = texture2D(map, vGroundW.zx * 0.031 + gA.rg * 0.4).rgb;
+         float gM = max(texture2D(map, vec2(0.5), 14.0).g, 0.01); // el promedio de la baldosa: en Ultra es más oscura
+         float gH = clamp(gA.g / gM - 0.5, 0.0, 1.0);
+         vec3 gC = mix(vec3(0.075, 0.23, 0.052), vec3(0.27, 0.37, 0.078), gH) * mix(0.7, 1.32, clamp(gB.g / gM * 1.1 - 0.6, 0.0, 1.0));
+         diffuseColor.rgb = mix(diffuseColor.rgb, gC, 0.28 + gFar * 0.64);
+       }`,
     ).replace(
       '#include <dithering_fragment>',
       `float gDapple = 0.5 + 0.5 * sin(vGroundW.x * 0.23 + cos(vGroundW.z * 0.19) * 1.6) * cos(vGroundW.z * 0.21 - sin(vGroundW.x * 0.17) * 1.4);

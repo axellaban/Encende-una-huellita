@@ -231,6 +231,9 @@ export function applySurfaces(scene, { pack, env }, renderer) {
       out.roughness = 1;
       out.metalness = 1; // la tabla vale 0 en el canal B: el azulejo no es metal
       out.envMapIntensity = 1;
+      // `Material.copy` no trae el código propio del material: sin esto el suelo perdía el cauce y tapaba el río del jardín.
+      if (Object.hasOwn(m, '_hook')) out.onBeforeCompile = m.onBeforeCompile;
+      if (Object.hasOwn(m, 'customProgramCacheKey')) out.customProgramCacheKey = m.customProgramCacheKey;
     }
     matCache.set(m, out);
     return out;
