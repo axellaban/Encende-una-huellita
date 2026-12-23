@@ -9,7 +9,7 @@ import { groundY } from './scene/world.js';
 const EDGE = 112; // más cerca del salón que esto, no pasa
 const MOUNT = { speed: 15, body: 0.75, up: 1.45, back: 2.3 };
 
-export function createMount({ scene, controls, camera, colliders, spirits, moves, tween, getMe, busy, place, petals, say, haptic, sound, compile, reduced, coarse }) {
+export function createMount({ scene, controls, camera, colliders, spirits, moves, tween, getMe, busy, place, wet, petals, say, haptic, sound, compile, reduced, coarse }) {
   const P = controls.player;
   const ground = (x, z) => groundY(x, z, colliders.up);
   const trail = createPetalTrail(scene, { max: coarse ? 90 : 130, ground });
@@ -65,7 +65,7 @@ export function createMount({ scene, controls, camera, colliders, spirits, moves
       const d = 32 - k * 0.6;
       const x = P.pos.x + Math.sin(a) * d;
       const z = P.pos.z + Math.cos(a) * d;
-      if (!free(x, z) || Math.hypot(x, z) < EDGE) continue;
+      if (!free(x, z) || wet(x, z) || Math.hypot(x, z) < EDGE) continue;
       pos.set(x, ground(x, z), z);
       yaw = Math.atan2(P.pos.x - x, P.pos.z - z);
       speed = 0;
@@ -100,6 +100,8 @@ export function createMount({ scene, controls, camera, colliders, spirits, moves
     turn += (w - turn) * Math.min(1, dt * 7);
     yaw += turn * dt;
     if (Math.abs(dh) > 1.2) want *= 0.35;
+    // No se queda parado adentro del agua.
+    if (!want && wet(pos.x, pos.z) && d > 2.2) want = 2.4;
     speed += THREE.MathUtils.clamp(want - speed, -14 * dt, 8 * dt);
     const nx = pos.x + Math.sin(yaw) * speed * dt;
     const nz = pos.z + Math.cos(yaw) * speed * dt;
@@ -209,6 +211,7 @@ export function createMount({ scene, controls, camera, colliders, spirits, moves
     get ridden() { return state === 'ridden'; },
     get pos() { return pos; },
     get kind() { return A?.kind; },
+    get group() { return state === 'away' ? null : A?.group; },
     get target() { return target; },
     trail,
     seatWorld: (out) => A.seat(out),
@@ -249,7 +252,7 @@ export function createMount({ scene, controls, camera, colliders, spirits, moves
         run(dt, P.pos.x, P.pos.z, 9, 5.2);
         o.look = d < 14 ? head.copy(P.pos).setY(P.pos.y + 1.2) : null;
         o.excite = 0.9;
-        if (d < 5.8 || t0 > 14) { go('wait'); sound.chime(); }
+        if ((d < 5.8 && !wet(pos.x, pos.z)) || d < 2.6 || t0 > 14) { go('wait'); sound.chime(); }
       } else if (state === 'wait') {
         if (d > 13 && !busyMount) { bored += dt; run(dt, P.pos.x, P.pos.z, Math.max(5, P.speed * 1.25), 6); if (bored > 26 || d > 90) { calm = 40; vanish(); } } else if (speed > 0.4 && d > 6.5) run(dt, P.pos.x, P.pos.z, 6, 5.4);
         else { face(dt); bored = Math.max(0, bored - dt * 0.5); }

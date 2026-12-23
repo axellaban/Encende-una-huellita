@@ -467,7 +467,8 @@ let openReserve = null;
 let openDirty = false;
 // Hielo por encima del agua de las afueras (los lagos helados de wonders.js): ahí no hay agua.
 let iceOver = null;
-export function setIceOver(fn) { iceOver = fn; openDirty = true; }
+let skateOver = null; // de ésos, sobre cuáles se patina (el espejo de las constelaciones se camina)
+export function setIceOver(fn, skate = fn) { iceOver = fn; skateOver = skate; openDirty = true; }
 export function setOpenReserve(fn) {
   openReserve = fn;
   openDirty = true;
@@ -475,7 +476,7 @@ export function setOpenReserve(fn) {
 const reserved = (x, z) => !!openReserve && openReserve(x, z);
 let iceLakeOn = false;
 export function setIceLake(on) { iceLakeOn = !!on; }
-export const onIce = (x, z, pad = 0) => iceLakeOn && (Math.hypot(x - ICE_LAKE.x, z - ICE_LAKE.z) < ICE_LAKE.r + pad || !!(iceOver && iceOver(x, z)) || onPondIce(x, z));
+export const onIce = (x, z, pad = 0) => iceLakeOn && (Math.hypot(x - ICE_LAKE.x, z - ICE_LAKE.z) < ICE_LAKE.r + pad || !!(skateOver && skateOver(x, z)) || onPondIce(x, z));
 // Las lagunitas congeladas también se patinan.
 function onPondIce(x, z) {
   const p = openPondAt(Math.floor(x / 32), Math.floor(z / 32));

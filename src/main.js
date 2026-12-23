@@ -21,7 +21,7 @@ import { giftMesh, GIFT_EMOJIS } from './scene/gifts3d.js';
 inject();
 import { connect, myTokens } from './api.js';
 import { downloadDemoBackup } from './migrate.js';
-import { regionsNear, regionAt, TYPES as PLACE_TYPES } from './scene/regions.js';
+import { regionsNear, regionAt, TYPES as PLACE_TYPES, mirrorNear } from './scene/regions.js';
 import { crossedTogether, crossedLabel } from './bridge.js';
 import { buildWorld, SPAWN, HALL_CENTER, ROOM_R, uTime, creekZ, CREEK_HALF, onPath, insideHall, inCorridor, onBridge, inWet, groundY, wadeDepth, waterY, setIceLake, onIce } from './scene/world.js';
 import { buildHall, SLOTS_PER_FLOOR, EASEL_POS } from './scene/hall.js';
@@ -840,7 +840,7 @@ async function buildScene() {
     },
   });
   $('#home-exit').onclick = () => indoors.leave();
-  if (new URLSearchParams(location.search).has('debug')) window.__huellita = { controls, get mount() { return mount; }, get moves() { return moves; }, get butterflies() { return butterflies; }, get jumpFx() { return jumpFx; }, get heaven() { return heaven; }, get sunShade() { return sunShade; }, camera, scene, renderer, get aoPass() { return aoPass; }, THREE, get xmas() { return xmas; }, boardSleigh: () => boardSleigh(), get wings() { return wings; }, boardWings, regions: (x, z, R) => regionsNear(x, z, R), eve: () => { eveTest = true; eveAt = -1e9; }, lanterns, get sleighing() { return sleighing; }, spirits, get offerFx() { return offerFx; }, elevator, get indoors() { return indoors; }, get me() { return me; }, get cold() { return cold; }, get snowballs() { return snowballs; }, throwSnow: () => throwSnow(), findNow: () => { findT = 0; }, get stories() { return stories; }, beginStory: (id) => beginStory(id), invite: () => { inviteIn = 0; }, get world() { return world; }, hall, qualityMonitor, adaptive, get quality() { return activeTierName; }, startWalk: (id) => startWalk(memorials.find((m) => m.id === id)),
+  if (new URLSearchParams(location.search).has('debug')) window.__huellita = { controls, get mount() { return mount; }, get sky() { return sky; }, get mirror() { return mirror; }, get moves() { return moves; }, get butterflies() { return butterflies; }, get jumpFx() { return jumpFx; }, get heaven() { return heaven; }, get sunShade() { return sunShade; }, camera, scene, renderer, get aoPass() { return aoPass; }, THREE, get xmas() { return xmas; }, boardSleigh: () => boardSleigh(), get wings() { return wings; }, boardWings, regions: (x, z, R) => regionsNear(x, z, R), eve: () => { eveTest = true; eveAt = -1e9; }, lanterns, get sleighing() { return sleighing; }, spirits, get offerFx() { return offerFx; }, elevator, get indoors() { return indoors; }, get me() { return me; }, get cold() { return cold; }, get snowballs() { return snowballs; }, throwSnow: () => throwSnow(), findNow: () => { findT = 0; }, get stories() { return stories; }, beginStory: (id) => beginStory(id), invite: () => { inviteIn = 0; }, get world() { return world; }, hall, qualityMonitor, adaptive, get quality() { return activeTierName; }, startWalk: (id) => startWalk(memorials.find((m) => m.id === id)),
     goFloor: (f) => goFloor(f, true, true),
     gardenLight: setGardenLight,
     ogCard: async (id) => { const m = memorials.find((x) => x.id === id); return (await drawOgCard(m, photoSrc(m))).toDataURL('image/jpeg', 0.88); } };
@@ -1000,10 +1000,10 @@ async function buildScene() {
         const surf = surfaceAt(x, z);
         const wet = surf === 'water';
         if (wet) spirits?.splash(x, z, Math.min(1.25, Math.max(0.6, P.speed / 2.2)));
-        if (surf !== 'ice') step(surf);
+        if (surf === 'mirror') { sky.ripple(x, z, 1); petalNote(1.3); } else if (surf !== 'ice') step(surf);
         if (surf === 'snow' && !mount?.ridden) xmas?.footprint(x, z, P.heading);
-        if (surf !== 'ice' && surf !== 'water' && !mount?.ridden) petalStep(P);
-        if (P.speed > 4.8 && surf !== 'ice' && !reduced) jumpFx?.run(P.pos, fxSurface(surf), P.heading);
+        if (surf !== 'ice' && surf !== 'water' && surf !== 'mirror' && !mount?.ridden) petalStep(P);
+        if (P.speed > 4.8 && surf !== 'ice' && surf !== 'mirror' && !reduced) jumpFx?.run(P.pos, fxSurface(surf), P.heading);
       }
     }
     // Si otro visitante pasa cerca, se saludan.
@@ -1533,7 +1533,7 @@ function visitHere(m, obj) {
   normal.normalize();
   right.normalize();
   // Modo obituario: el cuadrito centrado en el espacio libre entre la cabecera y los gestos.
-  const { stand, target } = obitShot(frame, frame.clone().addScaledVector(normal, 2), frame.clone(), 0.42, 0.36);
+  const { stand, target } = obitShot(frame, frame.clone().addScaledVector(normal, 2), frame.clone(), obj.userData.half ?? 0.42, (obj.userData.half ?? 0.42) * 0.86);
   hideHint();
   placeNear(stand, frame, 0.85, 1.3);
   controls.flyTo(stand, target, () => spirits?.sparkle(frame.clone().addScaledVector(normal, 0.08), new THREE.Color(1.9, 1.45, 0.65), 10));
@@ -3550,6 +3550,7 @@ function computeAction() {
   if (sleighing || moves?.on) return null;
   { const a = mount?.action(); if (a) return a; }
   if (stories?.on) return stories.action; // en una historia, sólo lo que la historia pide
+  { const a = sky && skyAction(P); if (a) return a; }
   if (controls.skating) return { kind: 'skate', ic: '⛸️', lbl: 'Hacer una pirueta', key: 'skate', run: skateSpin };
   if (me?.sitting) return { kind: 'sofa', ic: '🛋️', lbl: 'Levantarse', key: 'stand', run: standUp };
   if (indoors?.on) return indoors.action(P) || { kind: 'gestures', ic: '🤍', lbl: 'Gestos', key: 'g', run: null };
@@ -5033,6 +5034,20 @@ let targetT = 0;
 let journeyTarget = null; // la maravilla sin descubrir más cercana (para la flecha)
 let starPetT = 16; // volando afuera del jardín, a los ~15 s aparece tu mascota hecha de estrellas
 let starPetSeen = false;
+// El cartel grande de los lugares (y el de cada constelación): aparece, se lee y se va solo.
+function placeCard(ic, title, line, small, secs = 6.5, low = false) {
+  const el = $('#place-card');
+  el.classList.toggle('low', low);
+  el.querySelector('i').textContent = ic;
+  el.querySelector('b').textContent = title;
+  el.querySelector('span').textContent = line;
+  el.querySelector('small').textContent = small;
+  el.hidden = false;
+  el.classList.remove('go');
+  void el.offsetWidth;
+  el.classList.add('go');
+  placeT = secs;
+}
 function onPlace(r, T) {
   if (r.type === 'jardin') return;
   const fresh = !places[r.key];
@@ -5043,17 +5058,8 @@ function onPlace(r, T) {
     haptic([14, 60, 24]);
     me?.smile(5);
   }
-  const el = $('#place-card');
-  el.querySelector('i').textContent = T.ic;
-  el.querySelector('b').textContent = r.name;
-  el.querySelector('span').textContent = T.line;
   const n = placeCount();
-  el.querySelector('small').textContent = fresh ? (n === 1 ? 'Tu primer lugar descubierto' : `Lugar descubierto · ya van ${n}`) : 'Volviste';
-  el.hidden = false;
-  el.classList.remove('go');
-  void el.offsetWidth;
-  el.classList.add('go');
-  placeT = 6.5;
+  placeCard(T.ic, r.name, T.line, fresh ? (n === 1 ? 'Tu primer lugar descubierto' : `Lugar descubierto · ya van ${n}`) : 'Volviste');
   journeyTarget = null;
   targetT = 0;
 }
@@ -5065,6 +5071,7 @@ function updateJourney(dt, t) {
   const ride = sleighing && !sleighRide.upper ? sleighRide : null;
   W.update(dt, t, camera.position, scene.fog, P, ride, onPlace, renderer.domElement.height);
   if (placeT > 0 && (placeT -= dt) <= 0) $('#place-card').hidden = true;
+  skyTick(dt, t);
   W.starPet.aspect = camera.aspect;
   const flying = ride && (ride.mode === 'fly' || ride.mode === 'loop') ? ride : null;
   // Estelas de siete estrellas: la última da un envión.
@@ -5110,6 +5117,61 @@ function updateJourney(dt, t) {
     }
   }
 }
+// ---------- el lago de las constelaciones (scene/skylake.js) y tu reflejo (scene/reflect.js) ----------
+let sky = null;
+let mirror = null; // los reflejos: también en el hielo de los lagos donde se patina
+let skyAsk = null;
+let skyT = 0;
+let skySaid = false;
+const mirrorRoots = () => [me?.group, spirits?.companion && !spirits.companion.d.orb ? spirits.companion.pet.mesh : null, mount?.group];
+function skyTick(dt, t) {
+  const P = controls.player.pos;
+  if ((skyT -= dt) < 0) {
+    skyT = 1.2;
+    // Se baja recién cuando hay un lago cerca: uno de constelaciones a la vista o hielo a unos pasos.
+    const near = regionsNear(P.x, P.z, 760, 'espejo')[0] || null;
+    const ice = !world.colliders.up && [[0, 0], [14, 0], [-14, 0], [0, 14], [0, -14]].some(([x, z]) => onIce(P.x + x, P.z + z));
+    if ((near || ice) && !skyAsk) {
+      skyAsk = import('./scene/skylake.js').then(async (M) => {
+        const S = M.createSkyLake(xmas.wonders.group, xmas.wonders.U, { petTexture: hall.petTexture, reduced });
+        const R = M.createReflections(scene);
+        R.sync(mirrorRoots());
+        await Promise.all([precompile(S.group, scene), precompile(R.group, scene)]).catch(() => {});
+        sky = S;
+        mirror = R;
+        sky.setMemorials(memorials, isMine);
+      }).catch((e) => { console.warn(e); skyAsk = null; });
+    }
+    if (sky) { sky.setRegion(near); if (near) sky.setMemorials(memorials, isMine); }
+  }
+  if (!sky) return;
+  sky.update(dt, t, P, renderer.domElement.height, camera.aspect, skyEvents);
+  const wet = onSkyLake(P.x, P.z);
+  const ice = !wet && !sleighing && controls.skating;
+  mirror.update(dt, t, mirrorRoots(), wet ? 0.09 : 0.03, sleighing || indoors?.on || world.colliders.up ? 0 : wet ? 0.78 : ice ? 0.34 : 0, wet ? 0.012 : 0.004);
+}
+const onSkyLake = (x, z) => !!sky?.region && !world.colliders.up && mirrorNear(x, z, -1);
+const skyEvents = {
+  note(k) { starChime(k % 10); haptic(5); },
+  done(e, fresh) {
+    const m = e.m;
+    if (!m) return placeCard('💫', 'Un lugar en el cielo', 'Esta constelación espera a tu mascota', 'Tocá el botón para sumarla', 5.5, true);
+    if (fresh) { starChime(4, true); haptic([12, 50, 20]); me?.smile(6); }
+    const own = walking?.id === m.id;
+    if (own && fresh) spirits.leap(1, 0.2);
+    const line = own ? 'Está en el cielo… y también acá, caminando con vos' : m.message || 'Siempre en nuestro corazón';
+    placeCard('💫', m.name, line, m.birthYear && m.passedYear ? `${m.birthYear} – ${m.passedYear}` : fresh ? 'Mirá el cielo' : '', 5.5, true);
+    if (!skySaid) { skySaid = true; later(7000).then(() => toast('💫 Su constelación subió al cielo. Cada una de las otras también es alguien.', null, true)); }
+  },
+};
+function skyAction(P) {
+  if (!onSkyLake(P.pos.x, P.pos.z)) return null;
+  const e = sky.under(P.pos);
+  if (!e) return null;
+  if (!e.m) return { kind: 'add', ic: '＋', lbl: 'Sumar a tu mascota', key: 'sky:add', run: () => addFromCell() };
+  if (e === sky.current && sky.medalOut) return { kind: 'visit', ic: '🕯️', lbl: e.m.name, key: `sky:${e.m.id}`, run: () => visitHere(e.m, sky.medal) };
+  return null;
+}
 let starPetName = '';
 let starPetId = null;
 // Se arma y se compila unos segundos antes de que aparezca (así no se traba el vuelo).
@@ -5125,6 +5187,7 @@ function prepareStarPet(m) {
 // ---------- el alebrije que te encuentra afuera del jardín (mount.js) ----------
 let mount = null;
 let mountAsk = null;
+const lakePetals = { add: (x, y, z, s, k) => (onSkyLake(x, z) ? sky.ripple(x, z, 1.1) : petals?.add(x, y, z, s, k)) }; // sobre el lago de las constelaciones, anillos
 const NO_LEAP = { on: false, pre: 0, vy: 0, h: 0, t: 0, top: 0 };
 function mountTick(dt, t) {
   if (mount) { mount.update(dt, t); return; }
@@ -5136,7 +5199,8 @@ function mountTick(dt, t) {
       coarse: !matchMedia('(pointer: fine)').matches,
       busy: () => !introDone || sleighing || moves?.on || world.colliders.up || !!indoors?.on || !!stories?.on || !!obit || !sheetEl.hidden,
       place: (p) => (xmas?.wonders ? regionsNear(p.x, p.z, 2600).find((r) => r.type !== 'jardin' && !places[r.key]) ?? null : null),
-      petals: () => petals,
+      petals: () => lakePetals,
+      wet: (x, z) => inWet(x, z),
       say: (msg) => toast(msg, null, true),
       sound: { chime: () => starChime(3), flap: () => wingFlap(1), hoof: (k) => step('snow', k) },
       compile: (g) => precompile(g, scene),
@@ -5622,8 +5686,8 @@ let jumpFx = null;
 let butterflies = null;
 let quietFor = 0;
 let stepT = 0; // cuánto falta para el próximo paso
-const surfaceAt = (x, z) => (indoors?.on ? 'wood' : world.colliders.up ? 'cloud' : controls.skating ? 'ice' : onBridge(x, z, 0.1) ? 'wood' : inWet(x, z) ? 'water' : insideHall(x, z) ? 'wood' : onPath(x, z, 0.1) ? 'stone' : NAVIDAD ? 'snow' : 'grass');
-const fxSurface = (s) => (s === 'stone' ? 'path' : s);
+const surfaceAt = (x, z) => (indoors?.on ? 'wood' : world.colliders.up ? 'cloud' : controls.skating ? 'ice' : onBridge(x, z, 0.1) ? 'wood' : onSkyLake(x, z) ? 'mirror' : inWet(x, z) ? 'water' : insideHall(x, z) ? 'wood' : onPath(x, z, 0.1) ? 'stone' : NAVIDAD ? 'snow' : 'grass');
+const fxSurface = (s) => (s === 'stone' ? 'path' : s === 'mirror' ? 'water' : s);
 function setupJump() {
   const small = activeTierName === 'low' || activeTierName === 'mid';
   jumpFx = createJumpFx(scene, { pixelRatio: renderer.getPixelRatio() * (innerHeight / 800), low: small });
@@ -5644,7 +5708,7 @@ function setupJump() {
     const P = controls.player;
     const s = surfaceAt(P.pos.x, P.pos.z);
     const k = Math.min(1.35, 0.55 + hit / 9);
-    landSound(s, k);
+    if (s === 'mirror') { sky.ripple(P.pos.x, P.pos.z, 2); petalNote(2); } else landSound(s, k);
     haptic(top > 0.9 ? 16 : 11);
     if (!reduced) {
       jumpFx.down(P.pos, fxSurface(s), k);
@@ -5653,7 +5717,7 @@ function setupJump() {
     if (s === 'water') spirits.splash(P.pos.x, P.pos.z, 1.6);
     if (s === 'cloud') spirits.sparkle(P.pos, new THREE.Color(1.6, 1.4, 1.9), 8);
     if (s === 'snow') both(P, (x, z, side) => xmas?.footprint(P.pos.x, P.pos.z, P.heading, side, 0.42));
-    if (petals && s !== 'water' && s !== 'ice') both(P, (x, z) => petals.add(x, P.pos.y, z, 0.7, 1));
+    if (petals && s !== 'water' && s !== 'ice' && s !== 'mirror') both(P, (x, z) => petals.add(x, P.pos.y, z, 0.7, 1));
     stepT = 0.6;
   });
   // Las mariposas se bajan con el jardín ya andando: no hacen esperar la entrada.
@@ -5687,7 +5751,7 @@ function butterflyTick(dt, t, P) {
 function setupWinterPlay() {
   solidAt = createBlocker(world.colliders);
   petals = createPetalSteps(scene);
-  spirits.petalStep = (x, y, z, s) => { if (walking && !indoors?.on && spirits.companion.pos.distanceTo(controls.player.pos) < 9) petals.add(x, y, z, 0.24 * s, 0.7); };
+  spirits.petalStep = (x, y, z, s) => { if (sky && onSkyLake(x, z)) return void (Math.random() < 0.3 && sky.ripple(x, z, 0.42)); if (walking && !indoors?.on && spirits.companion.pos.distanceTo(controls.player.pos) < 9) petals.add(x, y, z, 0.24 * s, 0.7); };
   setTimeout(regrow, 4000);
   if (!NAVIDAD) return;
   snowballs = createSnowballs(scene, { pixelRatio: renderer.getPixelRatio() * (innerHeight / 800), groundAt: (x, z) => groundY(x, z, world.colliders.up), solid: (x, z) => solidAt(x, z, 0.02), water: (x, z) => !world.colliders.up && inWet(x, z) });

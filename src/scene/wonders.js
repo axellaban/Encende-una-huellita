@@ -15,9 +15,9 @@ import { DAY_U, DAY_GLSL } from './daylight.js';
 import { sprigTexture } from './pine.js';
 import { peek } from './peek.js';
 import { clearOfRivers } from './streams.js';
-import { regionAt, regionsNear, lakeEdge, lakeNear, rhash, vnoise, TYPES } from './regions.js';
+import { regionAt, regionsNear, lakeEdge, lakeNear, mirrorNear, rhash, vnoise, TYPES } from './regions.js';
 
-const HAZE = /* glsl */ `
+export const HAZE = /* glsl */ `
   uniform vec3 uFog; uniform float uDen;
   ${DAY_GLSL}
   vec3 wHaze(vec3 c, vec3 w){
@@ -26,7 +26,7 @@ const HAZE = /* glsl */ `
     f *= mix(1.0, 0.5, smoothstep(15.0, 130.0, w.y));
     return mix(c, uFog, clamp(f, 0.0, 1.0));
   }`;
-const NOISE = /* glsl */ `
+export const NOISE = /* glsl */ `
   float wh(vec2 p){ p = fract(p * vec2(0.1031, 0.1030)); p += dot(p, p.yx + 33.33); return fract((p.x + p.y) * p.x * 7.13); }
   float wn(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
     return mix(mix(wh(i), wh(i + vec2(1.0, 0.0)), f.x), mix(wh(i + vec2(0.0, 1.0)), wh(i + vec2(1.0, 1.0)), f.x), f.y); }`;
@@ -46,7 +46,7 @@ function pineChance(x, z) {
   // Bosquecitos sueltos en todos lados y, en su región, el pinar entero.
   let k = Math.max(0, vnoise(x / 74, z / 74, 301) - 0.56) * 2.3;
   if (r.type === 'bosque') k = Math.max(k, (1 - THREE.MathUtils.smoothstep(d, 210, 370)) * (0.55 + 0.4 * vnoise(x / 40, z / 40, 302)));
-  if (r.type === 'lago') { const e = d - lakeEdge(r, Math.atan2(z - r.z, x - r.x)); k = e < 7 ? 0 : Math.max(k, 0.42 * (1 - THREE.MathUtils.smoothstep(e, 10, 60))); }
+  if (r.type === 'lago' || r.type === 'espejo') { const e = d - lakeEdge(r, Math.atan2(z - r.z, x - r.x)); k = e < 7 ? 0 : Math.max(k, 0.42 * (1 - THREE.MathUtils.smoothstep(e, 10, 60))); }
   if (r.type === 'farolitos' && d < 170) k *= 0.25;
   if (r.type === 'aurora' && d < 190) k *= 0.15;
   if (r.type === 'gigantes' && d < 120) k *= 0.3;
@@ -1122,7 +1122,7 @@ function createHerd(root, kit, mats, hips, pivot, tier, colliders, print) {
   const P0 = new THREE.Matrix4().makeTranslation(-pivot.x, -pivot.y, -pivot.z);
   const mix = {};
   const leg3 = [0, 0, 0];
-  const free = (x, z) => terrainHeight(x, z) < 0 && !lakeNear(x, z, 6) && Math.hypot(x, z) > 135;
+  const free = (x, z) => terrainHeight(x, z) < 0 && !lakeNear(x, z, 6) && !mirrorNear(x, z, 6) && Math.hypot(x, z) > 135;
   for (const m of all) m.visible = false;
   return {
     herd: c,

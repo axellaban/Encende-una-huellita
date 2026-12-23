@@ -23,7 +23,7 @@ import { jingle } from '../audio.js';
 import { createSleighRide } from './sleighride.js';
 import { createVillage } from './village.js';
 import { createWonders } from './wonders.js';
-import { lakeNear } from './regions.js';
+import { lakeNear, mirrorNear } from './regions.js';
 import { valleyItemsNear, valleyClearance, valleyNearest } from './valley.js';
 import { createMountains, setTerrainOn, terrainHeight } from './mountains.js';
 import { createPenguins } from './penguins.js';
@@ -505,7 +505,7 @@ function createPrints(parent, tier) {
   };
 }
 // ¿Se marca la nieve acá? No en el camino, el puente, el agua, el salón ni los canteros.
-const snowyGround = (x, z) => Math.hypot(x - ICE_LAKE.x, z - ICE_LAKE.z) > ICE_LAKE.r + 0.3 && !onPath(x, z, 0.05) && !lakeNear(x, z) && !inWater(x, z) && !insideHall(x, z, 0.3) && !nearCreek(x, z, -0.4);
+const snowyGround = (x, z) => Math.hypot(x - ICE_LAKE.x, z - ICE_LAKE.z) > ICE_LAKE.r + 0.3 && !onPath(x, z, 0.05) && !lakeNear(x, z) && !mirrorNear(x, z) && !inWater(x, z) && !insideHall(x, z, 0.3) && !nearCreek(x, z, -0.4);
 
 // ---------- el trineo que cruza el cielo ----------
 // Cada minuto y medio, más o menos, un trineo con su tropilla de renos cruza el cielo de noche en silueta, con una
@@ -2389,7 +2389,7 @@ export function createNavidad(scene, { kit, tier, colliders, ground, pixelRatio 
   const village = createVillage(root, { kit, tier, colliders, kitMaterial, pixelRatio, reduced });
 
   // ---------- las maravillas del mundo infinito ----------
-  setIceOver((x, z) => lakeNear(x, z, 3));
+  setIceOver((x, z) => lakeNear(x, z, 3) || mirrorNear(x, z, 5), (x, z) => lakeNear(x, z, 3));
   const wonders = createWonders(root, {
     tier, fog: scene.fog, moon: MOON, colliders, houses: village?.houseNear, cellHouses: village?.cellHouses, ring: village?.ring, kit,
     deer: ride ? { mats: ride.mats, hips: ride.hips, pivot: ride.pivot } : null,

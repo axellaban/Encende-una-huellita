@@ -6,12 +6,14 @@
 //   cordillera  la montaña más alta de la zona: un coloso de 240 a 300 m
 //   gigantes    árboles inmensos y viejos, llenos de luces
 //   aurora      arcos de hielo para atravesar volando
+//   espejo      un espejo de agua finito como un dedo: cada constelación es una huellita (skylake.js)
 // Alrededor del jardín hay uno de cada tipo: para cualquier lado que salgas, a menos de un minuto cambia el paisaje.
 // Acá sólo está el mapa (sin three): lo leen las montañas, el pueblito y las maravillas (wonders.js).
 import { HALL_CENTER } from './world.js';
 
 export const RCELL = 680;
 export const LAKE_R = [118, 176];
+export const MIRROR_R = [104, 122];
 
 function hash(ix, iz, k) {
   let h = Math.imul(ix | 0, 374761393) ^ Math.imul(iz | 0, 668265263) ^ Math.imul(k | 0, 2246822519);
@@ -43,10 +45,11 @@ export const TYPES = {
   cordillera: { ic: '🏔️', noun: ['Cumbre', 'Cordillera', 'Montaña'], line: 'La montaña más alta hasta donde se ve' },
   gigantes: { ic: '🌳', noun: ['Arboleda', 'Bosque Antiguo', 'Arboleda'], line: 'Árboles más viejos que el tiempo' },
   aurora: { ic: '🌌', noun: ['Arcos', 'Puertas', 'Arcos'], line: 'Pasá por adentro: son la entrada al cielo' },
+  espejo: { ic: '💫', noun: ['Espejo', 'Laguna', 'Espejo'], line: 'Cada constelación, alguien que quisimos' },
 };
 // Los que rodean al jardín (los ocho vecinos), en ronda: siempre hay variedad cerca.
-const AROUND = { '0,-1': 'cordillera', '1,-1': 'gigantes', '1,0': 'lago', '1,1': 'bosque', '0,1': 'aurora', '-1,1': 'farolitos', '-1,0': 'bosque', '-1,-1': 'lago' };
-const BAG = ['bosque', 'bosque', 'lago', 'lago', 'farolitos', 'cordillera', 'cordillera', 'gigantes', 'aurora'];
+const AROUND = { '0,-1': 'cordillera', '1,-1': 'gigantes', '1,0': 'lago', '1,1': 'bosque', '0,1': 'aurora', '-1,1': 'farolitos', '-1,0': 'espejo', '-1,-1': 'lago' };
+const BAG = ['bosque', 'bosque', 'lago', 'espejo', 'farolitos', 'cordillera', 'cordillera', 'gigantes', 'aurora'];
 const OF = [
   'los Susurros', 'la Luna Mansa', 'las Siestas al Sol', 'los Abrazos', 'las Huellas', 'el Último Copo', 'los Buenos Sueños',
   'la Primera Nieve', 'los Ladridos Lejanos', 'el Buen Descanso', 'las Estrellas Quietas', 'los Bigotes Blancos', 'la Vuelta a Casa',
@@ -71,6 +74,7 @@ export function regionCell(i, j) {
     const seed = hash(i, j, 206);
     r = { key, i, j, x, z, type, name, seed, R: 0 };
     if (type === 'lago') r.R = LAKE_R[0] + seed * (LAKE_R[1] - LAKE_R[0]);
+    if (type === 'espejo') r.R = MIRROR_R[0] + seed * (MIRROR_R[1] - MIRROR_R[0]);
     if (type === 'cordillera') r.H = 240 + seed * 60;
   }
   if (cache.size > 3000) cache.clear();
@@ -111,14 +115,16 @@ export function regionsNear(x, z, R, type = null) {
 // Orilla de un lago: la misma cuenta que el shader (wonders.js).
 export const lakeEdge = (r, a) => r.R * (1 + 0.13 * Math.sin(3 * a + r.seed * 40) + 0.07 * Math.sin(5 * a + r.seed * 90) + 0.035 * Math.sin(11 * a + r.seed * 17));
 // ¿Hay un lago a menos de `pad` metros? (nada de casas, pinos ni montañas ahí)
-export function lakeNear(x, z, pad = 0) {
+const shoreNear = (type) => (x, z, pad = 0) => {
   const r = regionAt(x, z);
-  if (r.type !== 'lago') return false;
+  if (r.type !== type) return false;
   const d = Math.hypot(x - r.x, z - r.z);
   return d < lakeEdge(r, Math.atan2(z - r.z, x - r.x)) + pad;
-}
+};
+export const lakeNear = shoreNear('lago');
+export const mirrorNear = shoreNear('espejo'); // el lago de las constelaciones: se camina, no se patina
 // Cuánto lugar abierto pide el centro de cada región (radio sin montañas ni casas).
-export const clearing = (r) => (r.type === 'lago' ? r.R * 1.25 + 20 : r.type === 'farolitos' ? 190 : r.type === 'gigantes' ? 150 : r.type === 'aurora' ? 210 : 0);
+export const clearing = (r) => (r.type === 'lago' || r.type === 'espejo' ? r.R * 1.25 + 20 : r.type === 'farolitos' ? 190 : r.type === 'gigantes' ? 150 : r.type === 'aurora' ? 210 : 0);
 export function inClearing(x, z, pad = 0) {
   const r = regionAt(x, z);
   const c = clearing(r);

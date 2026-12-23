@@ -13,7 +13,7 @@
 import * as THREE from 'three';
 import { GARDEN_RADIUS, inWater, openBridgeInfo, uTime, WIND_DIR, setOpenReserve } from './world.js';
 import { terrainNear } from './mountains.js';
-import { inClearing, lakeNear, regionAt, vnoise } from './regions.js';
+import { inClearing, lakeNear, mirrorNear, regionAt, vnoise } from './regions.js';
 
 const TYPES = ['house_a', 'house_b', 'house_c', 'house_d'];
 // Choques de cada casa (medio ancho x, medio fondo z y corrimiento en z del centro: la galería de troncos sale adelante).
@@ -293,7 +293,7 @@ export function createVillage(parent, { kit, tier, colliders, kitMaterial, pixel
   setOpenReserve((x, z) => {
     if (Math.hypot(x, z) < GARDEN_RADIUS + 6) return false;
     for (const hs of housesAround(x, z)) if (Math.hypot(x - hs.x, z - hs.z) < 8.5) return true;
-    if (lakeNear(x, z, 4)) return true; // ni en el hielo
+    if (lakeNear(x, z, 4) || mirrorNear(x, z, 6)) return true; // ni en el hielo ni en el espejo
     if (terrainNear(x, z, 1)) return true; // ni en las faldas de una montaña
     return false;
   });
