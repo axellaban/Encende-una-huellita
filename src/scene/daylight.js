@@ -29,8 +29,8 @@ const DAY = {
 };
 // La tarde que empieza a dorarse: sin este paso, del celeste al naranja se pasaba por un gris lila.
 const LATE = {
-  top: '#2f68b8', mid: '#7fb0da', low: '#f2d6b0', horizon: '#ffd383', fog: '#e8c79c', bg: '#7fb0da',
-  hemiSky: '#d6d8ee', hemiGround: '#a89480', key: '#ffc886', hemiK: 0.94, moonK: 2.5, day: 0.88, tint: [1.78, 1.42, 0.98],
+  top: '#2f64b6', mid: '#86acd8', low: '#ffcaa2', horizon: '#ffcb74', fog: '#f2b893', bg: '#86acd8',
+  hemiSky: '#d9d3ec', hemiGround: '#ab8f7c', key: '#ffbd74', hemiK: 0.92, moonK: 2.6, day: 0.88, tint: [1.86, 1.36, 0.9],
 };
 const GOLD = {
   top: '#34559f', mid: '#a895c4', low: '#ffb27e', horizon: '#ffc05c', fog: '#e3a37f', bg: '#a895c4',

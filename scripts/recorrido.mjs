@@ -679,8 +679,11 @@ async function full(b, tag, dev) {
         await p.waitForFunction(() => window.__huellita.xmas.ride.mode === 'fly', null, { timeout: 60000 * SLOW }).catch(() => {});
       }
       await p.evaluate(() => document.querySelector('#sh-home')?.click());
+      // Son unos 30 s de vuelo: sin GPU y en pantalla grande, a un cuadro por segundo no llega nunca. Mientras tanto no se dibuja.
+      await p.evaluate(() => { const r = window.__huellita.renderer; window.__drawHome = r.render; r.render = () => {}; });
       const landed = await p.waitForFunction(() => !window.__huellita.sleighing, null, { timeout: 150000 * SLOW }).then(() => true, () => false);
-      check(tag, 'Navidad: volver con el trineo y bajarse', landed, await p.evaluate(() => window.__huellita.xmas.ride.mode));
+      await p.evaluate(() => { window.__huellita.renderer.render = window.__drawHome; });
+      check(tag, 'Navidad: volver con el trineo y bajarse', landed, await p.evaluate(() => { const H = window.__huellita; return `${H.xmas.ride.mode}, a ${Math.hypot(H.xmas.ride.rig.position.x, H.xmas.ride.rig.position.z).toFixed(0)} m del jardín`; }));
       if (landed) {
         // Al bajarse se tiene que poder caminar (antes podía quedar mirando al trineo o adentro de un reno, trabado).
         await p.waitForFunction(() => !window.__huellita.moves.on && !window.__huellita.controls.held, null, { timeout: 30000 * SLOW }).catch(() => {}); // baja del trineo caminando
