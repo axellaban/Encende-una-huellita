@@ -354,13 +354,21 @@ body.en-tren .return-hall, body.en-tren .hop-btn, body.en-tren .snow-btn, body.e
 }
 
 /* ---------- la botonera del ascensor ---------- */
-/* El título y el atajo al último piso quedan fijos; lo que se desliza es la lista de pisos. (La lista vive adentro de
-   `.dlg-body`: es esa hoja la que tiene que respetar el alto del diálogo, si no la lista mide tres metros y no se mueve.) */
-dialog#floors > .dlg-body { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; overflow: hidden; padding-bottom: 0; }
-dialog#floors .dlg-body > * { flex: 0 0 auto; }
-dialog#floors .floor-list { flex: 1 1 auto; min-height: 0; max-height: none; overflow: hidden auto; touch-action: pan-y; -webkit-overflow-scrolling: touch; padding: 4px 4px calc(var(--safe-b) + 18px); }
-/* Con el celular acostado no entra todo: se desliza la hoja entera. */
+/* Se desliza la hoja entera, se apoye donde se apoye el dedo: si sólo se movía la lista, en el celular quedaban 170 px de
+   donde agarrarla. (`.dlg-body` tiene que respetar el alto del diálogo; si no, mide tres metros y no se mueve.) */
+dialog#floors > .dlg-body { flex: 1 1 auto; min-height: 0; display: block; overflow: hidden auto; overscroll-behavior: contain; touch-action: pan-y; -webkit-overflow-scrolling: touch; padding-bottom: calc(var(--safe-b) + 18px); }
+dialog#floors .floor-list { max-height: none; overflow: visible; padding: 4px; }
+/* El atajo queda siempre a mano, arriba de la lista, y también sirve para deslizar. */
+dialog#floors .floor-top { position: sticky; top: -11px; z-index: 2; box-shadow: 0 10px 18px -8px rgba(20,8,4,.85); }
+@media (max-width: 760px) {
+  body.riding dialog#floors { max-height: 76dvh; }
+  body.riding dialog#floors .eyebrow { display: none; }
+  body.riding dialog#floors h2 { font-size: 22px; margin-top: 0; }
+  body.riding dialog#floors .floor-here { margin: 0 0 6px; font-size: 14px; }
+  dialog#floors .floor-top { padding: 7px 14px; margin-bottom: 9px; }
+  dialog#floors .floor-top small { font-size: 12px; line-height: 1.22; }
+}
 @media (max-height: 480px) {
-  dialog#floors > .dlg-body { display: block; overflow: hidden auto; }
-  dialog#floors .floor-list { overflow: visible; }
+  body.riding dialog#floors { max-height: 94dvh; padding-top: 14px; }
+  dialog#floors .floor-top { position: relative; top: 0; }
 }

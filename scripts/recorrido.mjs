@@ -317,12 +317,17 @@ async function full(b, tag, dev) {
   await p.keyboard.up('Shift');
   check(tag, 'saltar con espacio y correr con Shift', up && fell && ran, `sube ${up}, cae ${fell}, corre ${ran}`);
   // Tocar a tu propio personaje también lo hace saltar (en el celular no hay espacio).
-  await p.waitForFunction(() => window.__huellita.controls.player.speed < 0.1, null, { timeout: 8000 * SLOW }).catch(() => {});
-  await p.evaluate(() => window.__huellita.controls.snapFollow());
-  await wait(p, 500);
-  const spot = await p.evaluate(() => { const H = window.__huellita; const v = H.me.group.position.clone(); v.y += 0.9; H.camera.updateMatrixWorld(); v.project(H.camera); return { x: ((v.x + 1) / 2) * innerWidth, y: ((1 - v.y) / 2) * innerHeight }; });
-  await p.mouse.click(spot.x, spot.y);
-  check(tag, 'tocar a tu personaje lo hace saltar', await p.waitForFunction(() => window.__huellita.controls.leap.on, null, { timeout: 8000 * SLOW, polling: 30 }).then(() => true, () => false));
+  // (Hasta tres toques: si justo pasa una mascota por delante, el toque es para ella.)
+  let tapped = false;
+  for (let i = 0; i < 3 && !tapped; i++) {
+    await p.waitForFunction(() => window.__huellita.controls.player.speed < 0.1, null, { timeout: 8000 * SLOW }).catch(() => {});
+    await p.evaluate(() => window.__huellita.controls.snapFollow());
+    await wait(p, 500);
+    const spot = await p.evaluate(() => { const H = window.__huellita; const v = H.me.group.position.clone(); v.y += 0.9; H.camera.updateMatrixWorld(); v.project(H.camera); return { x: ((v.x + 1) / 2) * innerWidth, y: ((1 - v.y) / 2) * innerHeight }; });
+    await p.mouse.click(spot.x, spot.y);
+    tapped = await p.waitForFunction(() => window.__huellita.controls.leap.on, null, { timeout: 6000 * SLOW, polling: 30 }).then(() => true, () => false);
+  }
+  check(tag, 'tocar a tu personaje lo hace saltar', tapped);
   await p.waitForFunction(() => !window.__huellita.controls.leap.on, null, { timeout: 8000 * SLOW }).catch(() => {});
   if (await p.evaluate(() => getComputedStyle(document.querySelector('#jump-btn')).display !== 'none')) {
     await p.evaluate(() => document.querySelector('#jump-btn').dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, cancelable: true })));
@@ -792,7 +797,8 @@ async function full(b, tag, dev) {
   }, n);
   const f1 = await at('1');
   const f3a = await at('3');
-  if (touch) await touchDrag(ctx, p, p.viewportSize().width / 2, p.viewportSize().height * 0.72, 0, 70, 60);
+  // El dedo se apoya donde caiga (en el celular, sobre el botón grande de arriba): igual se tiene que deslizar.
+  if (touch) { const g = await p.evaluate(() => { const r = document.querySelector('#floor-top').getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; }); await touchDrag(ctx, p, g[0], Math.max(g[1], p.viewportSize().height * 0.5), 0, Math.min(70, p.viewportSize().height * 0.11), 60); }
   else { await p.mouse.move(f1.x, f1.y); await p.mouse.wheel(0, -90); }
   await wait(p, 900);
   const f3 = await at('3');
