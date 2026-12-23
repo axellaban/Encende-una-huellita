@@ -101,6 +101,8 @@ ofrenda, encendé una vela, dejá flores y firmá su libro de visitas.
 - **Lugares para ir con tu mascota**, todo el año: el **Mercado de las Huellitas** (puestos de Día de Muertos, un quiosco con músicos, elegís algo y lo
   dejás en la ofrenda de todos, y bailan juntos), las **aguas termales** (terrazas con agua calentita para meterse los dos) y las **mesetas del cielo**
   en el último piso, donde se puede bajar del trineo y caminar.
+- **Gestos con tu mascota**: te da la patita, bailan, se sientan un rato en el pasto o se acuestan a mirar el cielo (en la nieve queda un ángel), y le
+  podés mandar un beso al cielo, que de noche contesta con una estrella fugaz.
 - **El jardín vive**: amanece y anochece con la hora de tu reloj (en Opciones → «Cielo del jardín» se puede elegir otra); paseando, tu
   mascota olfatea algo, escarba y **te trae cositas** que quedan guardadas en «Lo que me trajo»; en la nieve se pueden **tirar bolas de
   nieve** (❄️ o la tecla B) y, si andás mucho afuera, **te da frío**: se te pasa junto al fuego, en una casita o con un chocolate.
@@ -262,6 +264,7 @@ src/firststeps.js       Primera visita: un renglón por vez
 src/scene/wilds.js      El mundo infinito en verde (fuera de Navidad); horizon.js: suelo, cordillera del fondo y luna
 src/mount.js            El alebrije de luz que te lleva por el mundo infinito, con tu mascota atrás
 src/market.js           El Mercado de las Huellitas: qué se puede hacer (scene/market.js, cómo se ve)
+src/gestures.js         Los gestos de cuerpo entero (la patita, mirar el cielo, un beso…) y cómo contesta tu mascota
 src/soak.js             Meterse en las aguas termales con tu mascota (scene/termas.js, cómo se ven)
 src/scene/skyland.js    Caminar por las mesetas del último piso
 src/scene/skylake.js    El lago de las constelaciones (cada huellita, una)

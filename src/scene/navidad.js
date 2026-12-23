@@ -490,6 +490,59 @@ function createPrints(parent, tier) {
     },
   };
 }
+// Un ángel de nieve: la marca de alguien que se acostó y abrió y cerró los brazos. Quedan hasta tres por visita.
+function createAngels(parent) {
+  const c = document.createElement('canvas');
+  c.width = c.height = 256;
+  const g = c.getContext('2d');
+  g.fillStyle = '#000';
+  g.fillRect(0, 0, 256, 256);
+  g.shadowColor = '#fff';
+  g.shadowBlur = 9;
+  g.fillStyle = '#fff';
+  g.beginPath(); g.arc(128, 56, 30, 0, Math.PI * 2); g.fill(); // la cabeza
+  for (const s of [-1, 1]) {
+    // Las alas (el barrido de los brazos) y el vestido (el de las piernas), en gajos: se ven las pasadas.
+    for (let i = 0; i < 7; i++) {
+      const a = 0.36 + i * 0.2;
+      g.beginPath(); g.ellipse(128 + s * (16 + Math.sin(a) * 40), 98 + Math.cos(a) * 40, 12, 47 - (i % 2) * 3, -s * a, 0, Math.PI * 2); g.fill();
+    }
+    for (let i = 0; i < 3; i++) { g.beginPath(); g.ellipse(128 + s * (8 + i * 11), 190, 11, 46 - (i % 2) * 3, -s * (0.06 + i * 0.16), 0, Math.PI * 2); g.fill(); }
+  }
+  g.beginPath(); g.ellipse(128, 124, 27, 48, 0, 0, Math.PI * 2); g.fill();
+  const map = new THREE.CanvasTexture(c);
+  const geo = new THREE.PlaneGeometry(2.1, 2.1).rotateX(-Math.PI / 2);
+  const list = [];
+  return {
+    list,
+    add(x, z, heading, up) {
+      const mat = new THREE.ShaderMaterial({
+        uniforms: { uTime, uBorn: { value: uTime.value }, map: { value: map } },
+        transparent: true, depthWrite: false, blending: THREE.CustomBlending, blendEquation: THREE.AddEquation, blendSrc: THREE.ZeroFactor, blendDst: THREE.SrcColorFactor,
+        polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4,
+        vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+        fragmentShader: `uniform sampler2D map; uniform float uTime; uniform float uBorn; varying vec2 vUv;
+          void main(){
+            float a = texture2D(map, vUv).r;
+            if (a < 0.02) discard;
+            float rim = smoothstep(0.04, 0.3, a) * (1.0 - smoothstep(0.3, 0.6, a));
+            float deep = smoothstep(0.25, 0.9, a);
+            gl_FragColor = vec4(mix(vec3(1.0), mix(vec3(1.0 + rim * 0.14), vec3(0.62, 0.69, 0.86), deep), smoothstep(0.0, 1.5, uTime - uBorn)), 1.0);
+          }`,
+      });
+      const m = new THREE.Mesh(geo, mat);
+      m.position.set(x - Math.sin(heading) * 0.06, groundY(x, z, up) + 0.014, z - Math.cos(heading) * 0.06);
+      m.rotation.y = heading; // la cabeza, para atrás
+      m.renderOrder = 1;
+      m.userData.noSnow = true;
+      m.name = 'angel-de-nieve';
+      parent.add(m);
+      list.push(m);
+      if (list.length > 3) { const old = list.shift(); parent.remove(old); old.material.dispose(); }
+    },
+    clear() { for (const m of list.splice(0)) { parent.remove(m); m.material.dispose(); } },
+  };
+}
 // ¿Se marca la nieve acá? No en el camino, el puente, el agua, el salón ni los canteros.
 const snowyGround = (x, z, up = false) => (up ? groundY(x, z, true) > 2 : Math.hypot(x - ICE_LAKE.x, z - ICE_LAKE.z) > ICE_LAKE.r + 0.3 && !onPath(x, z, 0.05) && !inMarket(x, z, -0.8) && !lakeNear(x, z) && !mirrorNear(x, z) && !poolsNear(x, z, 3) && !inWater(x, z) && !insideHall(x, z, 0.3) && !nearCreek(x, z, -0.4));
 
@@ -1520,6 +1573,7 @@ export function createNavidad(scene, { kit, tier, colliders, ground, pixelRatio 
   const pickables = [];
   const snow = reduced ? null : createSnowfall(scene, tier, pixelRatio);
   const glowTex = glowTexture();
+  const angels = createAngels(scene);
   const prints = createPrints(scene, tier); // suelto: las huellas también quedan en las mesetas del valle del cielo
   let wasUp = false;
   const lightPts = [];
@@ -2340,13 +2394,15 @@ export function createNavidad(scene, { kit, tier, colliders, ground, pixelRatio 
       const pz = z - Math.sin(heading) * 0.1 * side;
       if (snowyGround(px, pz, colliders.up)) prints.add(px, pz, heading, 1, size, colliders.up);
     },
+    snowyAt: (x, z) => snowyGround(x, z, colliders.up),
+    angel(x, z, heading) { angels.add(x, z, heading, colliders.up); },
     // La patita de una mascota (spirits.js la llama con cada pata que apoya).
     pawPrint(x, z, heading, size) { if (snowyGround(x, z, colliders.up)) prints.add(x, z, heading, 2, size, colliders.up); },
     // Para probar: que el trineo cruce ya.
     flySleigh() { sky?.launch(lastCam, lastDir); return !!sky; },
     update(dt, t, camPos, player, indoor = false, up = false, camDir = null) {
       for (const f of animated) f(t);
-      if (up !== wasUp) { wasUp = up; prints.clear(); }
+      if (up !== wasUp) { wasUp = up; prints.clear(); angels.clear(); }
       if (!up) mountains.update(camPos, scene.fog);
       village?.update(player ? player.x : camPos.x, player ? player.z : camPos.z, up);
       updateReindeer(dt, t, player);

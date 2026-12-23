@@ -1068,7 +1068,7 @@ function createAnimator(pet) {
   let lastHeadY = null;
   let lastHeadVy = 0;
   const w = { sit: 0, lie: 0, bow: 0, rear: 0, sniff: 0, carry: 0, tilt: 0 };
-  const shot = { shake: -1, roll: -1, jump: -1, jumpH: 0.5, jumpD: 0.6, spinDir: 1, paw: -1, stretch: -1, scratch: -1, pre: 0 };
+  const shot = { shake: -1, roll: -1, jump: -1, jumpH: 0.5, jumpD: 0.6, spinDir: 1, paw: -1, stretch: -1, scratch: -1, give: -1, hand: 0, pre: 0 };
   const P = newPose();
   const Q = newPose();
   const tmp = new THREE.Vector3();
@@ -1494,6 +1494,7 @@ function createAnimator(pet) {
     w,
     get face() { return faceName; },
     get busy() { return shot.roll >= 0 || shot.jump >= 0 || shot.shake >= 0; },
+    get giving() { return shot.give >= 0; },
     get jumping() { return shot.jump >= 0; },
     onStep(fn) { stepCbs.push(fn); },
     trigger(name, o = {}) {
@@ -1501,6 +1502,7 @@ function createAnimator(pet) {
       if (name === 'roll') { shot.roll = 0; shot.spinDir = Math.random() < 0.5 ? 1 : -1; }
       if (name === 'shake') shot.shake = 0;
       if (name === 'paw' || name === 'stretch' || name === 'scratch') shot[name] = 0;
+      if (name === 'give') { shot.give = 0; shot.hand = o.hand ? 1 : 0; shot.scratch = -1; } // la patita, a quien se la pide
     },
     // `st`: { speed, turn, look, excite, bank, want: { sit, lie, bow, rear, sniff, carry, tilt } }
     update(dt, st) {
@@ -1516,6 +1518,16 @@ function createAnimator(pet) {
         w[k] = to > b4 ? Math.min(1, b4 + dt * rate) : Math.max(0, b4 - dt * rate);
         if ((k === 'sit' || k === 'lie') && b4 < 0.9 && w[k] >= 0.9) S.susp.v += 0.35; // se deja caer
         if (w[k] > 0.002) mixPose(P, actionPose(k), smooth(w[k]));
+      }
+      if (shot.give >= 0) {
+        // Sentado, levanta una mano y la deja apoyada en la tuya.
+        const x = shot.give;
+        const e = smooth(clamp01(x / 0.45)) * smooth(clamp01((2.7 - x) / 0.5));
+        const i = shot.hand * 3;
+        const sh = Math.sin(x * 7) * 0.09 * smooth(clamp01((x - 0.6) / 0.3)) * smooth(clamp01((1.9 - x) / 0.3));
+        P.legs[i] = lerp(P.legs[i], -0.95 + sh, e); P.legs[i + 1] = lerp(P.legs[i + 1], 0.42, e); P.legs[i + 2] = lerp(P.legs[i + 2], 0.35, e);
+        P.earPerk = lerp(P.earPerk, 0.6, e); P.headRoll += (shot.hand ? -0.12 : 0.12) * e; P.tailAmp = lerp(P.tailAmp, 0.6, e);
+        shot.give += dt; if (shot.give > 2.7) shot.give = -1;
       }
       apply(st);
       if (shot.jump >= 0 && shot.pre <= 0) { shot.jump += dt; if (shot.jump > shot.jumpD) { shot.jump = -1; S.susp.v += 0.75 * Math.min(1, shot.jumpH * 2); } } // al caer, las patas amortiguan

@@ -526,6 +526,24 @@ async function full(b, tag, dev) {
       const before = await p.evaluate(() => { const H = window.__huellita; return `${H.spirits.companion?.state}, ${document.querySelector('#act-btn')?.textContent.trim()}`; });
       const danced = await act('Bailar') && await p.waitForFunction(() => window.__huellita.spirits.companion?.state === 'dance', null, { timeout: 15000 * SLOW }).then(() => true, () => false);
       check(tag, 'Mercado: bailar con tu mascota', danced, before);
+      // Los gestos de cuerpo entero, desde la bandeja: la patita, sentarse en el piso, acostarse a mirar el cielo (y el ángel) y un beso.
+      {
+        await p.evaluate(() => { const H = window.__huellita; H.controls.placePlayer(new H.THREE.Vector3(-9, 0, 30), new H.THREE.Vector3(-9, 0, 24)); H.controls.snapFollow(); });
+        const petReady = () => p.waitForFunction(() => { const H = window.__huellita; const c = H.spirits.companion; return c && !H.moves.on && !c.d.orb && c.fade > 0.6 && ['follow', 'idle', 'watch', 'rest'].includes(c.state); }, null, { timeout: 30000 * SLOW }).then(() => true, () => false);
+        const move = async (id, fn) => {
+          await petReady();
+          await p.evaluate((k) => { const t = document.querySelector('#emote-tray'); if (t.hidden) document.querySelector('#emote-btn').click(); document.querySelector(`#moves [data-move="${k}"]`).click(); }, id);
+          return p.waitForFunction(fn, null, { timeout: 45000 * SLOW }).then(() => true, () => false);
+        };
+        const paw = await move('paw', () => window.__huellita.spirits.companion?.pet.anim.giving);
+        const sat = await move('floor', () => { const H = window.__huellita; return H.me.resting === 'floor' && H.spirits.companion?.state === 'led'; });
+        const up = await act('Levantarse') && await p.waitForFunction(() => !window.__huellita.gestures.on, null, { timeout: 15000 * SLOW }).then(() => true, () => false);
+        const lay = await move('sky', () => { const H = window.__huellita; return H.me.resting === 'sky' && H.spirits.companion?.state === 'led'; });
+        await p.evaluate(() => { const H = window.__huellita; H.gestures.do('sky'); H.controls.follow({ duration: 0.2 }); });
+        const kiss = await move('kiss', () => window.__huellita.me.busy);
+        check(tag, 'Gestos: la patita, sentarse, mirar el cielo y un beso', paw && sat && up && lay && kiss, `patita ${paw}, sentarse ${sat}, levantarse ${up}, cielo ${lay}, beso ${kiss}`);
+        await wait(p, 1500);
+      }
       // Las aguas termales: se arman al acercarse, te metés y tu mascota se mete al lado.
       const pool = await p.evaluate(() => { const r = window.__huellita.regions(0, 0, 3000).find((x) => x.type === 'termas'); return r && [r.x, r.z]; });
       if (pool) {

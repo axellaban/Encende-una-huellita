@@ -98,6 +98,12 @@ Node 22. Sin dependencias de servidor (sólo `three` y `vite`).
     `inWater`). `src/scene/termas.js`: terrazas y agua en una malla y un shader, piso tibio (en invierno asoma el verde), humo, velitas que flotan, faroles; una sola pileta armada por
     vez (`set`). De noche `mix(..., uDay)` las oscurece: sin eso parecían de día. `src/soak.js`: «Meterse al agua» te sienta con el agua al pecho y tu mascota se acomoda al lado con los
     ojos cerrados (`spirits.direct` con `yaw`: hacia dónde mira). Se va el frío. Ni premio ni reloj.
+  - **Gestos de cuerpo entero** (23/12, `src/gestures.js`; primera fila de la bandeja de gestos, `#moves`): bailar, la patita, sentarse en el piso, acostarse a mirar el cielo y
+    un beso; tu mascota contesta. En `character.js`: `me.give()`, `me.kiss()` y `me.settle('floor'|'sky', ángel)` (`resting`; caminar o saltar lo levanta). En `petRig.js`,
+    `trigger('give', { hand })`. `room()` busca para qué lado hay lugar; `press(uFeet)` aplasta el pasto a lo largo. En la nieve queda un ángel (`createAngels` en `navidad.js`); de
+    noche el cielo contesta con una estrella fugaz donde estás mirando (`heaven.wish(rumbo)`). Las esperas van con `nap(seg)`, el reloj del jardín: con `setTimeout`, en un
+    teléfono lento la escena se adelanta. Gesto nuevo: sumalo a `MOVE_LIST`, a `MOVES` y `EMOTES` (`server/glow.js`) y a `BODY` (`avatars.js`, así lo ven los demás). `cue.loose`:
+    sin correa mientras dura.
   - **Menú → «Salir a pasear»** (`#hub-trips`): Mercado, Casitas (`goHouses`) y Trencito, para llegar sin buscarlos.
   - **El lago de las constelaciones** (23/12, región `espejo`; `src/scene/skylake.js`, se baja al acercarte): cada huellita es una constelación bajo tus pies. Al pisarla se dibuja con
     notas, sale su medallón con la foto (el botón de acción abre su obituario ahí mismo) y una copia sube al cielo. Las tuyas y las destacadas van en

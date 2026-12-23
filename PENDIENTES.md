@@ -24,6 +24,7 @@ Prioridad: **P0** = verificar/arreglar antes de mostrarlo a más gente, **P1** =
 - [x] Las palabras de Luca las escribió su familia (`server/seed.js`: «Alf siempre fue un perro»). No tocarlas.
 - [x] El Mercado de las Huellitas (puestos, quiosco, llevar algo a la ofrenda, atole, bailar), las aguas termales para meterse con tu mascota, bajar en las mesetas
       del piso 99 (caminar, patinar, entrar a la cabañita), tu mascota subida atrás tuyo en el alebrije y el menú «Salir a pasear» (AGENTS).
+- [x] Gestos de cuerpo entero con tu mascota: bailar, la patita, sentarse, mirar el cielo (con ángel de nieve) y un beso (AGENTS).
 - [ ] Más ideas para el mundo infinito, a elegir por el dueño: cueva de cristales, buzón, zorro blanco.
 
 ## 🏔️ 22/12/2026: que se sienta más real

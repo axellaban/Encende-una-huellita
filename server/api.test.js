@@ -163,6 +163,10 @@ for (const name of ['local', 'vercel']) {
     // La bola de nieve viaja como un gesto; uno que no está en el catálogo, no.
     await post('/api/now', { sid: 'b', visitor: 'Luz', emote: '❄️' });
     assert.equal((await (await post('/api/now', { sid: 'a', visitor: 'X' })).json()).others.find((o) => o.name === 'Luz').emote, '❄️');
+    for (const move of ['💃', '🤝', '🧘', '🌠', '💋']) {
+      await post('/api/now', { sid: 'b', visitor: 'Luz', emote: move });
+      assert.equal((await (await post('/api/now', { sid: 'a', visitor: 'X' })).json()).others.find((o) => o.name === 'Luz').emote, move);
+    }
     await post('/api/now', { sid: 'b', visitor: 'Luz', emote: '💣' });
     assert.equal((await (await post('/api/now', { sid: 'a', visitor: 'X' })).json()).others.find((o) => o.name === 'Luz').emote, null);
     // Con `since`, el mismo latido trae las novedades (un solo pedido periódico).

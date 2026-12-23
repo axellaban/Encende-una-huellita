@@ -65,7 +65,8 @@ import { polaroid } from './photo.js';
 // Cómo llegó esta persona (link de una huellita, invitación de alguien). Se lee antes de tocar la URL.
 const ARRIVAL = arrival();
 import { createGame } from './game.js';
-import { GIFTS, SAYINGS, EMOTES, STAGES, stageOf } from '../server/glow.js';
+import { GIFTS, SAYINGS, EMOTES, MOVES, STAGES, stageOf } from '../server/glow.js';
+import { createGestures, MOVE_LIST } from './gestures.js';
 import { BACKGROUNDS } from '../server/plans.js';
 import { papelPicadoTexture, backgroundThumb, PICADO_COLORS, setUltraFlowers } from './scene/muertos.js';
 import { GUIDE_STEPS, ART, renderGuide } from './guide.js';
@@ -889,6 +890,7 @@ async function buildScene() {
   controls.onMove(hideHint);
   moves = createMoves({ controls, camera, colliders: world.colliders, spirits, getMe: () => me, haptic, reduced, tween });
   setupJump();
+  setupGestures();
   indoors = createIndoors({
     scene, camera, renderer, world, controls, spirits, getMe: () => me, getXmas: () => xmas, toast, haptic, sit: sitOnSofa, wait: later, reduced, moves,
     // La foto del hogar: con quien paseás; si no, la tuya; si no, Luca.
@@ -898,7 +900,7 @@ async function buildScene() {
     },
   });
   $('#home-exit').onclick = () => indoors.leave();
-  if (new URLSearchParams(location.search).has('debug')) window.__huellita = { controls, get market() { return market; }, get termas() { return termas; }, get soak() { return soak; }, get marketKit() { return marketKit; }, goMarket, goHouses, get train() { return train; }, get trainKit() { return trainKit; }, goTrain, get lightField() { return lightField; }, get salonView() { return salonView; }, get onlySeen() { return onlySeen; }, get firstSteps() { return firstSteps; }, get mount() { return mount; }, get sky() { return sky; }, get mirror() { return mirror; }, get moves() { return moves; }, get butterflies() { return butterflies; }, get jumpFx() { return jumpFx; }, get heaven() { return heaven; }, get sunShade() { return sunShade; }, camera, scene, renderer, get aoPass() { return aoPass; }, THREE, get xmas() { return xmas; }, boardSleigh: () => boardSleigh(), get wings() { return wings; }, boardWings, regions: (x, z, R) => regionsNear(x, z, R), eve: () => { eveTest = true; eveAt = -1e9; }, lanterns, get sleighing() { return sleighing; }, spirits, get offerFx() { return offerFx; }, elevator, get indoors() { return indoors; }, get me() { return me; }, get cold() { return cold; }, get snowballs() { return snowballs; }, throwSnow: () => throwSnow(), findNow: () => { findT = 0; }, get stories() { return stories; }, beginStory: (id) => beginStory(id), invite: () => { inviteT = 0; inviteIn = 0; }, get world() { return world; }, hall, qualityMonitor, adaptive, get quality() { return activeTierName; }, startWalk: (id) => startWalk(memorials.find((m) => m.id === id)),
+  if (new URLSearchParams(location.search).has('debug')) window.__huellita = { controls, get gestures() { return gestures; }, get market() { return market; }, get termas() { return termas; }, get soak() { return soak; }, get marketKit() { return marketKit; }, goMarket, goHouses, get train() { return train; }, get trainKit() { return trainKit; }, goTrain, get lightField() { return lightField; }, get salonView() { return salonView; }, get onlySeen() { return onlySeen; }, get firstSteps() { return firstSteps; }, get mount() { return mount; }, get sky() { return sky; }, get mirror() { return mirror; }, get moves() { return moves; }, get butterflies() { return butterflies; }, get jumpFx() { return jumpFx; }, get heaven() { return heaven; }, get sunShade() { return sunShade; }, camera, scene, renderer, get aoPass() { return aoPass; }, THREE, get xmas() { return xmas; }, boardSleigh: () => boardSleigh(), get wings() { return wings; }, boardWings, regions: (x, z, R) => regionsNear(x, z, R), eve: () => { eveTest = true; eveAt = -1e9; }, lanterns, get sleighing() { return sleighing; }, spirits, get offerFx() { return offerFx; }, elevator, get indoors() { return indoors; }, get me() { return me; }, get cold() { return cold; }, get snowballs() { return snowballs; }, throwSnow: () => throwSnow(), findNow: () => { findT = 0; }, get stories() { return stories; }, beginStory: (id) => beginStory(id), invite: () => { inviteT = 0; inviteIn = 0; }, get world() { return world; }, hall, qualityMonitor, adaptive, get quality() { return activeTierName; }, startWalk: (id) => startWalk(memorials.find((m) => m.id === id)),
     goFloor: (f) => goFloor(f, true, true),
     gardenLight: setGardenLight,
     ogCard: async (id) => { const m = memorials.find((x) => x.id === id); return (await drawOgCard(m, photoSrc(m))).toDataURL('image/jpeg', 0.88); } };
@@ -990,6 +992,7 @@ async function buildScene() {
     uFeet.value[0].set(P.pos.x, P.pos.z, sleighing || controls.gliding ? 0 : 1);
     { const c = spirits.companion; if (c) uFeet.value[1].set(c.pos.x, c.pos.z, c.fade * 0.85); else uFeet.value[1].z = 0; }
     { const r = world.colliders.up && xmas?.rideUp; if (r && r.mode === 'parked' && !r.wings) uFeet.value[2].set(r.rig.position.x, r.rig.position.z, 0.9); else uFeet.value[2].z = 0; }
+    gestures?.press(uFeet.value); // estirado en el pasto, se aplasta todo a lo largo
     // La ventisca: se oye, zarandea al trineo y te da ganas de meterte en una casita.
     if (xmas) {
       const st = indoors?.on || world.colliders.up ? 0 : xmas.storm;
@@ -1003,6 +1006,7 @@ async function buildScene() {
     firstSteps?.update(dt, t);
     if (mount?.ridden) mount.seatWorld(me.group.position);
     soak?.update(dt, me.group);
+    gestures?.update(dt);
     if (sleighing && sleighRide) me.group.quaternion.copy(sleighRide.mode === 'crash' ? sleighRide.thrown.quat : sleighRide.seatQuat);
     me.leashing = !!(walking && spirits.leash.on);
     const skating = controls.skating;
@@ -3483,7 +3487,15 @@ $$('[data-jar]').forEach((b) => { b.onclick = () => { b.closest('dialog')?.close
 {
   const tray = $('#emote-tray');
   const em = $('#emotes');
-  for (const e of EMOTES.filter((x) => x !== '❄️')) {
+  // Los que se hacen con el cuerpo, con su nombre abajo.
+  for (const mv of MOVE_LIST) {
+    const b = document.createElement('button');
+    b.dataset.move = mv.id;
+    b.innerHTML = `<i>${mv.e}</i><span>${mv.lbl}</span>`;
+    b.onclick = () => { tray.hidden = true; if (gestures?.do(mv.id)) { pendingGesture = { emote: mv.e }; heartbeat(); haptic(8); updateAction(); } };
+    $('#moves').append(b);
+  }
+  for (const e of EMOTES.filter((x) => x !== '❄️' && !MOVES.includes(x))) {
     const b = document.createElement('button');
     b.textContent = e;
     b.onclick = () => gesture({ emote: e });
@@ -3496,12 +3508,21 @@ $$('[data-jar]').forEach((b) => { b.onclick = () => { b.closest('dialog')?.close
     b.onclick = () => gesture({ say: t });
     sy.append(b);
   }
-  $('#emote-btn').onclick = () => { tray.hidden = !tray.hidden; haptic(6); };
+  // Sentado en un banco, en el trineo o patinando no hay lugar para esos: quedan los de siempre.
+  const openTray = (v = tray.hidden) => {
+    if (v) {
+      const can = canMove();
+      $('#moves').hidden = !can;
+      if (can) $('#moves [data-move="paw"]').hidden = !(walking && spirits?.companion && !spirits.companion.d.orb);
+    }
+    tray.hidden = !v;
+  };
+  $('#emote-btn').onclick = () => { openTray(); haptic(6); };
   canvas.addEventListener('pointerdown', () => { tray.hidden = true; });
   // Atajo: mantener apretado el botón de acción abre siempre los gestos.
   let pressT = 0;
   const act = $('#act-btn');
-  act.addEventListener('pointerdown', () => { pressT = setTimeout(() => { pressT = -1; tray.hidden = false; haptic(10); }, 520); });
+  act.addEventListener('pointerdown', () => { pressT = setTimeout(() => { pressT = -1; openTray(true); haptic(10); }, 520); });
   const clear = () => { if (pressT > 0) clearTimeout(pressT); };
   act.addEventListener('pointerup', clear);
   act.addEventListener('pointercancel', clear);
@@ -3511,7 +3532,7 @@ $$('[data-jar]').forEach((b) => { b.onclick = () => { b.closest('dialog')?.close
     haptic(8);
     firstSteps?.pressed();
     const c = actionNow;
-    if (!c || c.kind === 'gestures') { tray.hidden = !tray.hidden; return; }
+    if (!c || c.kind === 'gestures') { openTray(); return; }
     tray.hidden = true;
     c.run();
   };
@@ -3526,6 +3547,28 @@ function tappedOn(at, tall, wide) {
   if (meLo.z > 1) return false;
   const h = meHi.y - meLo.y;
   return h > 0 && ndc.y > meLo.y && ndc.y < meHi.y && Math.abs(ndc.x - (meLo.x + meHi.x) / 2) * camera.aspect < h * wide;
+}
+// Los gestos de cuerpo entero (gestures.js): tu personaje y tu mascota.
+let gestures = null;
+const canMove = () => !!(gestures && introDone && me && !me.sitting && !sleighing && !mount?.ridden && !controls.skating && !controls.gliding && !indoors?.on && !stories?.on && !obit && !moves?.on
+  && !train?.riding && ['follow', 'focus'].includes(controls.mode) && !(world.colliders.up ? 0 : wadeDepth(controls.player.pos.x, controls.player.pos.z) > 0.01));
+function setupGestures() {
+  gestures = createGestures({
+    controls, camera, colliders: world.colliders, spirits, moves, haptic, reduced, getMe: () => me,
+    say: (msg) => toast(msg, null, true),
+    sound: { heart: () => heart(), kiss: () => starChime(2) },
+    snow: (x, z) => !!xmas?.snowyAt?.(x, z),
+    sky: {
+      night: () => (world.colliders.up ? 0 : 1 - heaven.day),
+      covered: () => insideHall(controls.player.pos.x, controls.player.pos.z, 0.6),
+      wish: (cam) => { const d = cam.getWorldDirection(new THREE.Vector3()); if (heaven.wish(Math.atan2(d.x, d.z))) starChime(1); },
+    },
+    fx: {
+      sparkle: (v, n) => spirits.sparkle(v, new THREE.Color(1.7, 1.2, 0.8), n),
+      rise: (v, h) => offerFx.hug(v, new THREE.Vector3(v.x + Math.sin(h) * 1.6, v.y + 3.4, v.z + Math.cos(h) * 1.6)),
+      angel: (x, z, h) => xmas?.angel?.(x, z, h),
+    },
+  });
 }
 function gesture(g) {
   $('#emote-tray').hidden = true;
@@ -3657,6 +3700,7 @@ function computeAction() {
   { const a = !me?.sitting && !world.colliders.up && !indoors?.on && !stories?.on && market?.action(); if (a) return a; }
   if (stories?.on) return stories.action; // en una historia, sólo lo que la historia pide
   { const a = sky && skyAction(P); if (a) return a; }
+  { const a = gestures?.action(); if (a) return a; }
   { const a = !world.colliders.up && !indoors?.on && (soak?.on || !me?.sitting) && soak?.action(); if (a) return a; }
   if (controls.skating) return { kind: 'skate', ic: '⛸️', lbl: 'Hacer una pirueta', key: 'skate', run: skateSpin };
   if (me?.sitting) return { kind: 'sofa', ic: '🛋️', lbl: 'Levantarse', key: 'stand', run: standUp };
@@ -5708,7 +5752,7 @@ let finds = (() => { try { return JSON.parse(store.get(FINDS_KEY) || '{}') || {}
 let findT = 38; // paseando, a los ~40 s la primera; después cada uno a dos minutos y medio
 let findNow = null;
 function findTick(dt, P) {
-  if (!walking || !introDone || sleighing || indoors?.on || me?.sitting || stories?.on || inviteT > 0 || !sheetEl.hidden || document.querySelector('dialog[open]')) return;
+  if (!walking || !introDone || sleighing || indoors?.on || me?.sitting || gestures?.on || stories?.on || inviteT > 0 || !sheetEl.hidden || document.querySelector('dialog[open]')) return;
   findT -= dt;
   if (findT > 0) return;
   findT = 3; // si ahora no puede (está jugando, lejos…), prueba en un ratito
@@ -5785,7 +5829,7 @@ let inviteT = 0; // lo que dura la invitación en pie
 let grown = []; // las flores de "La semilla": quedan plantadas donde las encontraron
 const loadStories = () => (storiesMod ??= import('./stories.js').catch((e) => { storiesMod = null; throw e; }));
 function storyOk(P) {
-  return !!(walking && introDone && spirits?.companion && !sleighing && !indoors?.on && !me?.sitting && !obit && currentFloor() === 0 && !world.colliders.up && !controls.skating && !insideHall(P.pos.x, P.pos.z, 0.5));
+  return !!(walking && introDone && spirits?.companion && !sleighing && !indoors?.on && !me?.sitting && !gestures?.on && !obit && currentFloor() === 0 && !world.colliders.up && !controls.skating && !insideHall(P.pos.x, P.pos.z, 0.5));
 }
 // Dónde se puede pisar tranquilo.
 const onFoot = (x, z) => !solidAt(x, z, 0.34) && !inWet(x, z) && !insideHall(x, z, 0.8) && !onIce(x, z);
@@ -6133,7 +6177,7 @@ function faceTick(dt, P) {
       : ride ? 'asombro'
         : c?.state === 'reunion' ? 'emocion'
           : obit ? 'ternura'
-            : soak?.on ? 'gusto'
+            : soak?.on || gestures?.on ? 'gusto'
             : storm > 0.45 ? 'apretada'
               : cold?.k > 0.6 && !me.sitting ? 'frio'
                 : c?.state === 'seek' && who ? 'curiosa'

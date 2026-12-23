@@ -791,6 +791,10 @@ export function createCharacter({ hue = 30, hat: wearHat = null, light = false, 
   knit.boundingSphere = new THREE.Sphere(V(0, 0.75, 0), 1.35); // fija: con los brazos arriba o planeando también entra
   let gk = 0; // cuánto está planeando (0..1, suave)
   let sk = 0; // cuánto está sentado descansando (0..1, suave)
+  let rest = null; // en el piso: 'floor' sentado con las piernas estiradas, 'sky' acostado mirando el cielo
+  let fk = 0; // cuánto está en el piso
+  let lk = 0; // cuánto está acostado
+  let wings = 0; // segundos que le quedan de hacer el ángel de nieve
   let sitting = false;
   let crown = null;
   let mug = null; // lo que tiene en la mano (holdMug)
@@ -919,6 +923,14 @@ export function createCharacter({ hue = 30, hat: wearHat = null, light = false, 
     // Bailar: pasitos con zapateo, los brazos que se turnan y una vuelta entera.
     dance() { act = { kind: 'dance', t: 0, dur: DANCE }; fid = null; mood.hold('alegria', DANCE + 1); },
     danceTime: DANCE,
+    // Arrodillarse y ofrecer la mano: tu mascota te da la patita.
+    give() { act = { kind: 'give', t: 0, dur: 4.4 }; fid = null; mood.hold('ternura', 5.5); },
+    // Un beso: la mano a la boca y se lo lleva el aire, para arriba.
+    kiss() { act = { kind: 'kiss', t: 0, dur: 2.6 }; fid = null; mood.hold('recuerdo', 1.5); },
+    // Sentarse en el piso ('floor') o acostarse a mirar el cielo ('sky', con `angel`, abre y cierra los brazos en la nieve).
+    // null, caminar o sentarse en otro lado lo levanta.
+    settle(kind = null, angel = false) { rest = kind; wings = kind === 'sky' && angel ? 6.5 : 0; act = null; fid = null; if (kind) mood.hold('gusto', 2.4); },
+    get resting() { return rest; },
     // Frío (0..1): encoge los hombros, se abraza y tirita un poquito.
     set cold(v) { chill = v; },
     set sitting(v) { sitting = !!v; if (sitting) mood.hold('gusto', 1.8); },
@@ -932,6 +944,11 @@ export function createCharacter({ hue = 30, hat: wearHat = null, light = false, 
       const h = Math.min(dt, 0.04); // paso de los resortes: con pocos cuadros por segundo no se desarman
       t += dt;
       if (speed > 0.18 && sitting) sitting = false;
+      if (rest && (speed > 0.18 || sitting || gliding || leap?.on)) rest = null;
+      // Para acostarse, primero se sienta y después se tira para atrás; al levantarse, al revés.
+      fk += ((rest || lk > 0.25 ? 1 : 0) - fk) * Math.min(1, dt * (rest ? 5 : 8));
+      lk += ((rest === 'sky' && fk > 0.82 ? 1 : 0) - lk) * Math.min(1, dt * (rest ? 3 : 8));
+      if (wings > 0 && lk > 0.8) wings -= dt;
       gk += ((gliding ? 1 : 0) - gk) * Math.min(1, dt * 6);
       sk += (((sitting && !gliding) ? 1 : 0) - sk) * Math.min(1, dt * 7);
       skateK += ((skating ? 1 : 0) - skateK) * Math.min(1, dt * 5);
@@ -977,7 +994,7 @@ export function createCharacter({ hue = 30, hat: wearHat = null, light = false, 
       }
 
       // ---- quieto: pasa el peso de una pierna a la otra y respira.
-      const still = (1 - k) * (1 - sk) * (1 - gk);
+      const still = (1 - k) * (1 - sk) * (1 - gk) * (1 - fk);
       sideT -= dt;
       if (sideT < 0) { sideT = 3.5 + Math.random() * 5; side = Math.random() < 0.25 ? 0 : -Math.sign(side || 1); }
       const lean = S.shift.to(side, h) * still;
@@ -1115,6 +1132,21 @@ export function createCharacter({ hue = 30, hat: wearHat = null, light = false, 
           p.sx += 0.075 * s * e; p.roll += 0.12 * s * e; p.tz -= 0.1 * s * e; p.hy += 0.24 * side * e; p.ty -= 0.18 * side * e;
           p.hz += 0.15 * s * e; p.hx -= 0.06 * e; p.tx -= 0.03 * e;
           spin = Math.PI * 2 * (sm(0.44, 0.6, q) + sm(0.8, 0.94, q));
+        } else if (act.kind === 'give') {
+          // Rodilla en tierra, la palma abierta, y sube y baja apenas mientras le da la patita.
+          const shakes = Math.sin(act.t * 7) * sm(0.36, 0.44, q) * (1 - sm(0.72, 0.8, q));
+          legP[0][0] = lerp(legP[0][0], -0.2, e); legP[0][1] = lerp(legP[0][1], 1.75, e); legP[0][2] = lerp(legP[0][2], 0.5, e);
+          legP[1][0] = lerp(legP[1][0], -1.38, e); legP[1][1] = lerp(legP[1][1], 1.5, e); legP[1][2] = lerp(legP[1][2], -0.12, e);
+          over(arm[0], -0.86 + shakes * 0.1, 0.12, 0.3 - shakes * 0.12);
+          over(arm[1], -0.5, 0.16, 0.9);
+          p.tx += 0.24 * e; p.hx += 0.16 * e; p.hz += 0.1 * e;
+        } else if (act.kind === 'kiss') {
+          const to = sm(0.04, 0.2, q) * (1 - sm(0.34, 0.5, q)); // la mano en la boca
+          const go = sm(0.34, 0.52, q) * (1 - sm(0.82, 1, q)); // y el brazo que se lo da al cielo
+          over(arm[0], lerp(-1.24, -2.5, go), lerp(0.3, -0.34, go), lerp(1.62, 0.12, go), Math.max(to, go));
+          p.hx += 0.12 * to - 0.42 * go; p.tx -= 0.1 * go; p.tz += 0.06 * go;
+          const up = 0.34 * go;
+          legP[0][2] += up; legP[1][2] += up;
         } else if (act.kind === 'wave') {
           // Se empina, levanta el brazo y saluda desde el codo.
           const w = Math.sin(act.t * 11);
@@ -1229,6 +1261,21 @@ export function createCharacter({ hue = 30, hat: wearHat = null, light = false, 
         }
       }
 
+      // En el piso: las piernas estiradas (los pies se hamacan), una mano atrás; acostado, los brazos abiertos.
+      let legZ = 0;
+      if (fk > 0.01) {
+        const fan = wings > 0 ? sm(0, 0.8, wings) * lk * (0.5 - 0.5 * Math.cos((6.5 - wings) * 3.4)) : 0;
+        legZ = (0.14 + 0.05 * lk + 0.3 * fan) * fk;
+        for (let i = 0; i < 2; i++) {
+          const w = Math.sin(t * 1.7 + i * 1.1);
+          legP[i][0] = lerp(legP[i][0], -1.5 + 0.03 * lk, fk); legP[i][1] = lerp(legP[i][1], 0.1, fk); legP[i][2] = lerp(legP[i][2], -0.12 + 0.16 * w, fk);
+        }
+        const open = lk * (0.62 + 0.95 * fan);
+        arm[0].x = lerp(arm[0].x, lerp(0.62, 0.06, lk), fk); arm[0].z = lerp(arm[0].z, -0.3 - open, fk); arm[0].e = lerp(arm[0].e, 0.06, fk); arm[0].t *= 1 - fk;
+        arm[1].x = lerp(arm[1].x, lerp(-0.42, 0.06, lk), fk); arm[1].z = lerp(arm[1].z, 0.2 + open, fk); arm[1].e = lerp(arm[1].e, lerp(0.7, 0.06, lk), fk);
+        p.tx = lerp(p.tx, lerp(-0.2, -1.34, lk) + 0.015 * breathe, fk); p.sx *= 1 - fk; p.roll *= 1 - fk; p.tz *= 1 - fk; p.hx = lerp(p.hx, p.hx * 0.6 - 0.1, fk);
+      }
+
       // ---- a los huesos. La altura de la cadera sale de las piernas: el pie que apoya queda en el piso.
       const reach = (l) => THIGH * Math.cos(l[0]) + SHIN * Math.cos(l[0] + l[1]) + 0.08;
       const a = reach(legP[0]);
@@ -1236,15 +1283,15 @@ export function createCharacter({ hue = 30, hat: wearHat = null, light = false, 
       const tall = 0.5 * (a + b + Math.sqrt((a - b) * (a - b) + 0.0012));
       const flight = 0.075 * r * k * sn * sn * (1 - skateK); // al correr, un instante en el aire
       const ground = (tall - 0.474 + flight) * (1 - gk) * (1 - airK);
-      hips.position.y = lerp(0.46, 0.34, sk);
-      hips.position.z = 0.08 * sk;
+      hips.position.y = lerp(lerp(0.46, 0.34, sk), 0.13, fk);
+      hips.position.z = 0.08 * sk + 0.26 * lk - 0.12 * fk * (1 - lk);
       const y0 = S.drop.to(0, h, cl(acc.y * -0.0016, 0.03) - Math.abs(cl(acc.z, 14)) * 0.0011 * (1 - sk) * (1 - gk));
-      body.position.y = lerp(ground, 0, sk) + 0.004 * breathe * (1 - k) + cl(y0, 0.06);
+      body.position.y = lerp(ground, 0, Math.max(sk, fk)) + 0.004 * breathe * (1 - k) + cl(y0, 0.06);
       body.position.x = p.sx;
       for (let i = 0; i < 2; i++) {
         const l = legs[i];
         l.up.rotation.x = legP[i][0];
-        l.up.rotation.z = -p.sx * 1.6 - p.roll + (i ? 1 : -1) * 0.012 + (i ? 1 : -1) * 0.34 * skateK * k * Math.max(0, Math.sin(phase + i * Math.PI)) + (i ? -1 : 1) * 0.04 * r * k;
+        l.up.rotation.z = -p.sx * 1.6 - p.roll + (i ? 1 : -1) * 0.012 + (i ? 1 : -1) * 0.34 * skateK * k * Math.max(0, Math.sin(phase + i * Math.PI)) + (i ? -1 : 1) * 0.04 * r * k + (i ? 1 : -1) * legZ;
         l.lo.rotation.x = legP[i][1];
         l.foot.rotation.x = legP[i][2];
         const A0 = arm[i];
@@ -1287,7 +1334,7 @@ export function createCharacter({ hue = 30, hat: wearHat = null, light = false, 
       }
       lookYaw = S.yaw.to(toYaw + cl(turn * 0.2, 0.5) * (1 - free * 0.6), h);
       const nod = S.nod.to(p.hx + toUp - 0.05 * r, h);
-      head.rotation.set(nod - (p.tx + heave) * 0.72, lookYaw + p.hyaw - p.ty * 0.85, p.hz - mood.v.hd * mood.high * 0.13 + Math.sin(t * 1.3) * 0.02 - lookYaw * 0.07 - (p.tz - bank * 0.25) * 0.7 - bank * 0.6);
+      head.rotation.set(nod - (p.tx + heave) * 0.72 * (1 - 0.9 * lk), lookYaw + p.hyaw - p.ty * 0.85, p.hz - mood.v.hd * mood.high * 0.13 + Math.sin(t * 1.3) * 0.02 - lookYaw * 0.07 - (p.tz - bank * 0.25) * 0.7 - bank * 0.6);
 
       // ---- cara.
       blinkT -= dt;

@@ -6,6 +6,9 @@ import { bubbleTexture, emojiTexture } from './textures.js';
 import { createCharacter } from './character.js';
 import { groundY } from './world.js';
 
+// Los gestos que se hacen con el cuerpo (los mismos de src/gestures.js).
+const BODY = { '💃': (c) => c.dance(), '🤝': (c) => c.give(), '🧘': (c) => c.settle('floor'), '🌠': (c) => c.settle('sky'), '💋': (c) => c.kiss() };
+
 export function createAvatars(scene) {
   const group = new THREE.Group();
   scene.add(group);
@@ -68,7 +71,7 @@ export function createAvatars(scene) {
         // Gestos nuevos.
         if (o.gestureAt && o.gestureAt !== p.lastGesture && now - o.gestureAt < 20_000) {
           p.lastGesture = o.gestureAt;
-          if (o.emote === '❄️') { p.ch.throw(); setTimeout(() => api.onSnow?.(p.ch.handWorld(), p.g.rotation.y), 230); } else if (o.emote) {
+          if (o.emote === '❄️') { p.ch.throw(); setTimeout(() => api.onSnow?.(p.ch.handWorld(), p.g.rotation.y), 230); } else if (BODY[o.emote]) BODY[o.emote](p.ch); else if (o.emote) {
             p.ch.wave();
             for (let i = 0; i < 3; i++) setTimeout(() => float(o.emote, p.g.position.clone().add(new THREE.Vector3(0, 1.5, 0))), i * 220);
           }

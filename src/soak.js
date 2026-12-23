@@ -11,7 +11,7 @@ export function createSoak({ controls, camera, spirits, getMe, moves, haptic, sa
   let k = 0; // 0 parado, 1 hundido hasta el pecho
   let t = 0;
   let pet = null;
-  const cue = { goal: null, want: {}, face: 'mimo', excite: 0.12, look: null, yaw: 0 };
+  const cue = { goal: null, want: {}, face: 'mimo', excite: 0.12, look: null, yaw: 0, loose: true }; // sin correa en el agua
 
   // La cámara te mira de frente, con las terrazas subiendo atrás; en el celular parado, un poco más lejos.
   function frame() {

@@ -154,9 +154,7 @@ export function createSkyMagic(scene, { uTime, rnd = Math.random }) {
   const Y = new THREE.Vector3();
   const Z = new THREE.Vector3();
   const M = new THREE.Matrix4();
-  function launch(s) {
-    const az = rnd() * Math.PI * 2;
-    const el = 0.35 + rnd() * 0.45;
+  function launch(s, az = rnd() * Math.PI * 2, el = 0.35 + rnd() * 0.45) {
     const R = 300;
     s.from.set(Math.cos(az) * Math.cos(el) * R, Math.sin(el) * R, Math.sin(az) * Math.cos(el) * R);
     // Hacia abajo y de costado, tangente a la esfera.
@@ -212,6 +210,13 @@ export function createSkyMagic(scene, { uTime, rnd = Math.random }) {
   let shower = false;
   return {
     setDay(v) { if (v !== sun) { sun = v; this.setK(k); } },
+    // Una estrella fugaz justo adonde estás mirando (`yaw`: rumbo de la cámara). Sólo de noche.
+    wish(yaw) {
+      const s = k < 0.5 && sun < 0.4 && shoots.find((x) => !x.m.visible);
+      if (!s) return false;
+      launch(s, Math.PI / 2 - yaw + (rnd() - 0.5) * 0.7, 0.55 + rnd() * 0.3);
+      return true;
+    },
     setShower(v) { shower = v; if (v) nextShoot = 0.5; },
     setK(v) {
       k = v;

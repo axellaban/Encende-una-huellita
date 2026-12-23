@@ -1782,7 +1782,7 @@ export function createSpirits(scene, { blocked, tier }) {
     if (!a || !handFn) { rope.update(dt, null, null, false); return; }
     handFn(leashA);
     a.pet.collarWorld(leashB);
-    rope.update(dt, leashA, leashB, a.fade > 0.8 && !a.d.orb && a.role === 'companion' && !FREE.has(a.state), floorAt, camera);
+    rope.update(dt, leashA, leashB, a.fade > 0.8 && !a.d.orb && a.role === 'companion' && !FREE.has(a.state) && !(a.state === 'led' && a.d.cue?.loose), floorAt, camera);
   }
 
   // En todos los pisos (del jardín 1 al cielo 99) juegan espíritus: en el salón y en la terraza de nubes.
