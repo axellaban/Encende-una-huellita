@@ -113,6 +113,17 @@ async function touchDrag(ctx, p, x, y, dx, dy, holdMs) {
   await send('touchEnd', []);
 }
 
+// ¿Se mueve la hoja con el dedo? Un gesto de verdad: `scrollTop` a mano no nota una caja de adentro que frene el dedo (en los
+// Chrome nuevos alcanza con que tenga `overflow` y `overscroll-behavior: contain`, aunque no tenga nada para deslizar).
+async function swipes(ctx, p, sel) {
+  const vp = p.viewportSize();
+  await p.evaluate((s) => { document.querySelector(`${s} .dlg-body`).scrollTop = 0; }, sel);
+  await touchDrag(ctx, p, vp.width / 2, vp.height * 0.7, 0, -vp.height * 0.3, 60);
+  await wait(p, 500);
+  const moved = await p.evaluate((s) => { const q = document.querySelector(`${s} .dlg-body`), y = q.scrollTop; q.scrollTop = 0; return y; }, sel);
+  return moved > 30;
+}
+
 async function full(b, tag, dev) {
   const { ctx, p, errs } = await context(b, dev, { welcomed: false });
   const touch = dev !== 'compu' && dev !== 'ultra';
@@ -215,6 +226,7 @@ async function full(b, tag, dev) {
   await hub(p, tag, '[data-then="add"]', 'Sumar mascota');
   await wait(p, 600);
   check(tag, 'menú → sumar mascota', await isOpen(p, '#add'));
+  if (touch) check(tag, 'el formulario se desliza con el dedo', await swipes(ctx, p, '#add'));
   await p.setInputFiles('#photo-input', PHOTO);
   await wait(p, 1500);
   await p.fill('#add-form input[name="name"]', 'Nieve');

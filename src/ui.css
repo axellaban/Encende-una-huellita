@@ -22,7 +22,7 @@ dialog.modal.framed[open] { display: flex; flex-direction: column; }
 dialog.modal.framed::before { content: ''; flex: none; height: 34px; background: var(--picado-url) repeat-x top / auto 32px; }
 /* Lo que sube se apaga justo antes del papel picado. */
 dialog.modal.framed::after { content: ''; position: absolute; left: 1px; right: 1px; top: 34px; height: 13px; pointer-events: none; z-index: 2; background: linear-gradient(#641a2c, rgba(100, 26, 44, 0)); }
-.dlg-body { position: relative; flex: 1 1 auto; min-height: 0; overflow: hidden auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; padding: 16px 22px 22px; scrollbar-width: thin; scrollbar-color: var(--oro) transparent; }
+.dlg-body { position: relative; flex: 1 1 auto; min-height: 0; overflow: hidden auto; overscroll-behavior: contain; touch-action: pan-y; -webkit-overflow-scrolling: touch; padding: 16px 22px 22px; scrollbar-width: thin; scrollbar-color: var(--oro) transparent; }
 .dlg-body > :first-child { margin-top: 0; }
 .modal h2 { padding: 0 26px; font-size: 33px; margin-bottom: 6px; }
 .modal h2 em, .sheet h2 em, .guide h3 em { background: linear-gradient(180deg, #ffe6ae, #ffb95c 75%); -webkit-background-clip: text; background-clip: text; color: transparent; padding: 0 .06em; margin: 0 -.06em; }
@@ -395,4 +395,21 @@ dialog#floors .floor-top { position: sticky; top: -11px; z-index: 2; box-shadow:
 @media (max-height: 480px) {
   body.riding dialog#floors { max-height: 94dvh; padding-top: 14px; }
   dialog#floors .floor-top { position: relative; top: 0; }
+}
+
+/* ---------- Android viejo (Chrome anterior al 108) ---------- */
+/* No conoce `dvh` y se quedaba sin tope de alto: el menú salía más alto que la pantalla y no se deslizaba. Las hojas y la
+   ficha son `fixed`, así que el porcentaje también mide lo que se ve (con la barra del navegador ya descontada). */
+@supports not (height: 1dvh) {
+  dialog.modal, body.riding dialog#floors { max-height: calc(100% - 32px); }
+  dialog.hub { max-height: calc(100% - 20px); }
+  .emote-tray { max-height: calc(100% - 180px); }
+  @media (max-width: 760px) {
+    dialog.full-mobile { height: 100%; max-height: 100%; }
+    .sheet { height: 92%; }
+  }
+  @media (pointer: coarse) and (max-height: 540px) and (orientation: landscape) {
+    .sheet { height: 100%; }
+    .emote-tray { max-height: calc(100% - 28px); }
+  }
 }

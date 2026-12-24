@@ -135,7 +135,8 @@ Node 22. Sin dependencias de servidor (sólo `three` y `vite`).
     después: se puede seguir escribiendo emojis en los textos. Lo que escribe la gente no se toca (`SKIP`). Emoji nuevo: sumalo a `OF` y, si hace falta,
     dibujalo en `ART`; todos juntos en `/lab/iconos.html`. (3) `src/thumb.js`: miniaturas en 3D de regalitos y cositas, hechas con el renderer del jardín,
     una por cuadro y guardadas. (4) **Hojas** (`dialog.modal`): al arrancar, `main.js` mete su contenido en `.dlg-body`, que es lo que se desliza; la cruz y
-    el papel picado quedan fijos. En la botonera del ascensor también se desliza la hoja entera (`.dlg-body`, no la
+    el papel picado quedan fijos. **Adentro de `.dlg-body` nada lleva `overflow` con `overscroll-behavior: contain`**: los Chrome nuevos de Android frenan ahí el dedo aunque no haya nada
+    para deslizar (el 24/12 no se podía bajar por el formulario de sumar una huellita). En la botonera del ascensor también se desliza la hoja entera (`.dlg-body`, no la
     lista: con el título y el atajo fijos quedaban 170 px para el dedo); el recorrido lo prueba con el gesto de verdad. (5) El menú (`#hub`) va por grupos: tus mascotas, Hoy, lugares, Para el corazón, Recuerdos y fechas.
     Nada de `backdrop-filter` en lo que se desvanece al caminar.
   - **Palanca invisible**: en `controls.js` (`stickZone`, `onStick`, `sticking`). Un toque sin arrastrar

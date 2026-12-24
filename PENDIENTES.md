@@ -26,6 +26,8 @@ Prioridad: **P0** = verificar/arreglar antes de mostrarlo a más gente, **P1** =
       del piso 99 (caminar, patinar, entrar a la cabañita), tu mascota subida atrás tuyo en el alebrije y el menú «Salir a pasear» (AGENTS).
 - [x] Gestos de cuerpo entero con tu mascota: bailar, la patita, sentarse, mirar el cielo (con ángel de nieve) y un beso (AGENTS).
 - [x] **Fausto**, el compañero de Luca: está vivo y viene de visita al jardín. Duermen la siesta juntos y se suma cuando paseás a Luca. No es una huellita (AGENTS).
+- [x] 24/12: en los Chrome nuevos de Android no se podía deslizar el formulario de sumar una huellita (ni el de editar), y en los viejos el menú salía más
+      alto que la pantalla. El recorrido ahora desliza el formulario con el dedo.
 - [ ] Más ideas para el mundo infinito, a elegir por el dueño: cueva de cristales, buzón, zorro blanco.
 
 ## 🏔️ 22/12/2026: que se sienta más real

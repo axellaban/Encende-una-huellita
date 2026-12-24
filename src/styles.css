@@ -637,9 +637,9 @@ dialog.guide[open] { display: flex; }
   dialog.full-mobile[open] { animation: slideUp .35s var(--ease); }
   @keyframes slideUp { from { transform: translateY(40px); opacity: 0; } to { transform: none; opacity: 1; } }
   dialog.full-mobile .x { top: calc(var(--safe-t) + 34px); }
-  #add[open], #edit[open] { display: flex; flex-direction: column; overflow: hidden; }
-  #add-form, #edit-form { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: auto; }
-  .form-body { flex: 1; overflow: auto; padding: 0 2px 14px; overscroll-behavior: contain; }
+  /* Lo único que se desliza es `.dlg-body` (ui.css). Acá adentro nada lleva `overflow` ni `overscroll-behavior`: los Chrome
+     nuevos de Android le hacen caso a `contain` aunque la caja no tenga nada para deslizar, y el dedo no movía el formulario. */
+  .form-body { padding: 0 2px 14px; }
   .photo-drop { width: 124px; margin-bottom: 12px; }
   .row2 { grid-template-columns: 1fr 1fr; gap: 8px; align-items: end; }
   .row2 .field { font-size: 12px; }
@@ -720,7 +720,7 @@ body.sheet-open .return-hall, body.intro .return-hall, body.riding .return-hall 
 
 /* cómo era: pelaje, orejas, tamaño */
 .look { display: grid; gap: 10px; margin: 6px 0 4px; position: relative; }
-.look-preview-card { position: sticky; top: 0; z-index: 4; display: grid; grid-template-columns: 108px 1fr; align-items: center; gap: 12px; padding: 10px 12px; border-radius: 18px; background: rgba(34, 8, 18, .92); border: 1px solid rgba(255, 220, 180, .24); box-shadow: 0 8px 20px rgba(0, 0, 0, .35); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); }
+.look-preview-card { position: sticky; top: 0; z-index: 4; display: grid; grid-template-columns: 108px 1fr; align-items: center; gap: 12px; padding: 10px 12px; border-radius: 18px; background: #2a0c18; border: 1px solid rgba(255, 220, 180, .24); box-shadow: 0 8px 20px rgba(0, 0, 0, .35); }
 .look-preview-card .look-canvas { width: 108px; height: 74px; border-radius: 12px; background: radial-gradient(circle at 50% 55%, rgba(255, 210, 130, .2), rgba(20, 10, 28, .5)); display: block; }
 .look-preview-card b { display: block; font-size: 14px; color: var(--ink); margin-bottom: 2px; }
 .look-preview-card small { display: block; font-size: 12px; color: var(--ink-soft); line-height: 1.3; }
