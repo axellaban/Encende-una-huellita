@@ -544,6 +544,9 @@ async function full(b, tag, dev) {
     await p.evaluate(() => localStorage.setItem('huellita.fausto.visto', '1'));
     await hub(p, tag, '#fausto-item', 'Fausto');
     const there = await p.waitForFunction(() => !!window.__huellita.guardian && window.__huellita.giant.mesh.visible, null, { timeout: 60000 * SLOW }).then(() => true, () => false);
+    // Si el claro ya se había armado al pasar cerca (termas, casitas), la escena de la primera llegada corre igual: se la espera,
+    // porque mientras dura no se ofrece ningún botón.
+    if (there) await p.waitForFunction(() => { const H = window.__huellita; return !H.guardian.revealing && !H.moves.on && H.controls.mode === 'follow'; }, null, { timeout: 90000 * SLOW }).catch(() => {});
     // Entra entero en la pantalla: vos abajo y su cabeza arriba.
     const whole = there && await p.waitForFunction(() => {
       const H = window.__huellita;
