@@ -5626,6 +5626,8 @@ let giantAsk = null;
 let gladeAsk = null;
 let giantWait = 9;
 let giantCard = false;
+let giantSaid = !!(store.get('huellita.fausto.aviso') || store.get('huellita.fausto.visto')); // una sola vez se cuenta que está
+let giantTell = 34;
 const faustoOf = () => memorials.find((m) => m.id === 'fausto');
 const giantAway = () => Math.hypot(camera.position.x - GUARD.x, camera.position.z - GUARD.z);
 function ensureGiant() {
@@ -5679,6 +5681,11 @@ function guardTick(dt) {
     return;
   }
   const d = giantAway();
+  if (!giantSaid && !up && !indoors?.on && !controls.player.moving && !moves?.on && !firstSteps?.on && !sleighing && !obit && sheetEl.hidden && $('#toast').hidden && !document.querySelector('dialog[open]') && faustoOf() && (giantTell -= dt) < 0) {
+    giantSaid = true;
+    store.set('huellita.fausto.aviso', '1');
+    if (d > 150) toast('🐾 Atrás del salón, entre la bruma, Fausto cuida el jardín.', { label: 'Ir a verlo', fn: goFausto }, true);
+  }
   giant.mesh.visible = !up && !indoors?.on && d < 1100;
   if (!gladeAsk && !up && d < 185 && (giantWait -= dt) < 0) ensureGlade();
   if (glade) {

@@ -261,7 +261,7 @@ Node 22. Sin dependencias de servidor (sólo `three` y `vite`).
     el pelo). De noche tiene estrellas en el pelo; de día va bien negro (si el cielo se refleja de más, queda gris). `guardianglade.js`: su claro, siempre verde, con flores, su nombre escrito
     en el pasto (se lee volando), una vela por cada una que le encendieron, el remolino de pétalos y la ofrenda con su foto (`visitHere`: su huellita se abre ahí).
     `src/guardian.js`: lo que pasa. La primera vez la cámara sube de a poco (`huellita.fausto.visto`); después, acariciarle una mano, acostarse entre las dos a mirarlo
-    (`gestures.lie`) y, si vas con Luca, corre a echarse contra él. **Ni premios ni puntaje; el alebrije no se mete ahí** (`quiet` en `mount.js`). Se baja solo a los ~9 s de entrar (él) y
+    (`gestures.lie`) y, si vas con Luca, corre a echarse contra él. **Ni premios ni puntaje; el alebrije no se mete ahí** (`quiet` en `mount.js`). Un aviso, una sola vez, cuenta que está (`huellita.fausto.aviso`). Se baja solo a los ~9 s de entrar (él) y
     a menos de 185 m (el claro).
     **La cámara que mira para arriba** (`controls.setTall`): cerca de él se inclina sola lo justo para que entre su cabeza sin que vos te salgas por abajo, abre el campo 15° (`camera.userData.wide`:
     restalo si medís con `camera.fov`) y arrastrando se mira derechito para arriba. `body.mirando` corre los botones al costado. En pruebas: `__huellita.goFausto()`, `.guardian`, `.giant`, `.glade`.
