@@ -6,7 +6,7 @@ import { createApp } from './index.js';
 import { parseDataUrl, validateMemorial } from './core.js';
 import { createMemoryKv } from './kv/memory.js';
 import { createStore } from './store.js';
-import { FEATURED, FRIENDS, RETIRED } from './seed.js';
+import { FEATURED, RETIRED } from './seed.js';
 import { demoRecords } from '../src/migrate.js';
 
 // JPG de 1x1.
@@ -95,11 +95,14 @@ for (const name of ['local', 'vercel']) {
     assert.ok(luca, 'Luca tiene que estar');
     assert.equal(luca.slot, 82);
     assert.equal(luca.featured, true);
-    // Su compañero vive: está en el jardín (FRIENDS), nunca entre las huellitas.
-    const friend = FRIENDS.find((f) => f.id === luca.pal);
-    assert.equal(friend.of, 'luca');
-    assert.ok(!('slot' in friend) && !('featured' in friend));
-    for (const id of [...FRIENDS, ...RETIRED].map((f) => f.id)) {
+    // Fausto, su compañero: su huellita está al lado y cada una lleva a la otra.
+    const fausto = j.memorials.find((m) => m.id === 'fausto');
+    assert.ok(fausto?.featured, 'Fausto tiene su huellita');
+    assert.equal(fausto.slot, 77);
+    assert.deepEqual([luca.pal, fausto.pal], ['fausto', 'luca']);
+    assert.equal(fausto.passedYear, 2026);
+    assert.equal((await call('/api/memorials/fausto')).status, 200);
+    for (const { id } of RETIRED) {
       assert.ok(!j.memorials.some((m) => m.id === id), `${id} no es una huellita`);
       assert.equal((await call(`/api/memorials/${id}`)).status, 404);
     }
@@ -529,7 +532,8 @@ test('la vista previa de Luca no depende de la base de datos', async () => {
   const meta = await pageMeta(null, 'luca', { origin: 'https://x.test', de: 'Axel' });
   assert.match(meta.image, /^https:\/\/x\.test\/huellitas\/luca-og\.jpg(\?v=\d+)?$/);
   assert.match(meta.description, /Axel encendió una vela por Luca/);
-  for (const f of [...FRIENDS, ...RETIRED]) assert.equal(await pageMeta(null, f.id, { origin: 'https://x.test' }), null, 'no tiene página');
+  assert.match(injectMeta('<head></head>', await pageMeta(null, 'fausto', { origin: 'https://x.test' })), /<title>En memoria de Fausto/);
+  for (const f of RETIRED) assert.equal(await pageMeta(null, f.id, { origin: 'https://x.test' }), null, 'no tiene página');
   assert.ok(FEATURED.every((f) => [f.photo, f.og, ...f.extraPhotos].every((s) => existsSync(`public${s.split('?')[0]}`))), 'todas las imágenes de las destacadas existen');
   assert.equal(await pageMeta(null, 'otra', { origin: 'https://x.test' }), null);
   const html = injectMeta('<head><meta charset="UTF-8" /><title>x</title><meta property="og:title" content="y" /></head>', meta);

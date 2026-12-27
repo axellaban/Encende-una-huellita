@@ -210,9 +210,15 @@ async function full(b, tag, dev) {
   check(tag, 'primeros pasos: enseña a caminar', taught, await p.evaluate(() => document.querySelector('#hint-text').textContent));
   await p.evaluate(() => window.__huellita.firstSteps.known());
 
-  // Luca y Fausto duermen la siesta en su mantita, al costado de la entrada: se los acaricia sin despertarlos. Fausto está vivo:
-  // sólo está en el jardín, nunca en el muro ni en las listas.
-  check(tag, 'Fausto no es una huellita', await p.evaluate(async () => { const r = await fetch('/api/memorials').then((x) => x.json()).catch(() => ({ memorials: [] })); return !(r.memorials || []).some((m) => ['fausto', 'alf'].includes(m.id)); }));
+  // Luca y Fausto, juntos: cada uno tiene su huellita, a un toque de la otra, y duermen la siesta en su mantita, al costado de
+  // la entrada (se los acaricia sin despertarlos).
+  await p.evaluate(() => window.__huellita.visit('luca'));
+  const pal = async (name) => p.waitForFunction((n) => { const b = document.querySelector('#obit-pal'); return !document.querySelector('#obit').hidden && document.querySelector('#obit-name').textContent !== n && b && !b.hidden && b.textContent.includes(n); }, name, { timeout: 15000 * SLOW }).then(() => p.evaluate(() => { document.querySelector('#obit-pal').click(); return true; }), () => false);
+  const going = await pal('Fausto') && await p.waitForFunction(() => document.querySelector('#obit-name').textContent === 'Fausto', null, { timeout: 15000 * SLOW }).then(() => true, () => false);
+  const again = going && await pal('Luca') && await p.waitForFunction(() => document.querySelector('#obit-name').textContent === 'Luca', null, { timeout: 15000 * SLOW }).then(() => true, () => false);
+  check(tag, 'de Luca a Fausto y de Fausto a Luca con un toque', going && again, `ir ${going}, volver ${again}`);
+  await p.evaluate(() => document.querySelector('#obit-back').click());
+  await wait(p, 1500);
   await p.evaluate(() => { const H = window.__huellita; H.spirits.startNap(true); H.controls.placePlayer(new H.THREE.Vector3(-4, 0, 8), new H.THREE.Vector3(-5.6, 0, 6.7)); H.controls.snapFollow(); });
   const napBtn = await p.waitForFunction(() => /Acariciar a Luca y Fausto/.test(document.querySelector('#act-lbl').textContent), null, { timeout: 15000 * SLOW }).then(() => true, () => false);
   check(tag, 'Luca y Fausto duermen la siesta juntos', napBtn, await text(p, '#act-lbl'));
@@ -530,6 +536,44 @@ async function full(b, tag, dev) {
     const d2 = await sky('night');
     await p.evaluate(() => document.querySelector('#opt-sky [data-sky="auto"]').click());
     check(tag, 'el jardín amanece y anochece', d1 && d2, `día ${d1}, noche ${d2}`);
+  }
+
+  // El homenaje a Fausto: desde el menú te deja en el camino de pétalos, lo ves entero mirando para arriba, le acariciás una
+  // mano, te acostás a mirarlo y en la ofrenda se abre su huellita.
+  if (await p.evaluate(() => !!window.__huellita.xmas)) {
+    await p.evaluate(() => localStorage.setItem('huellita.fausto.visto', '1'));
+    await hub(p, tag, '#fausto-item', 'Fausto');
+    const there = await p.waitForFunction(() => !!window.__huellita.guardian && window.__huellita.giant.mesh.visible, null, { timeout: 60000 * SLOW }).then(() => true, () => false);
+    // Entra entero en la pantalla: vos abajo y su cabeza arriba.
+    const whole = there && await p.waitForFunction(() => {
+      const H = window.__huellita;
+      const a = H.giant.headAt(new H.THREE.Vector3()).project(H.camera);
+      const b = H.controls.player.pos.clone().setY(H.controls.player.pos.y + 1.2).project(H.camera);
+      return H.controls.tilt > 0.9 && Math.abs(a.x) < 0.9 && a.y > 0.2 && a.y < 1 && a.z < 1 && Math.abs(b.x) < 0.9 && b.y > -1 && b.y < 0.2;
+    }, null, { timeout: 60000 * SLOW }).then(() => true, () => false);
+    check(tag, 'Fausto gigante: se llega desde el menú y entra entero, mirando para arriba', there && whole, `está ${there}, entero ${whole}`);
+    if (there) {
+      const act = (re) => p.waitForFunction((x) => new RegExp(x).test(document.querySelector('#act-btn')?.textContent || ''), re, { timeout: 25000 * SLOW }).then(() => p.evaluate(() => { document.querySelector('#act-btn').click(); return true; }), () => false);
+      const at = (x, z, tx, tz) => p.evaluate((q) => { const H = window.__huellita; const G = (a, b) => H.glade.group.localToWorld(new H.THREE.Vector3(a, 0, b)); H.controls.placePlayer(G(q[0], q[1]), G(q[2], q[3])); H.controls.follow({ duration: 0.1 }); H.controls.snapFollow(); }, [x, z, tx, tz]);
+      const free = () => p.waitForFunction(() => !window.__huellita.moves.on, null, { timeout: 25000 * SLOW }).catch(() => {});
+      await at(8.4, 20.9, 9, 14);
+      const pet = await act('Acariciar a Fausto') && await p.waitForFunction(() => window.__huellita.giant.pet, null, { timeout: 25000 * SLOW }).then(() => true, () => false);
+      await free();
+      await at(0.5, 25, 0, 0);
+      const lay = await act('Acostarse') && await p.waitForFunction(() => window.__huellita.me.resting === 'sky', null, { timeout: 25000 * SLOW }).then(() => true, () => false);
+      await p.evaluate(() => window.__huellita.gestures.drop());
+      await at(0.4, 37.4, 0, 33);
+      await free();
+      const opened = await act('Fausto') && await p.waitForFunction(() => !document.querySelector('#obit').hidden && document.querySelector('#obit-name').textContent === 'Fausto', null, { timeout: 20000 * SLOW }).then(() => true, () => false);
+      check(tag, 'Fausto gigante: acariciarlo, acostarse a mirarlo y abrir su huellita', pet && lay && opened, `caricia ${pet}, acostarse ${lay}, huellita ${opened}`);
+      if (opened) await p.evaluate(() => document.querySelector('#obit-back').click());
+      // No se lo atraviesa caminando.
+      await wait(p, 800);
+      const solid = await p.evaluate(() => { const H = window.__huellita; const q = H.glade.group.localToWorld(new H.THREE.Vector3(9.3, 0, 12.5)); return H.controls.blocked(q.x, q.z, 0.3); });
+      check(tag, 'Fausto gigante: no se lo atraviesa', solid);
+    }
+    await p.evaluate(() => { const H = window.__huellita; H.controls.placePlayer(new H.THREE.Vector3(0, 0, 24), new H.THREE.Vector3(0, 0, 0)); H.controls.follow({ duration: 0.1 }); H.controls.snapFollow(); });
+    await wait(p, 500);
   }
 
   // El mercado de Día de Muertos: desde el menú te deja en la entrada, llevás un ramo, lo dejás en la ofrenda y bailan.

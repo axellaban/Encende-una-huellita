@@ -11,6 +11,7 @@
 // Alrededor del jardín hay uno de cada tipo: para cualquier lado que salgas, a menos de un minuto cambia el paisaje.
 // Acá sólo está el mapa (sin three): lo leen las montañas, el pueblito y las maravillas (wonders.js).
 import { HALL_CENTER } from './world.js';
+import { inGuard } from './guardianplan.js';
 
 export const RCELL = 680;
 export const LAKE_R = [118, 176];
@@ -140,6 +141,7 @@ export const mirrorNear = shoreNear('espejo'); // el lago de las constelaciones:
 // Cuánto lugar abierto pide el centro de cada región (radio sin montañas ni casas).
 export const clearing = (r) => (r.type === 'lago' || r.type === 'espejo' ? r.R * 1.25 + 20 : r.type === 'farolitos' ? 190 : r.type === 'gigantes' ? 150 : r.type === 'aurora' ? 210 : r.type === 'termas' ? 92 : 0);
 export function inClearing(x, z, pad = 0) {
+  if (inGuard(x, z, pad)) return true; // el claro del Fausto gigante
   const r = regionAt(x, z);
   const c = clearing(r);
   return c > 0 && Math.hypot(x - r.x, z - r.z) < c + pad;

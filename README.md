@@ -33,8 +33,11 @@ ofrenda, encendé una vela, dejá flores y firmá su libro de visitas.
   huellitas del muro (Luca incluido): zoomies, se persiguen, se invitan a jugar con una reverencia,
   luchan parados en dos patas, se sacan la pelota, ruedan panza arriba, descansan y vienen a saludarte.
   Cada uno se parece a su mascota (pelaje, orejas y tamaño que eligió la familia).
-- **Luca y Fausto, juntos**: Fausto, el compañero de Luca, viene a verlo al jardín. Duermen la siesta en una mantita al costado de la
-  entrada, juegan y, si sacás a pasear a Luca, él se suma.
+- **Luca y Fausto, juntos**: cada uno tiene su huellita, una al lado de la otra, y con un toque pasás de una a la otra. En el jardín
+  duermen la siesta en una mantita al costado de la entrada, juegan y, si sacás a pasear a uno, el otro se suma.
+- **El Fausto gigante**: afuera del jardín, siguiendo las huellas de flores, Fausto cuida todo desde sus 112 metros. Hay que mirar para
+  arriba. Se le puede acariciar una mano, acostarse entre las dos a mirarlo y encenderle una vela en su ofrenda, que suma una llama al
+  claro. Si vas con Luca, lo reconoce enseguida.
 - **Sacar a pasear**: desde la ficha de tu mascota (o la de Luca) su espíritu sale del marco como una
   lucecita y te acompaña: trota a tu lado, se adelanta a olfatear, se sienta cuando parás, se echa si
   te quedás mucho y se va a jugar al Prado. Tirale la pelota (te la trae), llamalo o acaricialo.
@@ -293,7 +296,7 @@ src/scene/textures.js   Texturas dibujadas en canvas
 server/core.js          La API (independiente del servidor)
 server/store.js         Datos sobre Redis (Upstash o emulador local)
 server/kv/              Cliente REST de Upstash y emulador de Redis
-server/seed.js          Huellitas destacadas (Luca) y su compañero Fausto
+server/seed.js          Huellitas destacadas (Luca y Fausto)
 server/glow.js          Reglas del Glow, regalitos, frases y gestos
 server/plans.js         Funciones que serán pagas (hoy gratis) y fondos
 server/looks.js         Pelajes, orejas y tamaños (formulario, 3D y validación)

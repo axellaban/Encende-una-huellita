@@ -16,6 +16,7 @@ import { terrainNear } from './mountains.js';
 import { inClearing, lakeNear, mirrorNear, regionAt, vnoise } from './regions.js';
 import { onRails } from './rails.js';
 import { inMarket } from './marketplan.js';
+import { inGuard } from './guardianplan.js';
 import { poolsNear } from './termasplan.js';
 import { DAY_U } from './daylight.js';
 import { uFrost } from './flora.js';
@@ -102,7 +103,7 @@ function ringHouses(two) {
       const r = R + (r01(h, 8) - 0.5) * 4;
       const x = Math.sin(a) * r;
       const z = Math.cos(a) * r;
-      if (onArrival(x, z) || !dry(x, z, 6.5) || onRails(x, z, 5.6) || inMarket(x, z, 5.4)) continue; // (por afuera pasa el tren y hay un claro para el mercado)
+      if (onArrival(x, z) || !dry(x, z, 6.5) || onRails(x, z, 5.6) || inMarket(x, z, 5.4) || inGuard(x, z, 6)) continue; // (por afuera pasa el tren y hay un claro para el mercado)
       const rot = Math.atan2(-x, -z) + (r01(h, 16) - 0.5) * 0.3; // de frente al jardín
       out.push(makeHouse(x, z, rot, h));
     }
@@ -323,7 +324,7 @@ export function planVillage(tier) {
   // Los árboles, faroles y flores del mundo abierto no se plantan en el terreno de una casa.
   setOpenReserve((x, z) => {
     if (Math.hypot(x, z) < GARDEN_RADIUS + 6) return false;
-    if (onRails(x, z, 1.1) || inMarket(x, z, 1.2)) return true; // ni en la vía del tren ni en el mercado
+    if (onRails(x, z, 1.1) || inMarket(x, z, 1.2) || inGuard(x, z, 1)) return true; // ni en la vía del tren ni en el mercado
     for (const hs of housesAround(x, z)) if (Math.hypot(x - hs.x, z - hs.z) < 8.5) return true;
     if (lakeNear(x, z, 4) || mirrorNear(x, z, 6) || poolsNear(x, z, 4.5)) return true; // ni en el hielo ni en el espejo
     if (terrainNear(x, z, 1)) return true; // ni en las faldas de una montaña
@@ -334,7 +335,7 @@ export function planVillage(tier) {
     cellHouses,
     housesAround,
     // ¿Hay una casa a menos de 9 m? (los pinares les dejan lugar)
-    houseNear(x, z) { if (inMarket(x, z, 2)) return true; for (const hs of housesAround(x, z)) if (Math.hypot(x - hs.x, z - hs.z) < 9) return true; return false; },
+    houseNear(x, z) { if (inMarket(x, z, 2) || inGuard(x, z, 5)) return true; for (const hs of housesAround(x, z)) if (Math.hypot(x - hs.x, z - hs.z) < 9) return true; return false; },
   };
 }
 

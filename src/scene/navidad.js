@@ -10,6 +10,7 @@
 // cada pieza es un solo material, sin texturas.
 import * as THREE from 'three';
 import { inMarket } from './marketplan.js';
+import { nearGuard } from './guardianplan.js';
 import { poolAt, poolsNear } from './termasplan.js';
 import { gardenLamp } from './gardenlight.js';
 import { createDeer } from './deer.js';
@@ -544,7 +545,7 @@ function createAngels(parent) {
   };
 }
 // ¿Se marca la nieve acá? No en el camino, el puente, el agua, el salón ni los canteros.
-const snowyGround = (x, z, up = false) => (up ? groundY(x, z, true) > 2 : Math.hypot(x - ICE_LAKE.x, z - ICE_LAKE.z) > ICE_LAKE.r + 0.3 && !onPath(x, z, 0.05) && !inMarket(x, z, -0.8) && !lakeNear(x, z) && !mirrorNear(x, z) && !poolsNear(x, z, 3) && !inWater(x, z) && !insideHall(x, z, 0.3) && !nearCreek(x, z, -0.4));
+const snowyGround = (x, z, up = false) => (up ? groundY(x, z, true) > 2 : Math.hypot(x - ICE_LAKE.x, z - ICE_LAKE.z) > ICE_LAKE.r + 0.3 && !onPath(x, z, 0.05) && !inMarket(x, z, -0.8) && !nearGuard(x, z, -4) && !lakeNear(x, z) && !mirrorNear(x, z) && !poolsNear(x, z, 3) && !inWater(x, z) && !insideHall(x, z, 0.3) && !nearCreek(x, z, -0.4));
 
 // ---------- el trineo que cruza el cielo ----------
 // Cada minuto y medio, más o menos, un trineo con su tropilla de renos cruza el cielo de noche en silueta, con una

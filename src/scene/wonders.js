@@ -19,6 +19,7 @@ import { MIRROR_GLSL, MIRROR_U, wantsMirror } from './mirror.js';
 import { farGeometry } from './lod.js';
 import { clearOfRivers } from './streams.js';
 import { poolsOf, BASE_R } from './termasplan.js';
+import { inGuard, guardAt, guardTop, guardPush } from './guardianplan.js';
 import { regionAt, regionsNear, lakeEdge, lakeNear, mirrorNear, rhash, vnoise, TYPES } from './regions.js';
 
 // Luz que de noche suma (alfa 0) y de día tapa (alfa del dibujo): color ya multiplicado por su alfa.
@@ -48,7 +49,7 @@ const onArrival = (x, z) => Math.abs(x) < 16 && z > 20 && z < 260;
 let houseNear = () => false;
 function pineChance(x, z) {
   const d0 = Math.hypot(x, z);
-  if (d0 < 128 || onArrival(x, z)) return 0;
+  if (d0 < 128 || onArrival(x, z) || inGuard(x, z, 5)) return 0;
   const r = regionAt(x, z);
   const d = Math.hypot(x - r.x, z - r.z);
   // Bosquecitos sueltos en todos lados y, en su región, el pinar entero.
@@ -1240,7 +1241,7 @@ function createHerd(root, kit, mats, hips, pivot, tier, colliders, print) {
   const P0 = new THREE.Matrix4().makeTranslation(-pivot.x, -pivot.y, -pivot.z);
   const mix = {};
   const leg3 = [0, 0, 0];
-  const free = (x, z) => terrainHeight(x, z) < 0 && !lakeNear(x, z, 6) && !mirrorNear(x, z, 6) && Math.hypot(x, z) > 135;
+  const free = (x, z) => terrainHeight(x, z) < 0 && !lakeNear(x, z, 6) && !mirrorNear(x, z, 6) && Math.hypot(x, z) > 135 && !inGuard(x, z, 34); // (al claro de Fausto no entran: taparían la ofrenda)
   for (const m of all) m.visible = false;
   return {
     herd: c,
@@ -1456,6 +1457,7 @@ export function createWonders(root, { tier, fog, moon, colliders, houses, cellHo
   // Choques: troncos de los pinos y de los gigantes al caminar; por arriba de todo, volando.
   colliders.wonderAt = (x, z, body = 0.3) => {
     if (Math.hypot(x, z) < 120) return false;
+    if (guardAt(x, z, body)) return true;
     let hit = false;
     pinesAround(x, z, 1.5, (p) => { if (!hit && Math.hypot(p.x - x, p.z - z) < 0.42 + body) hit = true; });
     if (hit) return true;
@@ -1469,7 +1471,7 @@ export function createWonders(root, { tier, fog, moon, colliders, houses, cellHo
   // `y`: a qué altura venís (los gigantes se pasan por arriba de la copa si venís alto y por abajo si venís bajo).
   colliders.wonderTop = (x, z, y = Infinity) => {
     if (Math.hypot(x, z) < 120) return -Infinity;
-    let m = -Infinity;
+    let m = guardTop(x, z, y);
     pinesAround(x, z, 3, (p) => { if (Math.hypot(p.x - x, p.z - z) < 3.4) m = Math.max(m, p.y + p.h + 2.6); });
     const r = regionAt(x, z);
     if (r.type === 'gigantes') {
@@ -1507,6 +1509,7 @@ export function createWonders(root, { tier, fog, moon, colliders, houses, cellHo
   };
   // Volando: corre de costado, de a poco y con tiempo, para no llevarse puesto un tronco gigante ni la pared de un arco
   // de hielo (te acomoda para pasar por adentro). `d`: hacia dónde vas (unitario, en el plano).
+  colliders.guardPush = guardPush; // a él no se lo choca nunca, ni yendo a fondo
   colliders.wonderPush = (p, d, speed, dt) => {
     let up = 0;
     if (Math.hypot(p.x, p.z) < 120) return up;

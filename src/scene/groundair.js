@@ -50,7 +50,7 @@ export function createGroundAir({ colliders }) {
       return m;
     },
     // Te corre de costado, de a poco, para no llevarte puesto un tronco gigante ni la pata de un arco.
-    push: (p, d, v, dt) => colliders.wonderPush?.(p, d, v, dt) || 0,
+    push: (p, d, v, dt) => { colliders.guardPush?.(p, d, v, dt); return colliders.wonderPush?.(p, d, v, dt) || 0; },
     // ¿Se puede bajar acá? Seco, plano y sin nada encima.
     flat(x, z) {
       if (Math.hypot(x - HALL_CENTER.x, z - HALL_CENTER.z) < 26) return false;

@@ -9,7 +9,7 @@ import { groundY } from './scene/world.js';
 const EDGE = 112; // más cerca del salón que esto, no pasa
 const MOUNT = { speed: 15, body: 0.75, up: 1.45, back: 2.3 };
 
-export function createMount({ scene, controls, camera, colliders, spirits, moves, tween, getMe, busy, place, wet, petals, say, haptic, sound, compile, reduced, coarse }) {
+export function createMount({ scene, controls, camera, colliders, spirits, moves, tween, getMe, busy, quiet = () => false, place, wet, petals, say, haptic, sound, compile, reduced, coarse }) {
   const P = controls.player;
   const ground = (x, z) => groundY(x, z, colliders.up);
   const trail = createPetalTrail(scene, { max: coarse ? 90 : 130, ground });
@@ -275,7 +275,7 @@ export function createMount({ scene, controls, camera, colliders, spirits, moves
       const no = busy() && !busyMount;
       if (no && state !== 'away' && state !== 'leaving') drop();
       if (state === 'away') {
-        if (!no && far > EDGE + 16 && (calm -= dt) < 0) { calm = 1e9; summon(); }
+        if (!no && far > EDGE + 16 && !quiet(P.pos) && (calm -= dt) < 0) { calm = 1e9; summon(); }
         trail.update(dt, t, P.pos, null);
         return;
       }

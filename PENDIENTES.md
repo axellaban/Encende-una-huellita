@@ -25,7 +25,9 @@ Prioridad: **P0** = verificar/arreglar antes de mostrarlo a más gente, **P1** =
 - [x] El Mercado de las Huellitas (puestos, quiosco, llevar algo a la ofrenda, atole, bailar), las aguas termales para meterse con tu mascota, bajar en las mesetas
       del piso 99 (caminar, patinar, entrar a la cabañita), tu mascota subida atrás tuyo en el alebrije y el menú «Salir a pasear» (AGENTS).
 - [x] Gestos de cuerpo entero con tu mascota: bailar, la patita, sentarse, mirar el cielo (con ángel de nieve) y un beso (AGENTS).
-- [x] **Fausto**, el compañero de Luca: está vivo y viene de visita al jardín. Duermen la siesta juntos y se suma cuando paseás a Luca. No es una huellita (AGENTS).
+- [x] 27/12: **Fausto murió**. Su huellita está al lado de la de Luca y afuera del jardín tiene su homenaje: un Fausto de 112 m (AGENTS → El Fausto gigante).
+- [ ] **Datos de Fausto** (los da su familia, no inventarlos): cumpleaños o edad, día en que partió y unas palabras. Van en `server/seed.js`; después, rehacer
+      `public/huellitas/fausto-og.jpg` y subirle el `?v=`.
 - [x] 24/12: en los Chrome nuevos de Android no se podía deslizar el formulario de sumar una huellita (ni el de editar), y en los viejos el menú salía más
       alto que la pantalla. El recorrido ahora desliza el formulario con el dedo.
 - [ ] Más ideas para el mundo infinito, a elegir por el dueño: cueva de cristales, buzón, zorro blanco.
@@ -567,7 +569,7 @@ quedó hecho en la tanda del 23/11; abajo, qué se hizo y qué se puede seguir m
 - [x] **Espíritus**: los que pasean otros visitantes juegan con la manada del Prado y con el tuyo (`others()` en `spirits.js` los incluye y se suman al Prado cuando su dueño está cerca); nuevas acciones (tirar de una soga entre dos, cavar con chispitas, perseguir mariposas de luz) y ladridos/maullidos suaves (`petVoice` en `audio.js`).
 
 - [x] **Palabras de Luca**: las escribió su familia (23/12, `server/seed.js`).
-- [x] El perro negro de la foto de Luca es **Fausto**, su compañero, y está vivo (23/12, AGENTS → Luca y Fausto, compañeros).
+- [x] El perro negro de la foto de Luca es **Fausto**, su compañero (AGENTS → Luca y Fausto, compañeros).
 - [ ] **Recordatorios** (email o push): cumpleaños, día que partió, 1 y 2 de noviembre, "alguien le
       encendió una vela". El original los tiene; acá sólo hay archivo `.ics` y avisos dentro de la app.
 - [ ] **No perder la huellita**: el permiso de edición vive sólo en localStorage. Falta recuperar por

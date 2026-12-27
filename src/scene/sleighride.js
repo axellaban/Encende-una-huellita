@@ -9,6 +9,7 @@ import { createDeer } from './deer.js';
 import { createCrash } from './crash.js';
 import { uTime, groundY, HALL_CENTER, PLAZA, MEADOW, CREEK_Z } from './world.js';
 import { jingle, starChime, setFlightWind } from '../audio.js';
+import { aroundGuard, guardAt } from './guardianplan.js';
 
 const S = 1.25; // tamaño del trineo (entran dos)
 const SEAT_Y = 0.69 * S; // arriba del almohadón
@@ -383,6 +384,7 @@ export function createSleighRide({ root, scene, kit, tier, glowTex, mats, pivot,
       const qz = pz + sz * k;
       if (floorAt(qx, qz) > gY(qx, qz) + MIN_ALT + 0.05) return false;
       if (dryAt && !dryAt(qx, qz)) return false;
+      if (guardAt(qx, qz, 2.5)) return false;
     }
     return true;
   }
@@ -439,6 +441,8 @@ export function createSleighRide({ root, scene, kit, tier, glowTex, mats, pivot,
     const pts = [p0, p0.clone().addScaledVector(fwd, 22)];
     const a = home.clone().addScaledVector(hf, -55).setY(home.y + 18);
     const b = home.clone().addScaledVector(hf, -16).setY(home.y + 4);
+    const side = upper ? null : aroundGuard(p0.x, p0.z, a.x, a.z);
+    if (side) pts.push(new THREE.Vector3(side[0], Math.max(home.y + 20, Math.min(p0.y, 70)), side[1])); // le da la vuelta al Fausto gigante
     if (p0.distanceTo(a) > 30) pts.push(a);
     pts.push(b, home.clone().addScaledVector(hf, -3).setY(home.y + 0.4), home.clone());
     f.curve = new THREE.CatmullRomCurve3(pts, false, 'centripetal');
@@ -689,7 +693,7 @@ export function createSleighRide({ root, scene, kit, tier, glowTex, mats, pivot,
       cam.position.copy(camPos);
       cam.lookAt(camLook);
       // Sensación de velocidad: la cámara se inclina un poco con las curvas y el campo de visión se abre al acelerar.
-      if (baseFov === null) baseFov = cam.fov;
+      if (baseFov === null) baseFov = cam.fov - (cam.userData.wide || 0);
       cam.rotateZ(-f.bank * 0.28);
       // En la pirueta la cámara acompaña un poquito el giro (sin marear).
       if (f.roll >= 0) cam.rotateZ(Math.sin(f.roll * Math.PI) * 0.22 * f.rollDir);
@@ -756,6 +760,7 @@ export function createSleighRide({ root, scene, kit, tier, glowTex, mats, pivot,
         const wantBrave = crash && risk && input.boost && Math.hypot(rig.position.x, rig.position.z) > 95 ? smooth(0.32, 0.62, f.turbo || 0) : 0;
         f.brave += (wantBrave - f.brave) * Math.min(1, dt * (wantBrave > f.brave ? 4 : 9));
         const dodge = upper || f.brave > 0.5 ? 0 : colliders?.wonderPush?.(rig.position, fwd, f.speed, dt) || 0; // y para pasar un arco por arriba o por abajo
+        if (!upper) colliders?.guardPush?.(rig.position, fwd, f.speed, dt);
         const px = rig.position.x;
         const pz = rig.position.z;
         const fl = glideFloor(px, pz, fwd.x, fwd.z, 430);

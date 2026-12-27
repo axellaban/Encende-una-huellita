@@ -803,6 +803,56 @@ function scheduleCrackle() {
     scheduleCrackle();
   }, 90 + Math.random() * 420);
 }
+// La respiración del Fausto gigante: aire hondo y tibio. `k`: qué tan cerca; `b`: cuánto aire tiene adentro (0..1).
+let giant = null;
+let giantB = 0;
+export function giantBreath(k, b) {
+  if (!ctx || !nature) return;
+  if (!giant) {
+    if (k < 0.02) return;
+    const n = ctx.sampleRate * 3;
+    const buf = ctx.createBuffer(1, n, ctx.sampleRate);
+    const d = buf.getChannelData(0);
+    let l = 0;
+    for (let i = 0; i < n; i++) { l = l * 0.96 + (Math.random() * 2 - 1) * 0.1; d[i] = l * Math.min(1, i / 4000, (n - i) / 4000); }
+    const src = ctx.createBufferSource();
+    src.buffer = buf;
+    src.loop = true;
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.value = 220;
+    const g = ctx.createGain();
+    g.gain.value = 0;
+    src.connect(lp).connect(g).connect(nature);
+    src.start();
+    giant = { lp, g };
+  }
+  const v = (b - giantB) * 8; // tomando aire (+) o soltándolo (−)
+  giantB = b;
+  const t = ctx.currentTime;
+  giant.g.gain.setTargetAtTime(k * Math.min(1, Math.abs(v) * 1.6) * (v > 0 ? 0.55 : 0.8), t, 0.22);
+  giant.lp.frequency.setTargetAtTime(v > 0 ? 330 : 190, t, 0.3);
+}
+// La caricia: un ronquido grave, contento, que se va apagando, y una nota que sube.
+export function giantPurr() {
+  if (!ctx || !soundsOn) return;
+  const t = ctx.currentTime;
+  for (const [f, a] of [[55, 0.3], [82.5, 0.16], [110, 0.08]]) {
+    const o = ctx.createOscillator();
+    o.type = 'triangle';
+    o.frequency.setValueAtTime(f * 0.94, t);
+    o.frequency.linearRampToValueAtTime(f, t + 1.2);
+    o.frequency.linearRampToValueAtTime(f * 0.9, t + 4.6);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.linearRampToValueAtTime(a, t + 0.9);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 4.8);
+    o.connect(g).connect(sfx);
+    o.start(t);
+    o.stop(t + 5);
+  }
+}
+
 // 0 = lejos de la fogata, 1 = sentado al lado.
 export function setFire(k) {
   fireK = k;

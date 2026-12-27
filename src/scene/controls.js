@@ -350,8 +350,25 @@ export function createControls(camera, dom, colliders, { reduced = false } = {})
     if (mode === 'focus') distTarget = THREE.MathUtils.clamp(d, 1.2, 7);
     else { distTarget = THREE.MathUtils.clamp(d, DIST_MIN, DIST_MAX); if (mode === 'follow' && !colliders.inside) mine = Math.max(DIST_MIN, distTarget - (mount ? mount.back : 0)); }
   }
+  // Cerca de algo altísimo (el Fausto gigante): la cámara levanta la vista sola cuando lo tenés adelante, sin soltarte del
+  // cuadro, y arrastrando se puede mirar derechito para arriba. `tall`: { x, z, h (hasta dónde llega), r (desde qué distancia) }.
+  let tall = null;
+  let tilt = 0;
+  let opened = 0; // cuántos grados se abrió la vista para que entre entero (se avisa en camera.userData.wide)
+  let openAsk = 0;
+  const FLOOR = -0.05; // de ahí para abajo la cámara ya no baja: gira la mirada
+  const nearTall = () => !!tall && !colliders.up && !colliders.inside && Math.hypot(tall.x - player.pos.x, tall.z - player.pos.z) < tall.r;
+  function tiltWant() { // 0..1: cuánto hay que levantar la vista
+    if (!nearTall()) return 0;
+    const dx = tall.x - pivot.x;
+    const dz = tall.z - pivot.z;
+    const D = Math.hypot(dx, dz) || 1;
+    const ahead = (-Math.sin(yaw) * dx - Math.cos(yaw) * dz) / D; // cuánto lo tenés de frente
+    return THREE.MathUtils.smoothstep(ahead, 0.45, 0.88) * (1 - THREE.MathUtils.smoothstep(D, tall.r * 0.72, tall.r)) * (1 - THREE.MathUtils.smoothstep(pitch, 0.42, 0.85));
+  }
   function clampPitch(p) {
     if (colliders.inside) return THREE.MathUtils.clamp(p, 0.16, 1.1);
+    if (mode === 'follow' && nearTall()) return THREE.MathUtils.clamp(p, -1.12, 1.25);
     return mode === 'focus' ? THREE.MathUtils.clamp(p, -0.25, 0.9) : THREE.MathUtils.clamp(p, -0.12, 1.25);
   }
 
@@ -410,8 +427,24 @@ export function createControls(camera, dom, colliders, { reduced = false } = {})
   function followPose(outPos, outLook) {
     const lift = portrait() ? 0.24 : 0.14;
     outLook.set(pivot.x, pivot.y + lift, pivot.z);
-    offset(yaw, pitch, camDist, outPos).add(outLook);
+    const low = tall ? Math.max(FLOOR, pitch - tilt * 0.24) : pitch;
+    offset(yaw, low, camDist, outPos).add(outLook);
     outPos.y = Math.max(0.55, outPos.y);
+    if (tall && (tilt > 0.001 || pitch < FLOOR)) {
+      const dx = outLook.x - outPos.x;
+      const dy = outLook.y - outPos.y;
+      const dz = outLook.z - outPos.z;
+      const l = Math.hypot(dx, dz) || 1;
+      // Que entre su cabeza arriba, sin que vos te salgas por abajo.
+      const e0 = Math.atan2(dy, l);
+      const half = THREE.MathUtils.degToRad(camera.fov) / 2;
+      const top = Math.atan2(tall.h - outPos.y, Math.max(8, Math.hypot(tall.x - outPos.x, tall.z - outPos.z) - (tall.out ?? 0))); // `out`: cuánto se le adelanta la cabeza
+      const you = Math.atan2(pivot.y - outPos.y, l);
+      const up = tilt * Math.max(0, Math.min(top - half + 0.09, you + half - THREE.MathUtils.lerp(0.26, 0.05, THREE.MathUtils.smoothstep(Math.hypot(tall.x - pivot.x, tall.z - pivot.z), 34, 74))) - e0) + Math.max(0, FLOOR - pitch);
+      const e = Math.min(1.36, e0 + up);
+      const c = (Math.cos(e) * 5) / l;
+      outLook.set(outPos.x + dx * c, outPos.y + Math.sin(e) * 5, outPos.z + dz * c);
+    }
   }
 
   function anglesFrom(stand, target) {
@@ -515,6 +548,10 @@ export function createControls(camera, dom, colliders, { reduced = false } = {})
     },
     follow,
     // Vuelo de película: posiciones y miradas por puntos clave, suave de punta a punta.
+    get tilt() { return tilt; },
+    widen(k) { openAsk = k; },
+    setTall(o) { tall = o; if (!o) tilt = 0; },
+    look(p) { pitch = p; },
     cinematic(keys, duration, done) {
       mode = 'fixed';
       const pos = new THREE.CatmullRomCurve3(keys.map((k) => k.pos), false, 'centripetal');
@@ -752,6 +789,11 @@ export function createControls(camera, dom, colliders, { reduced = false } = {})
 
       }
       // ---------- cámara ----------
+      if (tall || opened) {
+        const w = opened + ((mode === 'follow' ? 15 * tilt : 15 * openAsk) - opened) * Math.min(1, dt * 1.8);
+        const next = Math.abs(w) < 0.02 ? 0 : w;
+        if (next !== opened) { camera.fov += next - opened; camera.updateProjectionMatrix(); camera.userData.wide = opened = next; }
+      }
       if (mode === 'fixed' && !fly) return;
       if (!drag && (Math.abs(vYaw) > 0.01 || Math.abs(vPitch) > 0.01)) {
         yaw += vYaw * dt;
@@ -759,6 +801,11 @@ export function createControls(camera, dom, colliders, { reduced = false } = {})
         const decay = Math.exp(-dt * 7);
         vYaw *= decay;
         vPitch *= decay;
+      }
+      if (tall) {
+        tilt += (tiltWant() - tilt) * Math.min(1, dt * 1.7);
+        // Al caminar (o al irte) la mirada vuelve sola a la altura de siempre.
+        if (mode === 'follow' && !drag && pitch < -0.12 && (!nearTall() || (player.moving && now - lastDrag > 1.2))) pitch += (-0.08 - pitch) * Math.min(1, dt * 1.6);
       }
       if (mode === 'follow') {
         // Se acomoda sola detrás del personaje cuando camina (salvo que la estés girando vos).

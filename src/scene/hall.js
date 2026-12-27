@@ -692,7 +692,7 @@ function folkPaintingTexture(kind = 0) {
 }
 
 // Las fotos: lo muy claro (una ventana, un flash) se guarda un poco para que el brillo de la escena no lo queme.
-function photoMaterial(r, g, b) {
+export function photoMaterial(r, g, b) {
   const m = new THREE.MeshBasicMaterial({ color: new THREE.Color(r, g, b) });
   m.onBeforeCompile = (sh) => {
     sh.fragmentShader = sh.fragmentShader.replace('#include <color_fragment>', '#include <color_fragment>\n  { float pk = max(diffuseColor.r, max(diffuseColor.g, diffuseColor.b)); if (pk > 0.5) diffuseColor.rgb *= (0.5 + (pk - 0.5) * 0.5) / pk; }');

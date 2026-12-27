@@ -63,7 +63,8 @@ export function lookFor(m) {
     // panza ni hocico claros; `flop` = orejas dobladas que se abren para los costados.
     even: l.even || 0,
     flop: l.flop || 0,
-    alive: !!l.alive, // un compañero vivo, de visita (Fausto): sin halo, y con sombra en vez de luz en el piso
+    chin: l.chin || 0, // canas sólo en el mentón
+    heart: l.heart || 0, // la mancha blanca del pecho, con su puntito negro (Fausto)
     fur,
     fur2,
     coat,
@@ -317,6 +318,7 @@ export function createPet(look) {
 
   // ---------- colores ----------
   const F = new THREE.Color(look.fur);
+  if (look.even) F.lerp(new THREE.Color('#17161b'), 0.6 * look.even); // negro de verdad, no marrón oscuro
   const hsl = {};
   F.getHSL(hsl);
   const white = new THREE.Color('#f7efe2');
@@ -405,6 +407,14 @@ export function createPet(look) {
       out.lerp(S2, pw * 0.8);
     }
     if (look.grey) out.lerp(white, look.grey * hd * sm(0.42, 0.5, z) * (1 - sm(headY - 0.04, headY - 0.004, y + wob * 0.5)) * (0.55 + n2 * 0.6));
+    if (look.chin) out.lerp(white, look.chin * hd * sm(0.4, 0.46, z) * (1 - sm(headY - 0.082, headY - 0.066, y + wob * 0.3)) * (0.45 + n2 * 0.7));
+    if (look.heart) {
+      const hx = x + (n2 - 0.5) * 0.018;
+      const hy = y - 0.335 + (n1 - 0.5) * 0.02;
+      const m = (1 - hd) * sm(0.2, 0.5, nz) * sm(0.2, 0.25, z);
+      out.lerp(white, m * (1 - sm(0.8, 1.15, Math.hypot(hx / 0.05, hy / 0.036))) * 0.95);
+      out.lerp(F, m * (1 - sm(0.7, 1.2, Math.hypot(hx / 0.014, (hy + 0.006) / 0.018))));
+    }
     // Delineado alrededor de los ojos y rubor en los cachetes.
     if (hd > 0.5 && nz > 0) {
       const de = Math.hypot(ax - eyeAt[0], y - eyeAt[1]);
@@ -707,9 +717,9 @@ export function createPet(look) {
     const outer = (pat === 'mask' || (pat === 'eye' && sd > 0) || (pat === 'patches' && sd < 0)) ? S2
       : pat === 'calico' ? (sd > 0 ? calicoDark : calicoOrange)
         : pat === 'sable' ? S2.clone().multiplyScalar(0.62) : pat === 'solid' && look.fur2 ? F.clone().lerp(S2, 0.65) : earDown ? F.clone().multiplyScalar(0.8) : F.clone().lerp(shade, 0.5);
-    const inner = pink.clone().lerp(outer, hsl.l < 0.3 ? 0.55 : 0.3);
+    const inner = pink.clone().lerp(outer, (hsl.l < 0.3 ? 0.55 : 0.3) + 0.3 * look.even);
     const xl = look.ears === 'big' ? 1.42 : 1;
-    const [h, w] = bunny ? [0.27, 0.036] : cat ? [0.112, 0.053] : earDown ? [0.172, 0.064] : [0.118 * xl * (1 + 0.3 * look.flop), 0.05 * (xl > 1 ? 1.2 : 1) * (big ? 0.92 : 1)];
+    const [h, w] = bunny ? [0.27, 0.036] : cat ? [0.112, 0.053] : earDown ? [0.172, 0.064] : [0.118 * xl * (1 + 0.62 * look.flop), 0.05 * (1 + 0.12 * look.flop) * (xl > 1 ? 1.2 : 1) * (big ? 0.92 : 1)];
     if (earDown && big) { foldedEar(sd, bi, outer); continue; }
     const g = new THREE.SphereGeometry(1, 16, 14);
     const p = g.attributes.position;
@@ -746,7 +756,7 @@ export function createPet(look) {
       p.setXYZ(i, x, y, z);
     }
     g.computeVertexNormals();
-    if (!earDown) { g.rotateY(sd * (bunny ? 0.25 : 0.42)); g.rotateZ(-sd * (bunny ? 0.12 : cat ? 0.3 : 0.24 + 0.72 * look.flop)); g.rotateX(bunny ? -0.18 : -0.05 + 0.6 * look.flop); }
+    if (!earDown) { g.rotateY(sd * (bunny ? 0.25 : 0.42)); g.rotateZ(-sd * (bunny ? 0.12 : cat ? 0.3 : 0.24 + 0.8 * look.flop)); g.rotateX(bunny ? -0.18 : -0.05 + 0.6 * look.flop); }
     const e = eb.getWorldPosition(new THREE.Vector3()).divideScalar(s);
     g.translate(e.x, e.y, e.z);
     let i = 0;
@@ -966,12 +976,6 @@ export function createPet(look) {
   pool.renderOrder = 2;
   const hit = new THREE.Mesh(new THREE.SphereGeometry(0.6 * s, 8, 6), new THREE.MeshBasicMaterial({ visible: false }));
   hit.position.y = 0.4 * s;
-  if (look.alive) {
-    aura.visible = false;
-    pool.material.blending = THREE.NormalBlending;
-    pool.material.color.set('#0a0610');
-    pool.material.opacity = 0.45;
-  }
   group.add(aura, pool, hit);
 
   const pet = {
@@ -1000,7 +1004,7 @@ export function createPet(look) {
       vis = o > 0.02;
       for (const sh of shells) { sh.visible = vis && furOn; sh.material.transparent = o < 0.99; sh.material.opacity = o; }
       aura.material.opacity = 0.22 * o;
-      pool.material.opacity = look.alive ? 0.45 * o : o;
+      pool.material.opacity = o;
     },
     dispose() {
       geo.dispose();

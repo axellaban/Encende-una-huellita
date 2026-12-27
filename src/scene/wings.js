@@ -546,7 +546,7 @@ export function createWings(scene, { low = false, reduced = false, flutter = () 
     },
     camera(cam, dt, snap = false) {
       const tall = cam.aspect < 0.8;
-      baseFov ??= cam.fov;
+      baseFov ??= cam.fov - (cam.userData.wide || 0);
       const k = smooth(8, 36, f.v);
       const back = (tall ? 8.2 : 6.6) + 2.2 * k;
       const cp = Math.cos(f.pitch * 0.55);

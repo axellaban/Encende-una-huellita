@@ -59,6 +59,8 @@ export function createGestures({ controls, camera, colliders, spirits, getMe, mo
       if (!q) return;
       eye = at(h, q[0], q[1], 0.5);
       see = at(h, q[0] + 4.1 * q[2], s, 1.75);
+      // Si arriba tuyo hay alguien (el Fausto gigante), se lo mira a él.
+      if (rest.over) { eye.y = 0.62; see = eye.clone().add(new THREE.Vector3(Math.sin(h) * 0.4, 0.917, Math.cos(h) * 0.4).multiplyScalar(4)); }
     }
     controls.flyTo(eye, see, null, { duration: reduced ? 0.4 : shot === 0 || rest.kind === 'floor' ? 1.5 : 3.6 });
   }
@@ -73,7 +75,7 @@ export function createGestures({ controls, camera, colliders, spirits, getMe, mo
     cue.goal = null;
     rest.pet = spirits.direct(cue) ? c : null;
   }
-  function settle(kind) {
+  function settle(kind, over = null) {
     const me = getMe();
     const c = petNow();
     const cross = c ? (c.pos.x - P.pos.x) * Math.cos(P.heading) - (c.pos.z - P.pos.z) * Math.sin(P.heading) : 0;
@@ -83,12 +85,12 @@ export function createGestures({ controls, camera, colliders, spirits, getMe, mo
     me.holdMug?.(null);
     const angel = kind === 'sky' && !!snow?.(P.pos.x, P.pos.z);
     me.settle(kind, angel);
-    rest = { kind, t: 0, pet: c, side: r.side, shot: 0, angel, h: r.h, x: P.pos.x, z: P.pos.z };
+    rest = { kind, t: 0, pet: c, side: r.side, shot: 0, over, angel, h: r.h, x: P.pos.x, z: P.pos.z };
     if (c) join(c);
     look(0);
     haptic(10);
     const night = sky.night() > 0.5;
-    say(kind === 'floor' ? (c ? `🐾 ${c.name} se sienta con vos.` : '🌿 Un ratito acá, sin apuro.')
+    say(over ? '🐾 Quedate un rato. Él te cuida.' : kind === 'floor' ? (c ? `🐾 ${c.name} se sienta con vos.` : '🌿 Un ratito acá, sin apuro.')
       : angel ? '❄️ Abrís y cerrás los brazos: queda un ángel en la nieve.'
         : night ? '🌠 Quédense un rato. El cielo también es de ellos.' : '☁️ Quédense un rato. ¿A qué se parece esa nube?');
     return true;
@@ -202,6 +204,8 @@ export function createGestures({ controls, camera, colliders, spirits, getMe, mo
       if (id === 'kiss') { busyT = performance.now() + 2600; return kiss(); }
       return false;
     },
+    // Acostarse a mirar algo que está arriba tuyo.
+    lie(over) { shotN++; if (rest) end(); return !!getMe() && !moves.on && settle('sky', over); },
     drop() { end(true); },
     press(feet) {
       if (!rest) { feet[3].z = 0; return; }
@@ -230,10 +234,10 @@ export function createGestures({ controls, camera, colliders, spirits, getMe, mo
       if (rest.kind !== 'sky') return;
       if (rest.angel && !rest.made && rest.t > 6.6) { rest.made = true; fx.angel(P.pos.x, P.pos.z, P.heading); }
       // Un rato desde arriba y después, el cielo; y así, despacito.
-      const long = rest.shot === 0 ? (rest.angel ? 9.5 : 6.5) : 17;
+      const long = rest.over ? (rest.shot === 0 ? 2.6 : 45) : rest.shot === 0 ? (rest.angel ? 9.5 : 6.5) : 17;
       rest.shotT = (rest.shotT || 0) + dt;
       if (!reduced && rest.shotT > long && !controls.flying && controls.mode === 'focus') { rest.shot = 1 - rest.shot; rest.shotT = 0; look(rest.shot); }
-      if (rest.shot === 1 && sky.night() > 0.5) { rest.star = (rest.star ?? 4.5) - dt; if (rest.star < 0) { rest.star = 5 + Math.random() * 4; sky.wish(camera); } }
+      if (rest.shot === 1 && !rest.over && sky.night() > 0.5) { rest.star = (rest.star ?? 4.5) - dt; if (rest.star < 0) { rest.star = 5 + Math.random() * 4; sky.wish(camera); } }
     },
   };
   return api;

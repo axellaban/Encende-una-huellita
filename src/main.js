@@ -133,10 +133,12 @@ import { GUIDE_STEPS, ART, renderGuide } from './guide.js';
   void PICADO_COLORS;
 }
 import { portraitCanvas } from './scene/textures.js';
-import { petalNote, setDaylight, setMusic, setSounds, isMusicOn, isSoundsOn, sparkle, tick, pauseAll, ding, setRiver, setMood, step, boop, clink, liftDoors, liftHum, petVoice, jingle, setWinter, setFire, setFlightWind, snowSound, skate, penguinChirp, pageTurn, bells, starChime, crash, heart, wingFlap, leapSound, landSound, trainChuff, trainClack, trainHiss, trainWhistle, stationBell } from './audio.js';
+import { petalNote, setDaylight, setMusic, setSounds, isMusicOn, isSoundsOn, sparkle, tick, pauseAll, ding, setRiver, setMood, step, boop, clink, liftDoors, liftHum, petVoice, jingle, setWinter, setFire, setFlightWind, snowSound, skate, penguinChirp, pageTurn, bells, starChime, crash, heart, giantBreath, giantPurr, wingFlap, leapSound, landSound, trainChuff, trainClack, trainHiss, trainWhistle, stationBell } from './audio.js';
 import { createIndoors } from './indoors.js';
 import { doorOf } from './scene/village.js';
 import { MARKET, GATE, around, inMarket } from './scene/marketplan.js';
+import { MOON } from './scene/horizon.js';
+import { GUARD, ALTAR, ARRIVE, fromGlade, nearGuard } from './scene/guardianplan.js';
 import { poolsOf } from './scene/termasplan.js';
 import { createCold } from './cold.js';
 import { FINDS, pickFind, findMesh } from './scene/finds.js';
@@ -798,7 +800,7 @@ async function buildScene() {
     if (!sheetEl.hidden) { closeSheet(); return; }
     if (train?.riding) { if (cast(e, trainPicks())) train.whistle(); hideHint(); return; }
     if (indoors?.on) { if (indoors.tap((list) => cast(e, list)) === 'spirit') tapSpirit(spirits.companion); hideHint(); return; }
-    const hit = cast(e, [...hall.pickables(), ...hall.blockers, ...(world.colliders.up ? (currentFloor() === FLOORS - 1 && xmas?.rideUp ? xmas.upPickables : []) : [...cozy.pickables, ...(xmas?.pickables ?? [])]), ...spirits.pickables, ...elevator.hits, ...(tome3d?.visible ? [tome3d.hit] : []), ...marketPicks(), ...world.walkable]);
+    const hit = cast(e, [...hall.pickables(), ...hall.blockers, ...(world.colliders.up ? (currentFloor() === FLOORS - 1 && xmas?.rideUp ? xmas.upPickables : []) : [...cozy.pickables, ...(xmas?.pickables ?? [])]), ...spirits.pickables, ...elevator.hits, ...(tome3d?.visible ? [tome3d.hit] : []), ...marketPicks(), ...guardPicks(), ...world.walkable]);
     // Tocarte a vos: saltás (en la compu, además, con espacio).
     if (controls.mode === 'follow' && !controls.held && hit?.object.userData.kind !== 'spirit' && !hit?.object.userData.spirit && tappedMe()) { hideHint(); if (controls.jump()) haptic(8); return; }
     // El alebrije que te espera: tocarlo te lleva hasta él y, si ya estás al lado, te sube.
@@ -860,6 +862,16 @@ async function buildScene() {
       controls.walkTo(spirits.ball.pos.clone().setY(0));
       return;
     }
+    // Fausto: su foto abre su huellita (de lejos, vas hasta la ofrenda); tocarlo a él te lleva hasta su mano y lo acariciás.
+    if (hit.object.userData.kind === 'guardian') {
+      const m = faustoOf();
+      if (m && hit.distance < 16) return visitHere(m, glade.photo);
+      const [x, z] = fromGlade(ALTAR.x, ALTAR.z + 4);
+      controls.walkTo(new THREE.Vector3(x, 0, z));
+      hideHint();
+      return;
+    }
+    if (hit.object.userData.kind === 'guardian-body') { guardian?.tap(); hideHint(); return; }
     // Un lugar libre de una vitrina: sumar a tu mascota (en ese pasillo, si era el cuadro de su boca).
     if (hit.object.userData.kind === 'add') return addFromCell(hit.object.userData.corridor);
     // Un cuadrito de la decoración que todavía no tiene a nadie (mientras carga la lista).
@@ -900,7 +912,7 @@ async function buildScene() {
     },
   });
   $('#home-exit').onclick = () => indoors.leave();
-  if (new URLSearchParams(location.search).has('debug')) window.__huellita = { controls, get gestures() { return gestures; }, get market() { return market; }, get termas() { return termas; }, get soak() { return soak; }, get marketKit() { return marketKit; }, goMarket, goHouses, get train() { return train; }, get trainKit() { return trainKit; }, goTrain, get lightField() { return lightField; }, get salonView() { return salonView; }, get onlySeen() { return onlySeen; }, get firstSteps() { return firstSteps; }, get mount() { return mount; }, get sky() { return sky; }, get mirror() { return mirror; }, get moves() { return moves; }, get butterflies() { return butterflies; }, get jumpFx() { return jumpFx; }, get heaven() { return heaven; }, get sunShade() { return sunShade; }, camera, scene, renderer, get aoPass() { return aoPass; }, THREE, get xmas() { return xmas; }, boardSleigh: () => boardSleigh(), get wings() { return wings; }, boardWings, regions: (x, z, R) => regionsNear(x, z, R), eve: () => { eveTest = true; eveAt = -1e9; }, lanterns, get sleighing() { return sleighing; }, spirits, get offerFx() { return offerFx; }, elevator, get indoors() { return indoors; }, get me() { return me; }, get cold() { return cold; }, get snowballs() { return snowballs; }, throwSnow: () => throwSnow(), findNow: () => { findT = 0; }, get stories() { return stories; }, beginStory: (id) => beginStory(id), invite: () => { inviteT = 0; inviteIn = 0; }, get world() { return world; }, hall, qualityMonitor, adaptive, get quality() { return activeTierName; }, startWalk: (id) => startWalk(memorials.find((m) => m.id === id)),
+  if (new URLSearchParams(location.search).has('debug')) window.__huellita = { controls, get gestures() { return gestures; }, get market() { return market; }, get termas() { return termas; }, get soak() { return soak; }, get marketKit() { return marketKit; }, get guardian() { return guardian; }, visit: (id) => visit(memorials.find((m) => m.id === id)), get giant() { return giant; }, get glade() { return glade; }, goFausto: () => goFausto(), goMarket, goHouses, get train() { return train; }, get trainKit() { return trainKit; }, goTrain, get lightField() { return lightField; }, get salonView() { return salonView; }, get onlySeen() { return onlySeen; }, get firstSteps() { return firstSteps; }, get mount() { return mount; }, get sky() { return sky; }, get mirror() { return mirror; }, get moves() { return moves; }, get butterflies() { return butterflies; }, get jumpFx() { return jumpFx; }, get heaven() { return heaven; }, get sunShade() { return sunShade; }, camera, scene, renderer, get aoPass() { return aoPass; }, THREE, get xmas() { return xmas; }, boardSleigh: () => boardSleigh(), get wings() { return wings; }, boardWings, regions: (x, z, R) => regionsNear(x, z, R), eve: () => { eveTest = true; eveAt = -1e9; }, lanterns, get sleighing() { return sleighing; }, spirits, get offerFx() { return offerFx; }, elevator, get indoors() { return indoors; }, get me() { return me; }, get cold() { return cold; }, get snowballs() { return snowballs; }, throwSnow: () => throwSnow(), findNow: () => { findT = 0; }, get stories() { return stories; }, beginStory: (id) => beginStory(id), invite: () => { inviteT = 0; inviteIn = 0; }, get world() { return world; }, hall, qualityMonitor, adaptive, get quality() { return activeTierName; }, startWalk: (id) => startWalk(memorials.find((m) => m.id === id)),
     goFloor: (f) => goFloor(f, true, true),
     gardenLight: setGardenLight,
     ogCard: async (id) => { const m = memorials.find((x) => x.id === id); return (await drawOgCard(m, photoSrc(m))).toDataURL('image/jpeg', 0.88); } };
@@ -942,6 +954,7 @@ async function buildScene() {
     tome3d?.update(t);
     trainTick(dt, t);
     marketTick(dt, t);
+    guardTick(dt, t);
     termasTick(dt, t);
     controls.update(dt);
     if (!entered && !introDone) waitingShot(t);
@@ -1644,7 +1657,7 @@ function obitShot(frame, stand0, target0, halfW, halfH) {
   const n = new THREE.Vector3().subVectors(stand0, target0).setY(0);
   if (n.lengthSq() < 1e-6) return { stand: stand0, target: target0 };
   n.normalize();
-  const tv = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
+  const tv = Math.tan(THREE.MathUtils.degToRad((camera.fov - (camera.userData.wide || 0)) / 2));
   const th = tv * camera.aspect;
   // Libre: ~60 % del alto (la cabecera ocupa un cuarto, la barra un séptimo) y el ancho entero menos las flechas.
   const freeV = 0.66;
@@ -1806,11 +1819,17 @@ function setObit(on, m = current, fresh = false) {
     obitHintT = setTimeout(() => { hint.hidden = true; }, 7000);
   }
 }
+// El compañero de siempre de una huellita (Luca y Fausto): un botón lleva de una a la otra.
+const palOf = (m) => (m?.pal && memorials.find((x) => x.id === m.pal)) || null;
+const visitPal = () => { const p = palOf(current); if (p) { haptic(8); visit(p); } };
 function fillObit(m) {
   $('#obit-name').textContent = m.name || '';
   const y = [m.birthYear, m.passedYear].filter(Boolean);
   $('#obit-years').textContent = y.length === 2 ? `${y[0]} – ${y[1]}` : y.length ? `🌈 ${y[0]}` : '';
   $('#obit-msg').textContent = m.message ? `“${m.message}”` : '';
+  const pal = palOf(m);
+  $('#obit-pal').hidden = !pal;
+  if (pal) $('#obit-pal').textContent = `🐾 Con ${pal.name}, su compañero ›`;
   // Quiénes le encendieron una vela (los últimos nombres y cuántos más).
   const lit = $('#obit-lit');
   const names = [];
@@ -1883,6 +1902,8 @@ $('#obit-back').onclick = () => { haptic(6); closeSheet(); };
 $('#obit-prev').onclick = () => obitStep(-1);
 $('#obit-next').onclick = () => obitStep(1);
 $('#obit-lit').onclick = () => obitExpand('#s-candles-who');
+$('#obit-pal').onclick = visitPal;
+$('#s-pal').onclick = visitPal;
 $('#obit-photo').onclick = () => { closeSheet(); photoMode(); };
 $('#obit-dock').onclick = (e) => {
   const b = e.target.closest('button[data-do]');
@@ -1984,6 +2005,9 @@ function fillSheet(m) {
   if (m.birthYear && m.passedYear) bits.push(`${m.passedYear - m.birthYear} años de amor`);
   $('#s-meta').textContent = bits.filter(Boolean).join(' · ');
   $('#s-msg').textContent = m.message ? `“${m.message}”` : '';
+  const pal = palOf(m);
+  $('#s-pal').hidden = !pal;
+  if (pal) $('#s-pal').textContent = `🐾 Con ${pal.name}, su compañero`;
   const tag = isBirthday(m) ? '🎂 Hoy es su cumpleaños' : m.slot >= 0 ? `Piso ${floorOf(m) + 1}` : m.featured ? 'Huellita destacada' : '';
   $('#s-tag').textContent = tag;
   $('#s-tag').hidden = !tag;
@@ -2655,7 +2679,9 @@ function openHub() {
   $('#places-item').hidden = false;
   $('#train-item').hidden = !train;
   $('#market-item').hidden = !xmas;
+  $('#fausto-item').hidden = !xmas || !memorials.some((m) => m.id === 'fausto');
   $('#homes-item').hidden = !xmas?.village?.ring?.length;
+  $('#hub-trips').classList.toggle('four', $('#hub-trips').querySelectorAll('button:not([hidden])').length > 3);
   $('#finds-item').hidden = !Object.keys(finds).length;
   $('#stories-item').hidden = !walking && !Object.keys(told).length;
   const star = memorials.find((m) => m.featured);
@@ -2769,6 +2795,7 @@ const THEN = {
   train: () => goTrain(),
   homes: () => goHouses(),
   market: () => goMarket(),
+  fausto: () => goFausto(),
   options: () => openMenu(),
   me: () => $('#me-chip')?.click(),
 };
@@ -3717,6 +3744,7 @@ function computeAction() {
   { const a = mount?.action(); if (a) return a; }
   { const a = train?.action(); if (a) return a; }
   { const a = !me?.sitting && !world.colliders.up && !indoors?.on && !stories?.on && market?.action(); if (a) return a; }
+  { const a = !me?.sitting && !world.colliders.up && !indoors?.on && !stories?.on && guardian?.action(); if (a) return a; }
   if (stories?.on) return stories.action; // en una historia, sólo lo que la historia pide
   { const a = sky && skyAction(P); if (a) return a; }
   { const a = gestures?.action(); if (a) return a; }
@@ -5482,6 +5510,8 @@ function mountTick(dt, t) {
       scene, controls, camera, colliders: world.colliders, spirits, moves, tween, haptic, reduced, getMe: () => me,
       coarse: !matchMedia('(pointer: fine)').matches,
       busy: () => !introDone || sleighing || moves?.on || train?.riding || world.colliders.up || !!indoors?.on || !!stories?.on || !!obit || !sheetEl.hidden,
+      // Con Fausto no aparece: ese lugar es de él.
+      quiet: (p) => Math.hypot(p.x - GUARD.x, p.z - GUARD.z) < 112,
       place: (p) => (xmas?.wonders ? regionsNear(p.x, p.z, 2600).find((r) => r.type !== 'jardin' && !places[r.key]) ?? null : null),
       petals: () => lakePetals,
       wet: (x, z) => inWet(x, z),
@@ -5585,6 +5615,101 @@ async function goMarket() {
   controls.snapFollow();
   await ensureMarket();
   if (!marketKit) toast('No se pudo abrir el mercado. Probá de nuevo en un ratito.');
+}
+// ---------- el homenaje a Fausto (guardian.js; scene/guardian.js el gigante, scene/guardianglade.js su claro) ----------
+// Se baja solo a los pocos segundos de entrar: se ve desde lejos, entre la bruma. El claro (flores, velas, ofrenda) aparece
+// recién cuando te vas acercando.
+let giant = null;
+let glade = null;
+let guardian = null;
+let giantAsk = null;
+let gladeAsk = null;
+let giantWait = 9;
+let giantCard = false;
+const faustoOf = () => memorials.find((m) => m.id === 'fausto');
+const giantAway = () => Math.hypot(camera.position.x - GUARD.x, camera.position.z - GUARD.z);
+function ensureGiant() {
+  return giantAsk ??= import('./scene/guardian.js').then(async (S) => {
+    const parts = await S.loadGuardian();
+    await breathe();
+    const g = S.createGuardian(scene, { tier, fog: scene.fog, parts });
+    g.mesh.visible = false;
+    await precompile(g.mesh, scene).catch(() => {});
+    giant = g;
+    controls.setTall({ x: GUARD.x, z: GUARD.z, h: GUARD.H * 0.985, r: 190, out: 9 });
+  }).catch((e) => { console.warn(e); giantAsk = null; giantWait = 30; });
+}
+function ensureGlade() {
+  return gladeAsk ??= Promise.all([ensureGiant(), import('./scene/guardianglade.js'), import('./guardian.js')]).then(async ([, S, L]) => {
+    if (!giant) throw new Error('sin gigante');
+    const root = new THREE.Group();
+    root.visible = false;
+    const g = await S.createGlade(root, { tier, fog: scene.fog, petTexture: hall.petTexture, memorial: faustoOf(), onlySeen, pause: breathe, moon: MOON, G: giant.U });
+    scene.add(root);
+    await precompile(root, scene).catch(() => {});
+    glade = g;
+    glade.root = root;
+    guardian = L.createGuardianplay({
+      G: giant, glade, controls, camera, spirits, moves, haptic, reduced, store, getMe: () => me,
+      say: (msg) => toast(msg, null, true),
+      card: () => placeCard('🐾', 'Fausto', 'Así de grande es el lugar que deja.', 'Compañero de Luca', 7, true),
+      visit: (photo) => { const m = faustoOf(); return m ? { kind: 'visit', ic: '🕯️', lbl: m.name, key: 'guardian:altar', run: () => visitHere(m, photo) } : null; },
+      lie: (over) => gestures?.lie(over),
+      // ¿Se ve de `a` hacia `b` sin un tronco ni una copa en los primeros 50 metros?
+      clear: (a, b) => {
+        const l = Math.hypot(b.x - a.x, b.z - a.z);
+        const [ux, uz] = [(b.x - a.x) / l, (b.z - a.z) / l];
+        return [...world.colliders.circles, ...(world.colliders.openCircles || [])].every((c) => {
+          const [cx, cz] = [c.x - a.x, c.z - a.z];
+          const along = cx * ux + cz * uz;
+          return along < -3 || along > 50 || Math.abs(cx * uz - cz * ux) > c.r + 4.6;
+        });
+      },
+      resting: () => !!gestures?.on,
+      busy: () => !introDone || !sheetEl.hidden || !!obit || sleighing || !!train?.riding || !!stories?.on || !!mount?.ridden || !!indoors?.on || world.colliders.up || document.body.classList.contains('riding') || !!document.querySelector('dialog[open]'),
+      sound: { heart: () => heart(), breath: giantBreath, caress: () => { giantPurr(); setTimeout(() => starChime(1), 500); }, reveal: () => { heart(0.8); setTimeout(() => starChime(3, true), 4200); }, sparkle: (v) => spirits.sparkle(v, new THREE.Color(1.7, 1.2, 0.6), 16) },
+    });
+  }).catch((e) => { console.warn(e); gladeAsk = null; giantWait = 20; });
+}
+const guardPicks = () => (glade?.root.visible ? glade.pickables : []);
+function guardTick(dt) {
+  const up = world.colliders.up;
+  if (!giant) {
+    if (!giantAsk && introDone && xmas && !up && (giantWait -= dt) < 0 && !document.querySelector('dialog[open]')) ensureGiant();
+    return;
+  }
+  const d = giantAway();
+  giant.mesh.visible = !up && !indoors?.on && d < 1100;
+  if (!gladeAsk && !up && d < 185 && (giantWait -= dt) < 0) ensureGlade();
+  if (glade) {
+    glade.root.visible = giant.mesh.visible && d < 250;
+    if (glade.root.visible) {
+      const m = faustoOf();
+      if (m) { glade.setPhoto(m); glade.setCandles(m.candles || 0); }
+      glade.update(renderer.domElement.height, d);
+    }
+    if (d < 260 && !up) guardian.update(dt, { flying: sleighing });
+    else if (d < 300) guardian.drop();
+  }
+  document.body.classList.toggle('mirando', giant.mesh.visible && controls.tilt > 0.35);
+  if (!giant.mesh.visible) return;
+  // Mira a quien se acerca; volando, a donde vas.
+  giant.update(dt, camera.position, d < 330 ? (sleighing ? camera.position : guardHead.copy(controls.player.pos).setY(controls.player.pos.y + 1.4)) : null, scene.fog);
+  if (sleighing && !giantCard && d < 135) { giantCard = true; placeCard('🐾', 'Fausto', 'Así de grande es el lugar que deja.', 'Compañero de Luca', 6); }
+}
+const guardHead = new THREE.Vector3();
+// Desde el menú: en el camino de pétalos, con él entero de frente.
+async function goFausto() {
+  if (!controls || !xmas) return;
+  closeSheet();
+  closeModals();
+  goFloor(0, true);
+  const [x, z] = fromGlade(ARRIVE.x, ARRIVE.z);
+  teleportPlayer(new THREE.Vector3(x, groundY(x, z), z), new THREE.Vector3(GUARD.x, 0, GUARD.z));
+  controls.follow();
+  controls.snapFollow();
+  await ensureGlade();
+  if (!giant) toast('No se pudo llegar hasta Fausto. Probá de nuevo en un ratito.');
 }
 // Desde el menú: te deja en el andén y toca la campana.
 function goTrain() {
@@ -6086,7 +6211,7 @@ let jumpFx = null;
 let butterflies = null;
 let quietFor = 0;
 let stepT = 0; // cuánto falta para el próximo paso
-const surfaceAt = (x, z) => (indoors?.on ? 'wood' : world.colliders.up ? (!onMesa() ? 'cloud' : controls.skating ? 'ice' : NAVIDAD ? 'snow' : 'grass') : controls.skating ? 'ice' : onBridge(x, z, 0.1) ? 'wood' : onSkyLake(x, z) ? 'mirror' : inWet(x, z) ? 'water' : insideHall(x, z) ? 'wood' : onPath(x, z, 0.1) || (market && inMarket(x, z, -0.8)) ? 'stone' : NAVIDAD ? 'snow' : 'grass');
+const surfaceAt = (x, z) => (indoors?.on ? 'wood' : world.colliders.up ? (!onMesa() ? 'cloud' : controls.skating ? 'ice' : NAVIDAD ? 'snow' : 'grass') : controls.skating ? 'ice' : onBridge(x, z, 0.1) ? 'wood' : onSkyLake(x, z) ? 'mirror' : inWet(x, z) ? 'water' : insideHall(x, z) ? 'wood' : onPath(x, z, 0.1) || (market && inMarket(x, z, -0.8)) ? 'stone' : NAVIDAD && !nearGuard(x, z, -5) ? 'snow' : 'grass');
 const fxSurface = (s) => (s === 'stone' ? 'path' : s === 'mirror' ? 'water' : s);
 function setupJump() {
   const small = activeTierName === 'low' || activeTierName === 'mid';
@@ -6186,7 +6311,9 @@ function faceTick(dt, P) {
   // A tu mascota la mira siempre que esté cerca; si no, a otro espíritu que tenga al lado.
   const who = c && c.fade > 0.5 && !c.d.orb && c.pos.distanceTo(P.pos) < (c.state === 'reunion' ? 30 : 5) ? c : null;
   const seen = stories?.on && stories.gaze;
+  const giantAt = !sleighing && !indoors?.on && !world.colliders.up && guardian?.gaze;
   if (seen) me.gaze = gazeV.copy(seen);
+  else if (giantAt) me.gaze = giantAt;
   else if (who && !sleighing) { who.pet.headWorld(gazeV); me.gaze = gazeV; } else me.gaze = null;
   faceT -= dt;
   if (faceT > 0) return;
@@ -6327,9 +6454,6 @@ function tapSpirit(a) {
     return toast(`🐾 ${a.name} ${line}`);
   }
   if (a.role === 'remote') return toast(`🐾 ${a.name} pasea con su familia`);
-  // Un compañero que vino de visita (Fausto): no tiene lugar en el muro; se ofrece el de su amigo.
-  const host = a.friend && memorials.find((x) => x.id === a.pal);
-  if (host) return toast(`🐾 ${a.name} vino a ver a ${host.name}`, { label: `Visitar a ${host.name}`, fn: () => visit(host) });
   const m = a.memorialId && memorials.find((x) => x.id === a.memorialId);
   if (m) toast(`🐾 ${m.name} ${line}`, { label: 'Visitar su lugar', fn: () => visit(m) });
   else toast(a.kind === 'gato' ? `🐱 Un gatito de luz ${line}` : `🐶 Un perrito de luz ${line}`);

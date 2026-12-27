@@ -120,6 +120,9 @@ dialog.hub.framed::after { display: none; }
   background: linear-gradient(170deg, rgba(196, 62, 66, .58), rgba(120, 40, 80, .4) 60%, rgba(74, 40, 74, .42)); box-shadow: inset 0 0 0 1px rgba(255, 214, 140, .3), inset 0 1px 0 rgba(255, 240, 214, .18); }
 .hub-trips button:nth-child(2) { background: linear-gradient(170deg, rgba(206, 124, 52, .55), rgba(130, 62, 50, .4) 60%, rgba(74, 40, 60, .42)); }
 .hub-trips button:nth-child(3) { background: linear-gradient(170deg, rgba(56, 120, 104, .6), rgba(50, 80, 84, .42) 60%, rgba(60, 40, 74, .42)); }
+.hub-trips.four { grid-auto-flow: row; grid-template-columns: 1fr 1fr; }
+@media (min-width: 560px) { .hub-trips.four { grid-template-columns: repeat(4, 1fr); } }
+.hub-trips #fausto-item { background: linear-gradient(170deg, rgba(240, 150, 48, .5), rgba(120, 58, 66, .42) 60%, rgba(56, 34, 62, .44)); }
 .hub-trips button[hidden] { display: none; }
 .hub-trips .ic { font-size: 40px; line-height: 1; display: grid; place-items: center; height: 44px; }
 .hub-trips b { font-size: 14.5px; line-height: 1.15; }
@@ -375,6 +378,10 @@ body.en-tren .return-hall, body.en-tren .hop-btn, body.en-tren .snow-btn, body.e
   .call-sleigh:not([hidden]) + .return-hall:active { transform: scale(.94); }
   .call-sleigh:not([hidden]) + .return-hall span { display: none; }
   .call-sleigh:not([hidden]) + .return-hall b::before { content: ''; }
+  /* Mirando para arriba al Fausto gigante: chiquitos y a un costado, para no taparle la cara */
+  body.mirando .return-hall, body.mirando .call-sleigh:not([hidden]) + .return-hall { left: 12px; right: auto; transform: none; }
+  body.mirando .return-hall span, body.mirando .return-hall b::before { display: none; }
+  body.mirando .call-sleigh { top: calc(var(--safe-t) + 112px); }
 }
 
 /* ---------- la botonera del ascensor ---------- */

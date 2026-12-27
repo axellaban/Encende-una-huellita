@@ -13,6 +13,7 @@ import { createMeadow } from './meadow.js';
 import { WATER_GLSL } from './waterfx.js';
 import { MIRROR_GLSL, MIRROR_U, wantsMirror } from './mirror.js';
 import { creek, openStreamX, openStreamZ, openPondAt, riverEdge, EDGE } from './streams.js';
+import { nearGuard, gladeGrow } from './guardianplan.js';
 import { createOpenWater } from './openwater.js';
 import { DAY_U, DAY_GLSL } from './daylight.js';
 import { CLOUD_U, CLOUD_GLSL, createClouds } from './clouds.js';
@@ -1025,6 +1026,7 @@ export function buildWorld(scene, tier, kit = null) {
   const soft = (x, z) => { const i = Math.floor(x); const j = Math.floor(z); const u = x - i; const v = z - j; const a = u * u * (3 - 2 * u); const b = v * v * (3 - 2 * v); return (wn(i, j) * (1 - a) + wn(i + 1, j) * a) * (1 - b) + (wn(i, j + 1) * (1 - a) + wn(i + 1, j + 1) * a) * b; };
   const grows = (x, z, bare = false) => {
     const d = Math.hypot(x, z);
+    if (nearGuard(x, z, -3)) return gladeGrow(x, z); // el claro de Fausto: verde todo el año
     if (d < GARDEN_RADIUS + 10) {
       if (onPath(x, z, 0.3) || insideHall(x, z, 0.5) || nearCreek(x, z, -0.1) || inFeature(x, z, 0.15) || onBridge(x, z, 0.4)) return 0;
     }

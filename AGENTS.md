@@ -238,9 +238,11 @@ Node 22. Sin dependencias de servidor (sólo `three` y `vite`).
     (lengua afuera) y `grey` (canas del hocico). **Luca se hizo mirando sus fotos**: no cambiarle la cara ni los colores sin compararlo.
     El pelo del personaje (`hairGeo`) son tres vueltas de mechones sobre una base oscura (`hairP(ángulo, v, alto)` da cualquier punto);
     `curly()` hace los rulitos del corderito. Lo claro casi no lleva luz propia (`RIM`): de día se quemaba. `&dia` en `/lab/cerca.html`.
-  - **Luca y Fausto, compañeros** (23/12, `pal` y `FRIENDS` en `server/seed.js`). Fausto es el perro negro que duerme al lado de Luca en su foto. **Está vivo**: sólo
-    aparece en el jardín, de visita. No tiene lugar en el muro, obituario, velas, página ni está en ninguna lista, y en ningún texto va «en memoria de» ni
-    «espíritu». Con `look.alive` no lleva halo y tiene sombra. No hacerle una huellita salvo que su familia lo pida. **La frase de Luca («Alf siempre fue un
+  - **Luca y Fausto, compañeros** (`pal` en `server/seed.js`). Fausto es el perro negro que duerme al lado de Luca en su foto. **Murió a fines de diciembre de 2026**
+    (hasta el 24/12 estaba vivo y sólo venía de visita: si encontrás algo que todavía lo diga, corregilo). Tiene su huellita destacada en el lugar 77, pegado a Luca en el
+    muro, y cada obituario lleva al del otro con un toque (`palOf`, `visitPal`, `#obit-pal`). **Faltan su cumpleaños, el día en que partió y las palabras de su
+    familia: no inventarlos** (`message` va vacío a propósito); cuando lleguen, van en `seed.js` y hay que rehacer `fausto-og.jpg` (`__huellita.ogCard('fausto')`)
+    y subirle el `?v=`. Es tan grande como Luca. **La frase de Luca («Alf siempre fue un
     perro») habla de ALF, el personaje de la tele**, porque Luca se le parecía: no hay ninguna mascota que se llame Alf (el 23/12 se publicó mal unas horas;
     `RETIRED` en `seed.js` la saca de las listas y libera su lugar, sin borrar datos). **Luca es siempre el primero** (`refresh()` en `main.js` ordena las
     destacadas como en `seed.js`; la base las devuelve por orden alfabético).
@@ -251,6 +253,18 @@ Node 22. Sin dependencias de servidor (sólo `three` y `vite`).
     dobladas hacia los costados) y `snout` en número. Los demás visitantes ven a Luca igual porque la presencia manda su `id`. Se miran en
     `/lab/cerca.html?que=fausto&solo` o `?que=juntos&poses=belly,curl`. Para probar: `__huellita.spirits.startNap(true)`.
     Una mascota que se topa con un poste o una pared prueba por el costado (`dodge`), y si queda del otro lado, a los 6 s aparece con vos (`stranded`).
+  - **El Fausto gigante** (27/12, el homenaje; todo el año, en (-96, -172), a unos 200 m del salón; menú → Salir a pasear → «Fausto»). Mide 112 m: hay que mirar para arriba.
+    `src/scene/guardianplan.js` = las cuentas en **medidas del claro** (metros desde él, +z hacia el jardín; `toGlade`/`fromGlade`): cuerpo que no se atraviesa (`BODY_AT`,
+    `guardAt`), camino, huellas, ofrenda, y lo que los demás respetan (`inGuard` en ríos, casas, árboles, regiones, ciervos y pinos; `guardPush`/`aroundGuard`: volando, se lo rodea).
+    `guardianshape.js` es la plastilina y `node scripts/esculpir-guardian.mjs` la convierte en `src/modelos/guardian.bin` (**correrlo si se toca un volumen**; se mira en
+    `/lab/guardian.html`). `guardian.js`: una malla y un shader (pelo, ojos miel que te siguen, respira, parpadea, mueve orejas y cola; `caress(punto)` = una ola de luz por
+    el pelo). De noche tiene estrellas en el pelo; de día va bien negro (si el cielo se refleja de más, queda gris). `guardianglade.js`: su claro, siempre verde, con flores, su nombre escrito
+    en el pasto (se lee volando), una vela por cada una que le encendieron, el remolino de pétalos y la ofrenda con su foto (`visitHere`: su huellita se abre ahí).
+    `src/guardian.js`: lo que pasa. La primera vez la cámara sube de a poco (`huellita.fausto.visto`); después, acariciarle una mano, acostarse entre las dos a mirarlo
+    (`gestures.lie`) y, si vas con Luca, corre a echarse contra él. **Ni premios ni puntaje; el alebrije no se mete ahí** (`quiet` en `mount.js`). Se baja solo a los ~9 s de entrar (él) y
+    a menos de 185 m (el claro).
+    **La cámara que mira para arriba** (`controls.setTall`): cerca de él se inclina sola lo justo para que entre su cabeza sin que vos te salgas por abajo, abre el campo 15° (`camera.userData.wide`:
+    restalo si medís con `camera.fov`) y arrastrando se mira derechito para arriba. `body.mirando` corre los botones al costado. En pruebas: `__huellita.goFausto()`, `.guardian`, `.giant`, `.glade`.
   - **La cara de las mascotas** (22/12, `petFace.js`; se mira en `/lab/caras.html?que=luca|perro|gato|otro&zoom=1.9`): once huesos más en la misma
     malla (ojos, párpado de arriba y de abajo, cejas, comisuras y mandíbula), sin dibujos ni shaders nuevos. `faceRig` reparte el peso de cada
     punto de la cara (`faceSkin` en `petRig.js`: también lo usan los labios y el interior de la boca, que cerrada es una rayita). `FACES` son las
@@ -805,7 +819,7 @@ Node 22. Sin dependencias de servidor (sólo `three` y `vite`).
 - **Backend**: `server/core.js` (rutas, independiente del runtime) + `server/store.js` (lógica sobre
   comandos Redis) + `server/kv/` (cliente REST de Upstash y emulador de Redis en memoria/archivo).
   - Local: `server/index.js`. Vercel: `api/handler.js` (todas las `/api/*` llegan por el rewrite de `vercel.json`).
-  - `server/seed.js`: huellitas destacadas (Luca) y compañeros vivos (`FRIENDS`: Fausto) definidos en código; la base sólo guarda contadores.
+  - `server/seed.js`: huellitas destacadas (Luca y Fausto) definidas en código; la base sólo guarda contadores.
   - `server/glow.js`: reglas del Glow, regalitos, frases y gestos. `server/plans.js`: funciones pagas y fondos.
 - **Presencia y novedades**: un solo pedido periódico, `POST /api/now` con `since` (posición del
   personaje, gesto, espíritu que pasea) que devuelve a los demás visitantes y los eventos nuevos. La
@@ -852,7 +866,7 @@ Antes de mergear algo grande, corré **`scripts/recorrido.mjs`** (con `npm run b
 el último argumento para los 6 dispositivos; `RECORRIDO_SHOTS=<carpeta>` guarda capturas de lo que falle
 `RECORRIDO_DEBUG=1` muestra las trazas de errores de JS y `RECORRIDO_LENTO=2` estira las esperas si corrés varios a la vez). Tarda: con swiftshader cada dispositivo son
 5 a 8 minutos. Si agregás algo a la app, agregalo al recorrido. Lo que cubre (como en la auditoría del 23/11/2026):
-entrar, bienvenida, visitar a Luca, su siesta con Fausto, vela (y que no sume dos veces), flor, abrazo, regalito, libro,
+entrar, bienvenida, visitar a Luca, de su huellita a la de Fausto, la siesta juntos, el Fausto gigante, vela (y que no sume dos veces), flor, abrazo, regalito, libro,
 compartir, sumar una mascota con foto y "cómo era", editar, diario, pasear, caminar, pelota, llamar,
 Hoy, lista con búsqueda, menú → Prado, gestos y frases, guía, frasco, farolillo, consuelo, "Así te
 ven los demás", pisos y quitar la huellita. En celular, compu, celular acostado, iPhone SE, modo demo

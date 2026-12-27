@@ -7,6 +7,7 @@ import * as THREE from 'three';
 import { DAY_U } from './daylight.js';
 import { rand, uTime, WIND_GLSL } from './world.js';
 import { uFrost, uFeet, packTexture, MOON_DIR } from './flora.js';
+import { GUARD } from './guardianplan.js';
 
 const M = 128; // celdas de la mascarita por lado
 const CELL = 0.75;
@@ -193,7 +194,7 @@ export function createMeadow(parent, { tier, ground, allow, lush }) {
     Object.assign(sh.uniforms, U, { uTime, uFrost, uFeet, uDay: DAY_U.uDay, uMoonDir: { value: MOON_DIR } });
     sh.vertexShader = `uniform float uTime; uniform float uFrost; uniform vec3 uFeet[4]; uniform sampler2D uMask; uniform vec2 uC;
       attribute vec4 aO; attribute vec4 aK; attribute vec3 aPl;
-      varying vec4 vG; varying vec3 vTan; varying vec3 vMV; varying float vCell; varying vec2 vMW;
+      varying vec4 vG; varying vec3 vTan; varying vec3 vMV; varying float vCell; varying vec2 vMW; varying float vFr;
       float mdH(vec2 p){ return fract(sin(dot(p, vec2(41.3, 289.1))) * 43758.5453); }
       float mdN(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
         return mix(mix(mdH(i), mdH(i + vec2(1.0, 0.0)), f.x), mix(mdH(i + vec2(0.0, 1.0)), mdH(i + vec2(1.0, 1.0)), f.x), f.y); }
@@ -202,24 +203,27 @@ export function createMeadow(parent, { tier, ground, allow, lush }) {
         float T = aK.z;
         vec2 gw = aO.xy * T + T * floor((uC - aO.xy * T) / T + 0.5);
         float gd = distance(gw, uC);
+        // En el claro de Fausto el pasto está verde aunque alrededor haya nieve.
+        float mFr = uFrost * smoothstep(${(GUARD.r - 14).toFixed(1)}, ${(GUARD.r - 4).toFixed(1)}, distance(gw, vec2(${GUARD.x.toFixed(1)}, ${GUARD.z.toFixed(1)})));
+        vFr = mFr;
         vec2 gm = texture2D(uMask, gw / ${SPAN.toFixed(1)}).rg;
         // Al borde se van achicando (y las de lejos dejan lugar a las tupidas de cerca).
         float patchy = mdN(gw * 0.075) * 0.68 + mdN(gw * 0.31 + 7.0) * 0.32;
         float gk = smoothstep(0.16, 0.42, gm.r) * (1.0 - smoothstep(T * 0.36, T * 0.485, gd)) * (1.0 - smoothstep(24.0, 41.0, cameraPosition.y));
         // En invierno la nieve tapa casi todo: quedan penachos altos de pasto seco, enteros y en grupos (no puntas sueltas).
-        gk *= mix(1.0, step(aK.w, 0.46) * smoothstep(0.47, 0.6, patchy), uFrost);
-        float gh = aK.x * mix(mix(0.42, 1.6, patchy), 0.95 + aO.w * 0.7, uFrost) * mix(0.55, 1.0, gm.r) * gk;
+        gk *= mix(1.0, step(aK.w, 0.46) * smoothstep(0.47, 0.6, patchy), mFr);
+        float gh = aK.x * mix(mix(0.42, 1.6, patchy), 0.95 + aO.w * 0.7, mFr) * mix(0.55, 1.0, gm.r) * gk;
         float cs = cos(aO.z), sn = sin(aO.z);
         mat2 rot = mat2(cs, -sn, sn, cs);
         vec3 transformed = vec3(rot * position.xz * aK.y * mix(0.4, 1.0, gk), position.y * gh);
         transformed = transformed.xzy;
         float y2 = position.y * position.y;
         float gust = windGust(gw, uTime);
-        float bend = (0.1 + gust * 1.0 + sin(uTime * 2.7 + gw.x * 1.1 - gw.y * 0.85) * 0.09 * (0.3 + gust)) * y2 * (1.0 - uFrost * 0.55);
+        float bend = (0.1 + gust * 1.0 + sin(uTime * 2.7 + gw.x * 1.1 - gw.y * 0.85) * 0.09 * (0.3 + gust)) * y2 * (1.0 - mFr * 0.55);
         transformed.x += bend * 0.2;
         transformed.z += bend * 0.14;
         transformed.y -= bend * 0.05;
-        transformed.y -= 0.06 * uFrost * gk; // el pie, metido en la nieve
+        transformed.y -= 0.06 * mFr * gk; // el pie, metido en la nieve
         for (int i = 0; i < 4; i++) {
           vec2 away = gw - uFeet[i].xy;
           float fd = length(away);
@@ -235,14 +239,14 @@ export function createMeadow(parent, { tier, ground, allow, lush }) {
         float pick = fract(aO.w * 7.31 + aPl.z * 0.37);
         float bloomy = mdN(gw * 0.06 + 31.0);
         vCell = pick < 0.55 ? 0.0 : pick < 0.8 ? 2.0 : bloomy > 0.6 ? 3.0 : patchy > 0.6 && bloomy < 0.42 && pick > 0.9 ? 1.0 : pick < 0.9 ? 2.0 : 0.0;
-        if (uFrost > 0.5) vCell = pick < 0.62 ? 1.0 : pick < 0.86 ? 0.0 : 2.0;
+        if (mFr > 0.5) vCell = pick < 0.62 ? 1.0 : pick < 0.86 ? 0.0 : 2.0;
         vTan = normalize(normalMatrix * vec3(rot * aPl.xy, 0.0).xzy);
         vMV = vec3(aO.w, aK.w, bloomy);
         vMW = vec2(mdN(gw * 0.047 + 11.0) * 0.72 + mdN(gw * 0.19 + 3.0) * 0.28, mdN(gw * 0.036 + 53.0) * 0.75 + mdN(gw * 0.21 + 23.0) * 0.25);`)
       .replace('#include <uv_vertex>', '#include <uv_vertex>\n');
     sh.fragmentShader = `#define SUN_TAPS 1
-uniform float uFrost; uniform float uDay; uniform vec3 uBase; uniform vec3 uMoonDir;
-      varying vec4 vG; varying vec3 vTan; varying vec3 vMV; varying float vCell; varying vec2 vMW; vec4 mdT;
+ uniform float uDay; uniform vec3 uBase; uniform vec3 uMoonDir;
+      varying vec4 vG; varying vec3 vTan; varying vec3 vMV; varying float vCell; varying vec2 vMW; varying float vFr; vec4 mdT;
       ${sh.fragmentShader}`
       .replace('#include <map_fragment>', `vec2 mdU = vec2((floor(vCell + 0.5) + clamp(vMapUv.x, 0.01, 0.99)) * 0.25, vMapUv.y);
         mdT = texture2D(map, mdU);
@@ -275,9 +279,9 @@ uniform float uFrost; uniform float uDay; uniform vec3 uBase; uniform vec3 uMoon
           // Invierno: pasto seco y dorado con la punta escarchada, que asoma de la nieve.
           vec3 dry = mix(vec3(0.2, 0.1, 0.045), mix(vec3(0.86, 0.56, 0.22), vec3(0.8, 0.62, 0.36), vMV.x), clamp(t * 0.75 + l * 0.35, 0.0, 1.0)) * mix(0.62, 1.12, l);
           vec3 cold = mix(dry, vec3(0.9, 0.94, 1.0), smoothstep(0.8, 1.15, t + (l - 0.5) * 0.45 + mdT.b * 0.1) * 0.75);
-          c = mix(c, cold, uFrost);
-          vec3 low = mix(uBase * mix(vec3(1.0, 0.9, 0.75), vec3(1.0), vG.w) * 0.8, vec3(0.86, 0.89, 0.98) * 0.92, uFrost);
-          diffuseColor.rgb = mix(low, c, mix(smoothstep(0.0, 0.34, t), 1.0, uFrost));
+          c = mix(c, cold, vFr);
+          vec3 low = mix(uBase * mix(vec3(1.0, 0.9, 0.75), vec3(1.0), vG.w) * 0.8, vec3(0.86, 0.89, 0.98) * 0.92, vFr);
+          diffuseColor.rgb = mix(low, c, mix(smoothstep(0.0, 0.34, t), 1.0, vFr));
         }`)
       // Cada hoja mira para su lado: la luz corre por la mata en vez de ser un recorte plano.
       .replace('#include <normal_fragment_begin>', `float faceDirection = 1.0;
@@ -289,10 +293,10 @@ uniform float uFrost; uniform float uDay; uniform vec3 uBase; uniform vec3 uMoon
           vec3 Vg = normalize(vViewPosition);
           vec3 Lg = normalize((viewMatrix * vec4(uMoonDir, 0.0)).xyz);
           float thru = clamp(dot(-Vg, Lg) * 0.5 + 0.5, 0.0, 1.0);
-          totalEmissiveRadiance += diffuseColor.rgb * vG.x * (0.1 + 0.5 * thru * thru * mix(0.35, 0.9, uDay)) * (1.0 - 0.6 * uFrost);
+          totalEmissiveRadiance += diffuseColor.rgb * vG.x * (0.1 + 0.5 * thru * thru * mix(0.35, 0.9, uDay)) * (1.0 - 0.6 * vFr);
         }`);
   };
-  mat.customProgramCacheKey = () => 'pradera-3';
+  mat.customProgramCacheKey = () => 'pradera-4';
   const mesh = new THREE.Mesh(geo, mat);
   mesh.frustumCulled = false;
   mesh.name = 'pradera';
