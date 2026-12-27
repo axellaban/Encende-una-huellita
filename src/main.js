@@ -661,7 +661,8 @@ const breathe = async () => {
 // Una textura que ya está arriba no se vuelve a subir.
 async function warmTextures(root) {
   const seen = new Set();
-  const add = (t) => { if (t?.isTexture && !t.isRenderTargetTexture && t.image) seen.add(t); };
+  const drop = (e) => seen.delete(e.target); // se borró mientras tanto (el globito de una frase que ya pasó): no se vuelve a subir
+  const add = (t) => { if (t?.isTexture && !t.isRenderTargetTexture && t.image && !seen.has(t)) { seen.add(t); t.addEventListener('dispose', drop); } };
   root.traverseVisible((o) => {
     const mats = Array.isArray(o.material) ? o.material : o.material ? [o.material] : [];
     for (const m of mats) {
@@ -671,6 +672,7 @@ async function warmTextures(root) {
   });
   let n = 0;
   for (const t of seen) {
+    t.removeEventListener('dispose', drop);
     renderer.initTexture(t);
     if (++n % 10 === 0) await breathe();
   }
@@ -1822,6 +1824,8 @@ function setObit(on, m = current, fresh = false) {
 // El compañero de siempre de una huellita (Luca y Fausto): un botón lleva de una a la otra.
 const palOf = (m) => (m?.pal && memorials.find((x) => x.id === m.pal)) || null;
 const visitPal = () => { const p = palOf(current); if (p) { haptic(8); visit(p); } };
+// "14 años de amor". `age`: la edad como la cuenta su familia ("14 años y medio").
+const yearsOfLove = (m) => (m.age || (m.birthYear && m.passedYear) ? `${m.age || `${m.passedYear - m.birthYear} años`} de amor` : '');
 function fillObit(m) {
   $('#obit-name').textContent = m.name || '';
   const y = [m.birthYear, m.passedYear].filter(Boolean);
@@ -2002,7 +2006,7 @@ function fillSheet(m) {
   const bits = [kind, vibeName];
   if (m.birthday) bits.push(`🎂 ${fmtDay(m.birthday)}${m.birthYear ? ` de ${m.birthYear}` : ''}`);
   if (m.passedDay) bits.push(`🌈 ${fmtDay(m.passedDay)}${m.passedYear ? ` de ${m.passedYear}` : ''}`);
-  if (m.birthYear && m.passedYear) bits.push(`${m.passedYear - m.birthYear} años de amor`);
+  if (yearsOfLove(m)) bits.push(yearsOfLove(m));
   $('#s-meta').textContent = bits.filter(Boolean).join(' · ');
   $('#s-msg').textContent = m.message ? `“${m.message}”` : '';
   const pal = palOf(m);
@@ -2353,7 +2357,7 @@ async function openKeepsake() {
     m.birthday ? `${fmtDay(m.birthday)}${m.birthYear ? ` de ${m.birthYear}` : ''}` : m.birthYear || '',
     m.passedDay ? `${fmtDay(m.passedDay)}${m.passedYear ? ` de ${m.passedYear}` : ''}` : m.passedYear || '',
   ].filter(Boolean).join('  –  ');
-  const years = m.birthYear && m.passedYear ? `${m.passedYear - m.birthYear} años de amor` : '';
+  const years = yearsOfLove(m);
   try {
     const c = await drawKeepsake(m, photoSrc(m), { dates, years, link: `${location.host}/h/${m.id}`, qrUrl: keepQr ? shareUrl(m.id) : '' });
     // JPEG: pesa poco, WhatsApp e Instagram lo aceptan sin convertir y se guarda bien en Fotos.

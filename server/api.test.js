@@ -100,7 +100,7 @@ for (const name of ['local', 'vercel']) {
     assert.ok(fausto?.featured, 'Fausto tiene su huellita');
     assert.equal(fausto.slot, 77);
     assert.deepEqual([luca.pal, fausto.pal], ['fausto', 'luca']);
-    assert.equal(fausto.passedYear, 2026);
+    assert.deepEqual([fausto.birthYear, fausto.passedYear, fausto.passedDay, fausto.age], [2012, 2026, '12-26', '14 años y medio']);
     assert.equal((await call('/api/memorials/fausto')).status, 200);
     for (const { id } of RETIRED) {
       assert.ok(!j.memorials.some((m) => m.id === id), `${id} no es una huellita`);

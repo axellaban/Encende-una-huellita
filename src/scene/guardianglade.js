@@ -423,9 +423,7 @@ function plaque(name, line) {
   gr.addColorStop(0, '#f0cd72');
   gr.addColorStop(1, '#b9842f');
   g.fillStyle = gr;
-  g.beginPath();
-  g.roundRect(3, 3, 506, 154, 22);
-  g.fill();
+  g.fillRect(0, 0, 512, 160); // hasta el borde: el material no tiene transparencia y las esquinas saldrían negras
   g.strokeStyle = 'rgba(74,38,12,.55)';
   g.lineWidth = 4;
   g.beginPath();
@@ -604,7 +602,7 @@ export async function createGlade(root, { tier, fog, petTexture, memorial, onlyS
   two.visible = false;
   group.add(two);
   const tag0 = new THREE.Mesh(new THREE.PlaneGeometry(1.16, 0.36), photoMaterial(0.8, 0.8, 0.8));
-  tag0.material.map = plaque('Fausto');
+  tag0.material.map = plaque('Fausto', [memorial?.birthYear, memorial?.passedYear].filter(Boolean).join(' – '));
   tag0.position.set(ALTAR.x, 1.45, ALTAR.z + 0.68);
   tag0.rotation.x = -0.18;
   mark(tag0);

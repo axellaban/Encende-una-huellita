@@ -26,7 +26,7 @@ Prioridad: **P0** = verificar/arreglar antes de mostrarlo a más gente, **P1** =
       del piso 99 (caminar, patinar, entrar a la cabañita), tu mascota subida atrás tuyo en el alebrije y el menú «Salir a pasear» (AGENTS).
 - [x] Gestos de cuerpo entero con tu mascota: bailar, la patita, sentarse, mirar el cielo (con ángel de nieve) y un beso (AGENTS).
 - [x] 27/12: **Fausto murió**. Su huellita está al lado de la de Luca y afuera del jardín tiene su homenaje: un Fausto de 112 m (AGENTS → El Fausto gigante).
-- [ ] **Datos de Fausto** (los da su familia, no inventarlos): cumpleaños o edad, día en que partió y unas palabras. Van en `server/seed.js`; después, rehacer
+- [ ] **Datos de Fausto** (los da su familia, no inventarlos): ya están el día en que partió y su edad; faltan el día de su cumpleaños y unas palabras. Van en `server/seed.js`; después, rehacer
       `public/huellitas/fausto-og.jpg` y subirle el `?v=`.
 - [x] 24/12: en los Chrome nuevos de Android no se podía deslizar el formulario de sumar una huellita (ni el de editar), y en los viejos el menú salía más
       alto que la pantalla. El recorrido ahora desliza el formulario con el dedo.

@@ -238,10 +238,10 @@ Node 22. Sin dependencias de servidor (sólo `three` y `vite`).
     (lengua afuera) y `grey` (canas del hocico). **Luca se hizo mirando sus fotos**: no cambiarle la cara ni los colores sin compararlo.
     El pelo del personaje (`hairGeo`) son tres vueltas de mechones sobre una base oscura (`hairP(ángulo, v, alto)` da cualquier punto);
     `curly()` hace los rulitos del corderito. Lo claro casi no lleva luz propia (`RIM`): de día se quemaba. `&dia` en `/lab/cerca.html`.
-  - **Luca y Fausto, compañeros** (`pal` en `server/seed.js`). Fausto es el perro negro que duerme al lado de Luca en su foto. **Murió a fines de diciembre de 2026**
-    (hasta el 24/12 estaba vivo y sólo venía de visita: si encontrás algo que todavía lo diga, corregilo). Tiene su huellita destacada en el lugar 77, pegado a Luca en el
-    muro, y cada obituario lleva al del otro con un toque (`palOf`, `visitPal`, `#obit-pal`). **Faltan su cumpleaños, el día en que partió y las palabras de su
-    familia: no inventarlos** (`message` va vacío a propósito); cuando lleguen, van en `seed.js` y hay que rehacer `fausto-og.jpg` (`__huellita.ogCard('fausto')`)
+  - **Luca y Fausto, compañeros** (`pal` en `server/seed.js`). Fausto es el perro negro que duerme al lado de Luca en su foto. **Partió el 26/12/2026, a los 14 años
+    y medio** (hasta el 24/12 estaba vivo y sólo venía de visita: si encontrás algo que todavía lo diga, corregilo). Tiene su huellita destacada en el lugar 77, pegado a Luca en el
+    muro, y cada obituario lleva al del otro con un toque (`palOf`, `visitPal`, `#obit-pal`). **Faltan el día de su cumpleaños y unas palabras de su
+    familia: no inventarlos** (`message` va vacío a propósito; el 2012 sale de la edad que contaron, que se muestra tal cual con `age`); cuando lleguen, van en `seed.js` y hay que rehacer `fausto-og.jpg` (`__huellita.ogCard('fausto')`)
     y subirle el `?v=`. Es tan grande como Luca. **La frase de Luca («Alf siempre fue un
     perro») habla de ALF, el personaje de la tele**, porque Luca se le parecía: no hay ninguna mascota que se llame Alf (el 23/12 se publicó mal unas horas;
     `RETIRED` en `seed.js` la saca de las listas y libera su lugar, sin borrar datos). **Luca es siempre el primero** (`refresh()` en `main.js` ordena las

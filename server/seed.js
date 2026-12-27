@@ -30,17 +30,20 @@ export const FEATURED = [
   },
   {
     // El compañero de Luca: el perro negro que duerme a su lado en su foto principal. Va pegado a él en el muro (en diagonal, a la
-    // altura de los ojos). Faltan su cumpleaños, el día en que partió y las palabras de su familia: **no inventarlos**; cuando
-    // lleguen, van acá con los mismos campos que Luca.
+    // altura de los ojos). Partió el 26/12/2026, a los 14 años y medio (lo contó su familia; de ahí sale el 2012). Faltan el día de su
+    // cumpleaños y unas palabras de su familia: **no inventarlos**; cuando lleguen, van acá con los mismos campos que Luca.
     id: 'fausto',
     slot: 77,
     name: 'Fausto',
     species: 'perro',
     photo: '/huellitas/fausto.jpg',
     extraPhotos: ['/huellitas/luca-y-fausto.jpg', '/huellitas/luca.jpg'],
-    og: '/huellitas/fausto-og.jpg?v=1',
+    og: '/huellitas/fausto-og.jpg?v=2',
     hue: 350,
+    passedDay: '12-26',
+    birthYear: 2012,
     passedYear: 2026,
+    age: '14 años y medio', // tal cual lo dijo su familia (sin esto se muestra la resta de los años)
     message: '',
     // Como en su foto: tan grande como Luca, negro de pies a cabeza, de pelo corto y brilloso, orejas que se abren para los costados,
     // ojos color miel, canas en el mentón, la mancha blanca del pecho (con su puntito negro) y el collar rojo con el huesito.
